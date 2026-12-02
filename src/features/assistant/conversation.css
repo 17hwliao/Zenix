@@ -70,7 +70,7 @@
 .assistant-corner-character:after{content:"拖动移动 · 点击聊天";position:absolute;left:50%;bottom:-4px;transform:translate(-50%,5px);padding:5px 9px;white-space:nowrap;font-size:10px;font-weight:400;color:#e8eae1;background:#252821eb;border:1px solid #ffffff22;border-radius:20px;opacity:0;transition:opacity .18s,transform .18s;pointer-events:none}
 .assistant-corner-character[data-chat-open=true]:after{content:"拖动移动 · 点击收起"}
 .assistant-corner-character:is(:hover,:focus-visible):after{opacity:1;transform:translate(-50%,0)}
-.assistant-corner-character[data-dragging=true] .pet-portrait{transform:rotate(-5deg);filter:drop-shadow(0 12px 10px #0006)}
+.assistant-corner-character[data-dragging=true] .pet-portrait{transform:rotate(-5deg);transition:none;filter:drop-shadow(0 4px 6px #0008)}
 .assistant-corner-character .pet-portrait{transition:transform .18s,filter .18s}
 .assistant-conversation.is-mobile{bottom:calc(100px + env(safe-area-inset-bottom));right:12px}
 .assistant-conversation.is-mobile .assistant-chat{width:min(366px,calc(100dvw - 24px));height:min(610px,calc(100dvh - 190px));max-height:calc(100dvh - 190px);margin-bottom:10px}

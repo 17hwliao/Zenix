@@ -21,7 +21,15 @@ const { normalizeGenerationRequest, normalizeRequestId } = require('./runtime/ka
 const karaokeSockets = new KaraokeSockets(payload => broadcast('karaoke:network-event', payload));
 let companion, musicWidget;
 let updates;
-let personalFeatures, offlineTasks, assistant, assistantModel, assistantChat;
+let personalFeatures, offlineTasks, assistant, assistantModel;
+let assistantShortcut;
+let settleStartupGate;
+let startupGateError = null;
+const startupGate = new Promise(resolve => { settleStartupGate = resolve; });
+let settleCoreGate;
+let coreGateError = null;
+let coreReady = false;
+const coreGate = new Promise(resolve => { settleCoreGate = resolve; });
 
 const primaryInstance = app.requestSingleInstanceLock();
 if (!primaryInstance) app.quit();
@@ -49,11 +57,17 @@ let lyricsLockWindow = null;
 let lyricsLockReady = false;
 function trustedApp(event, channel) {
   if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) return false;
-  const windows = [mainWindow, lyricsWindow, ...(channel === 'lyrics:unlock' ? [lyricsLockWindow] : []), ...(channel === 'assistant-model:invoke' ? [assistantChat?.window] : [])];
+  const windows = [mainWindow, lyricsWindow, ...(channel === 'lyrics:unlock' ? [lyricsLockWindow] : [])];
   return windows.some(window => window && !window.isDestroyed() && window.webContents === event.sender);
 }
-function handleApp(channel, handler) { ipcMain.handle(channel, (event, ...args) => {
+function handleApp(channel, handler, waitForStartup = true) { ipcMain.handle(channel, async (event, ...args) => {
   if (!trustedApp(event, channel)) throw new Error('未授权的应用请求');
+  if (waitForStartup) {
+    const coreChannel = /^(library:|appearance:|personal:|sources:|karaoke:|lyrics:|desktop:)/.test(channel) || channel === 'cache:stats';
+    await (coreChannel ? coreGate : startupGate);
+    const error = coreChannel ? coreGateError : startupGateError;
+    if (error) throw error;
+  }
   return handler(event, ...args);
 }); }
 function onApp(channel, handler) { ipcMain.on(channel, (event, ...args) => {
@@ -73,7 +87,7 @@ async function trustedSeparationSource(track,signal) {
   if (track.source === 'local') {
     const input = library.getAudioPath(track.id);
     if (!input) return null;
-    const canonical = library.snapshot().tracks.find(row => row.id === track.id);
+    const canonical = library.getTrack(track.id);
     return {input,track:canonical || track};
   }
   if (!['custom','online'].includes(track.source) || typeof track.providerId !== 'string' || typeof track.remoteId !== 'string' || !track.providerId || !track.remoteId) return null;
@@ -201,6 +215,12 @@ function broadcast(channel, payload) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
 }
 
+async function openAssistantChat() {
+  showMainWindow();
+  broadcast('desktop:command', { action: 'assistant-chat' });
+  return true;
+}
+
 function lyricsData() {
   return { ...lyricsPayload, saved: personal?.lyricsSaved(lyricsPayload.trackId) || { liked: false, favorite: false, playlists: [] } };
 }
@@ -260,9 +280,12 @@ function createWindow() {
   mainWindow.on('enter-full-screen', () => broadcast('window:fullscreen-changed', true));
   mainWindow.on('leave-full-screen', () => broadcast('window:fullscreen-changed', false));
   mainWindow.on('focus', () => maintainLyricsZOrder(true));
+  const publishVisibility = () => {
+    if (!win.isDestroyed()) win.webContents.send('window:visibility-changed', win.isVisible() && !win.isMinimized());
+  };
+  for (const event of ['show', 'hide', 'minimize', 'restore']) win.on(event, publishVisibility);
   mainWindow.on('close', event => desktopTray?.close(event, win));
   mainWindow.on('closed', () => {
-    assistantChat?.hostClosed();
     musicWidget?.close();
     mainWindow = null;
     if (lyricsWindow && !lyricsWindow.isDestroyed()) lyricsWindow.close();
@@ -648,6 +671,7 @@ function registerHandlers() {
   handleApp('library:remove-file', (_event, filePath) => library.removeFile(filePath));
   handleApp('library:read-lyrics', (_event, id) => library.readLyrics(id));
   handleApp('library:create-playlist', (_event, name) => library.createPlaylist(name));
+  handleApp('library:mutate-playlists', (_event, mutation) => library.mutatePlaylists(mutation));
   handleApp('library:rename-playlist', (_event, id, name) => library.renamePlaylist(id, name));
   handleApp('library:delete-playlist', (_event, id) => library.deletePlaylist(id));
   handleApp('library:set-playlist-tracks', (_event, id, trackIds) => library.setPlaylistTracks(id, trackIds));
@@ -670,30 +694,85 @@ function registerHandlers() {
     return true;
   });
 
-  handleApp('window:minimize', () => { mainWindow?.minimize(); });
+  handleApp('window:minimize', () => { mainWindow?.minimize(); }, false);
   handleApp('window:toggle-maximize', () => {
     if (!mainWindow) return false;
     if (mainWindow.isMaximized()) mainWindow.unmaximize();
     else mainWindow.maximize();
     return mainWindow.isMaximized();
+  }, false);
+  handleApp('window:is-maximized', () => Boolean(mainWindow?.isMaximized()), false);
+  handleApp('window:is-visible', () => Boolean(mainWindow?.isVisible() && !mainWindow?.isMinimized()), false);
+  handleApp('window:toggle-fullscreen', () => toggleMainFullscreen(), false);
+  handleApp('window:is-fullscreen', () => Boolean(mainWindow?.isFullScreen()), false);
+  handleApp('window:close', () => { mainWindow?.close(); }, false);
+  handleApp('assistant-model:invoke', (event, args) => {
+    if (event.sender !== mainWindow?.webContents) throw Error('无权调用远程音乐助手');
+    return assistantModel.invoke(args);
   });
-  handleApp('window:is-maximized', () => Boolean(mainWindow?.isMaximized()));
-  handleApp('window:toggle-fullscreen', () => toggleMainFullscreen());
-  handleApp('window:is-fullscreen', () => Boolean(mainWindow?.isFullScreen()));
-  handleApp('window:close', () => { mainWindow?.close(); });
+  handleApp('companion:invoke', (event, args) => {
+    if (event.sender !== mainWindow?.webContents) throw Error('无权调用音乐工具');
+    if (args?.operation === 'assistant') return assistant.invoke(args);
+    if (args?.operation === 'personalFeatures') return personalFeatures.invoke(args);
+    if (args?.operation === 'offlineTasks') return offlineTasks.invoke(args);
+    if (args?.operation === 'widgetUpdate') {
+      desktopTray?.update(args);
+      desktopControls?.update(args);
+      assistant?.update(args);
+    }
+    return companion.invoke(args || {});
+  });
+  handleApp('desktop:invoke', (event, args) => {
+    if (event.sender !== mainWindow?.webContents) throw Error('无权调用桌面设置');
+    return desktopControls.invoke(args || {});
+  });
+  handleApp('updates:invoke', (event, args) => {
+    if (event.sender !== mainWindow?.webContents) throw Error('无权调用更新服务');
+    return updates.invoke(args || {});
+  }, false);
 }
 
 // Existing installations keep their local library and Chromium storage after the visible rename.
 const previousUserData = path.join(app.getPath('appData'), 'YzqxY Music Player');
 if (fs.existsSync(previousUserData)) app.setPath('userData', previousUserData);
 
-if (primaryInstance) app.whenReady().then(async () => {
+function prepareApplicationServices() {
+  const userData = app.getPath('userData');
+  library = new LocalLibrary(app.getPath('userData'), broadcast);
+  appearance = new AppearanceStore(userData);
+  personal = new PersonalStore(userData);
+  sourceManager = new SourceManager(userData, broadcast);
+  audioCache = new AudioCache(userData);
+  karaokeSeparation = new KaraokeSeparation({ folder: path.join(userData, 'karaoke-backing') });
+  sourceManager.audioCache = audioCache;
+  musicWidget = new MusicWidget({ BrowserWindow, folder: userData, screen, command: action => broadcast('media:command', action), showApp: showMainWindow });
+  desktopControls = new DesktopControls({ folder: userData, globalShortcut, show: showMainWindow, command: (action, value) => broadcast('desktop:command', { action, value }) });
   try {
-    const saved = JSON.parse(await fsp.readFile(path.join(app.getPath('userData'), 'desktop-lyrics-state.json'), 'utf8'));
-    lyricsLocked = saved.locked === true;
-  } catch { /* First launch starts unlocked. */ }
-  try {
-    const saved = JSON.parse(await fsp.readFile(path.join(app.getPath('userData'), 'desktop-lyrics-bounds.json'), 'utf8'));
+    desktopTray = new DesktopTray({ app, Tray, Menu, show: showMainWindow, chat: openAssistantChat, command: action => broadcast('media:command', action) });
+  } catch (error) {
+    console.error('System tray unavailable; window remains the app exit fallback');
+  }
+}
+
+async function initializeApplicationServices() {
+  const userData = app.getPath('userData');
+  const lyricsStateFile = fsp.readFile(path.join(userData, 'desktop-lyrics-state.json'), 'utf8').then(JSON.parse);
+  const lyricsBoundsFile = fsp.readFile(path.join(userData, 'desktop-lyrics-bounds.json'), 'utf8').then(JSON.parse);
+  // A damaged user store remains read-only and surfaces through its own IPC;
+  // it must not prevent the app (including its updater) from opening.
+  const startupStores = ['library', 'appearance', 'personal', 'sources', 'cache'];
+  const startupResults = await Promise.allSettled([
+    lyricsStateFile,
+    lyricsBoundsFile,
+    library.load(),
+    appearance.load(),
+    personal.load(),
+    sourceManager.load(),
+    audioCache.load(),
+  ]);
+  if (startupResults[0].status === 'fulfilled') lyricsLocked = startupResults[0].value?.locked === true;
+  if (startupResults[1].status === 'fulfilled' && startupResults[1].value && typeof startupResults[1].value === 'object') {
+    const saved = startupResults[1].value;
     const valid = bounds => bounds && ['x', 'y', 'width', 'height'].every(key => Number.isFinite(bounds[key]));
     if (valid(saved)) lyricsLayouts.horizontal = saved;
     else {
@@ -702,62 +781,72 @@ if (primaryInstance) app.whenReady().then(async () => {
       lyricsOrientation = saved.orientation === 'vertical' ? 'vertical' : 'horizontal';
     }
     lyricsBounds = lyricsLayouts[lyricsOrientation];
-  } catch { /* First launch uses the current screen. */ }
-  library = new LocalLibrary(app.getPath('userData'), broadcast);
-  appearance = new AppearanceStore(app.getPath('userData'));
-  personal = new PersonalStore(app.getPath('userData'));
-  sourceManager = new SourceManager(app.getPath('userData'), broadcast);
-  audioCache = new AudioCache(app.getPath('userData'));
-  karaokeSeparation = new KaraokeSeparation({folder:path.join(app.getPath('userData'),'karaoke-backing')});
-  sourceManager.audioCache = audioCache;
-  updates = new Updates(app);
-  handleApp('updates:invoke', (event, args) => {
-    if (event.sender !== mainWindow?.webContents) throw new Error('无权调用更新服务');
-    return updates.invoke(args || {});
-  });
-  // A damaged user store remains read-only and surfaces through its own IPC;
-  // it must not prevent the app (including its updater) from opening.
-  const startupStores = ['library', 'appearance', 'personal', 'sources', 'cache'];
-  const startupResults = await Promise.allSettled([library.load(), appearance.load(), personal.load(), sourceManager.load(), audioCache.load()]);
-  startupResults.forEach((result, i) => { if (result.status === 'rejected') console.error(`Zenix ${startupStores[i]} could not load; original files preserved`); });
-  musicWidget = new MusicWidget({ BrowserWindow,folder:app.getPath('userData'),screen, command: action => broadcast('media:command', action), showApp: showMainWindow });
-  companion = new Companion({ folder: app.getPath('userData'), personal, library, dialog, getWindow: () => mainWindow, broadcast, app, widget: musicWidget, appearance });
-  await companion.stats.load();
-  personalFeatures = new (require('./runtime/personal-features.cjs').PersonalFeatures)({folder:app.getPath('userData'),personal,broadcast,exclusive:fn=>companion.backup.exclusive(fn)});
-  await personalFeatures.load().catch(error=>console.error('Optional private music tools:',error.message));
-  companion.backup.personalFeatures=personalFeatures;
-  offlineTasks = new (require('./runtime/offline-tasks.cjs').OfflineTasks)({folder:app.getPath('userData'),sources:sourceManager,cache:audioCache});
-  await offlineTasks.load().catch(error=>console.error('Optional offline tasks:',error.message));
-  companion.backup.offlineTasks=offlineTasks;
-  await companion.backup.load();
-  assistant=new (require('./runtime/assistant.cjs').Assistant)({folder:app.getPath('userData'),dialog,getWindow:()=>mainWindow,BrowserWindow,ipcMain,screen,execute:async(action,value)=>action==='voiceStart'?mainWindow?.webContents.send('assistant:voice-start'):action==='voice'?mainWindow?.webContents.send('assistant:utterance',value):action==='show'?broadcast('desktop:command',{action:'assistant'}):broadcast('media:command',action)});
-  await assistant.load();
-  desktopControls=new DesktopControls({folder:app.getPath('userData'),globalShortcut,show:showMainWindow,command:(action,value)=>broadcast('desktop:command',{action,value})});
-  assistantChat = new (require('./runtime/assistant-chat.cjs').AssistantChat)({getHost:()=>mainWindow, getPet:()=>assistant?.window, BrowserWindow, ipcMain, screen, globalShortcut, onVisibility:value=>assistant.setChatOpen(value)});
-  assistant.openChat = () => assistantChat.toggle();
-  assistant.onMove = () => assistantChat.position();
-  assistantModel = new (require('./runtime/assistant-model.cjs').AssistantModel)({folder:app.getPath('userData'),
-    onDelta:value=>mainWindow?.webContents.send('assistant-model:delta',value)});
-  await assistantModel.load();
-  handleApp('assistant-model:invoke', (event, args) => {
-    if(event.sender!==mainWindow?.webContents && !(event.sender===assistantChat?.window?.webContents && ['read','configure','test','cancel','attachmentImport','attachmentPreview','attachmentRemove'].includes(args?.action)))throw Error('无权调用远程音乐助手');
-    return assistantModel.invoke(args).then(value=>{
-      if(args.action==='configure' && event.sender!==mainWindow?.webContents) mainWindow?.webContents.send('assistant-chat:command',{id:'configuration',action:'configurationChanged',args:[]});
-      return value;
-    });
-  });
-  handleApp('companion:invoke', (event, args) => { if(event.sender!==mainWindow?.webContents)throw Error('无权调用音乐工具');if(args?.operation==='assistant')return assistant.invoke(args);if(args?.operation==='personalFeatures')return personalFeatures.invoke(args);if(args?.operation==='offlineTasks')return offlineTasks.invoke(args);if(args?.operation==='widgetUpdate'){desktopTray?.update(args);desktopControls?.update(args);assistant?.update(args);}return companion.invoke(args || {}); });
-  ipcMain.handle('widget:action', (event, action) => { if(!musicWidget.trusted(event))throw Error('未授权组件请求');musicWidget.action(action); });
+  }
+  const storeResults = startupResults.slice(2);
+  storeResults.forEach((result, i) => { if (result.status === 'rejected') console.error(`Zenix ${startupStores[i]} could not load; original files preserved`); });
+  companion = new Companion({ folder: userData, personal, library, dialog, getWindow: () => mainWindow, broadcast, app, widget: musicWidget, appearance });
+  personalFeatures = new (require('./runtime/personal-features.cjs').PersonalFeatures)({ folder: userData, personal, broadcast, exclusive: fn => companion.backup.exclusive(fn) });
+  companion.backup.personalFeatures = personalFeatures;
+  offlineTasks = new (require('./runtime/offline-tasks.cjs').OfflineTasks)({ folder: userData, sources: sourceManager, cache: audioCache });
+  companion.backup.offlineTasks = offlineTasks;
+  assistant = new (require('./runtime/assistant.cjs').Assistant)({ folder: userData });
+  assistantShortcut = globalShortcut.register('CommandOrControl+Alt+C', () => { void openAssistantChat(); });
+  assistantModel = new (require('./runtime/assistant-model.cjs').AssistantModel)({ folder: userData,
+    onDelta: value => mainWindow?.webContents.send('assistant-model:delta', value) });
+  const networkPolicyLoad = offlineTasks.load().catch(error => console.error('Offline tasks and network preferences:', error.message));
+  const optionalLoads = Promise.allSettled([
+    companion.stats.load(),
+    personalFeatures.load().catch(error => console.error('Optional private music tools:', error.message)),
+    assistant.load(),
+    assistantModel.load(),
+  ]);
+  ipcMain.handle('widget:action', (event, action) => { if (!musicWidget.trusted(event)) throw Error('未授权组件请求'); musicWidget.action(action); });
   sourceManager.metadataCache.limit = Math.max(8, Math.min(64, audioCache.stats().limitMiB / 8)) * 1024 * 1024;
-  await sourceManager.metadataCache.prune({ bestEffort: true });
+  await Promise.all([companion.backup.load(), networkPolicyLoad]);
   registerMediaProtocol({ protocol, sourceManager, audioCache, library, appearance, karaokeSeparation });
+  coreReady = true;
+  settleCoreGate();
+  await optionalLoads;
+  const pruneTimer = setTimeout(() => { void sourceManager?.metadataCache.prune({ bestEffort: true }).catch(() => {}); }, 20000);
+  pruneTimer.unref?.();
+  app.once('will-quit', () => { clearTimeout(pruneTimer); if (assistantShortcut) globalShortcut.unregister('CommandOrControl+Alt+C'); });
+}
+
+if (primaryInstance) app.whenReady().then(() => {
+  updates = new Updates(app);
+  let preparationError = null;
+  try {
+    prepareApplicationServices();
+  } catch (error) {
+    preparationError = error;
+    console.error('Zenix shell preparation failed:', error);
+  }
   registerHandlers();
-  handleApp('desktop:invoke', (event,args)=>{if(event.sender!==mainWindow?.webContents)throw Error('无权调用桌面设置');return desktopControls.invoke(args||{});});
-  try{desktopTray = new DesktopTray({app, Tray, Menu, show: showMainWindow, chat:()=>assistantChat.toggle(), command: action => broadcast('media:command',action)});}catch(error){console.error('System tray unavailable; window remains the app exit fallback');}
-  createWindow();
+  const win = createWindow();
   app.on('activate', () => {
     showMainWindow();
   });
+  if (preparationError) {
+    startupGateError = new Error('应用服务初始化失败，请重启 Zenix 后重试');
+    coreGateError = startupGateError;
+    settleCoreGate();
+    settleStartupGate();
+    return;
+  }
+  let initializationStarted = false;
+  const startInitialization = () => {
+    if (initializationStarted) return;
+    initializationStarted = true;
+    clearTimeout(startupFallback);
+    void initializeApplicationServices().catch(error => {
+      startupGateError = new Error('应用服务初始化失败，请重启 Zenix 后重试');
+      if (!coreReady) coreGateError = startupGateError;
+      console.error('Zenix application services failed to initialize:', error);
+    }).finally(() => { settleCoreGate(); settleStartupGate(); });
+  };
+  win.once('ready-to-show', () => setImmediate(startInitialization));
+  const startupFallback = setTimeout(startInitialization, 2000);
+  startupFallback.unref?.();
 });
 
 app.on('window-all-closed', () => {
@@ -771,10 +860,10 @@ app.on('before-quit', event => {
     if (!closingSeparation) {
       closingSeparation = true;
       for (const request of separationRequests.values()) request.abort();
-      void karaokeSeparation.close().finally(() => {separationClosed = true;app.quit();});
+      void karaokeSeparation.close().finally(() => { separationClosed = true; app.quit(); });
     }
     return;
   }
   void karaokeSeparation?.close();
-  karaokeSockets.stop(); assistantChat?.close(); assistantModel?.close(); assistant?.close(); offlineTasks?.close(); desktopControls?.stop(); companion?.stop(); updates?.stop(); sourceManager?.close(); require('./runtime/source-network.cjs').closeNetwork();
+  karaokeSockets.stop(); assistantModel?.close(); assistant?.close(); offlineTasks?.close(); desktopControls?.stop(); companion?.stop(); updates?.stop(); sourceManager?.close(); require('./runtime/source-network.cjs').closeNetwork();
 });

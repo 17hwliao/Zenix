@@ -1,4 +1,36 @@
+本轮测试最终收口见 zenix-architecture-v2.md 第八节。最新目录包为 release/arch-v2-completion-delivery/win-unpacked，原生置顶已实际通过，预览当前关闭。以下旧包路径与待验状态保留为历史记录。
+
+# 最新复核状态（2026-11-29）
+
+本轮 Review 恢复 Chromium 音源沙箱，Worker 候选因 constructor 逃逸已撤回。以下历史记录中的 Worker 通过结论已失效。人物采用空闲 30Hz、活动随刷新帧绘制，已修复动作结束后的物理唤醒。工作台实时进度与下一首缓存失效边界已补回归。当前证据、目录包与验证限制以 zenix-architecture-v2.md 的第七节为准。
+
 # Zenix × Zenbot 集成设计与主对话执行提示词
+
+## 2026-11-29 Architecture v2 收口后的本地交付
+
+当前实现仍保持单一应用内助手掌柜。Zenbot / 鲸鱼娘人物、共享图文会话、音乐工具、确认与停止状态、图片附件和模型设置沿用既有生产入口；原独立桌宠与第二袖珍窗口未恢复为运行宿主。
+
+本日后续修改完成了三项与助手体验直接相关的收口。首页无交互时停止环形 rAF 与 Shader 消费，交互结束后回到静止帧。贴纸空间的播放进度只在展开进度和底部进度叶子更新，歌词只在活动行变化时更新，避免整面贴纸墙随 `timeupdate` 重渲染。音源 Worker 的 `crypto` 与 `zlib` 均在 Worker 内执行，并继续限制压缩输入、输出和并发。
+
+当前本地目录包位于 `release/arch-v2-current-local/win-unpacked`。隔离资料启动真实 `app.asar` 入口输出 `ZENBOT_PACKAGED_PASS`，覆盖设置页、人物存在、单一主窗口、应用内聊天、附件导入/预览/移除、共享草稿落盘和模型 IPC 拒绝边界。目录包内 `source-worker.cjs` 与工作源文件的 SHA-256 一致。
+
+当前快照的定向结果显示：Zenbot / Companion / Drag / Voice 18 项、PlayerUi 3 项、Security 17 项、StoreProtection 7 项、Regression 71 项、AudioReuse 14 项均通过；首页与 Shader 的 Chromium 行为证据为 `rAF=0 / styleWrites=0`（空闲），交互后重新归零。没有在本快照重新执行全量 `npm test`、Android 构建、真实在线模型调用或 Android 真机图文/语音，不能用此前的 483 / 488 / 494 项结果替代。
+
+验证入口与未完成项记录在 `release/arch-v2-arch-verification.log` 和 `release/arch-v2-arch-verification.json`。用户最终只需在隔离客户端中配置自己的模型服务与 Key，再验收真实图文质量和音乐操作；测试未读取或复用任何原应用凭据。
+
+## 2026-11-29 人物帧更新、互动和模型表现修正
+
+本轮基于未提交的 Architecture v2 工作继续，不将此前 494 项结果覆盖到新代码；保留其他重构成果，未做远端操作。
+
+- 物理循环移除 `now-last>=30` 门槛，每个刷新帧更新下落/行走，位置仍直写 translate3d，不随每帧重建 React 树。Rig 缓存 ResizeObserver 获取的尺寸，避免每次绘制读取布局；预热表情纹理，拖动时不再插值滤镜。按键仍按位置移动，尺寸仅由专用设置改变。
+- 可信鼠标回归复现捕获丢失但按钮仍按下时，原实现提前结束拖拽。现在继续窗口级移动监听；松手、pointercancel 和失焦仍结束/取消，卸载清理保持。
+- 19 表情与 18 动作不仅控制设置预览：面板新增“应用到陪伴人物”，悬停张望、点击回应、右键招手；动作限时自动恢复，拖拽/下落优先。鲸鱼娘为缺少独立贴图的情绪增加局部面部适配，保留自有原始美术。
+- “人物互动与模型表现”可分别关闭鼠标与模型反应，时长 1–6 秒。模型固定说明提供 `[[zenbot:happy:wave]]` 白名单协议；完成回复后才产生呈现状态，标记从流式正文/最终正文移除，不保存为可执行工具。配置关闭、取消和迟到回复不得启动动作；表情权限不改变音乐工具、业务修改和确认约束。停止或下一轮请求清理旧模型表现。
+- 悬停音效使用现有 slide 样本和音量设置，增加独立开关（旧配置默认开启）；只对真实控件的指针进入反馈，排除触摸、拖动、禁用/inert 和显式静音区域。子元素移动去重，180ms 节流，与点击音效互不抢占。音效全关继续停止当前和待解码声音。
+
+本轮证据：`release/companion-interactions-verified.log` **49 项通过、0 失败、0 跳过**，包含真实组件、两人物的全部表情像素检查、动作姿态、录音/取消、模型协议、音乐工具、悬停与声音生命周期、320px 窄屏与工作台回归。`release/app-companion/interaction-evidence.json`：两人物各 19 个不同表情；18 个动作的固定时刻采样为 Zenbot 17 / 鲸鱼娘 18 个不同姿态；下落 16 帧、15 次位置变化、约 250.8ms。此为隔离自动环境下与刷新帧同步的证据，不承诺所有机器/负载都保持固定帧率。
+
+`npm run build` 和本地 Windows 目录包通过，包位置 `release/companion-interactions-local/win-unpacked`；真实目录包入口输出 `ZENBOT_PACKAGED_PASS`。退出后有 Chromium GPU 状态提示，进程正常退出，未将它归因为用户卡顿或宣称显卡环境已验收。模型触发以 mock 和编排入口验证，没有使用真实服务凭据或发起在线付费调用。
 
 ## 实施记录
 

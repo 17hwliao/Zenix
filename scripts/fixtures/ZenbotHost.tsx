@@ -2,7 +2,6 @@ import {createRoot} from 'react-dom/client';
 import {useSyncExternalStore} from 'react';
 import {AssistantCoordinator} from '../../src/features/assistant/remote/coordinator';
 import {createNativeTransport, invokeAssistantModel} from '../../src/features/assistant/remote/transport';
-import {publishDesktopSession} from '../../src/features/assistant/remote/desktop-session';
 import {createBusinessAdapter, type BusinessHost} from '../../src/features/assistant/remote/business';
 import type {ChatHistoryData} from '../../src/features/assistant/remote/chat-history';
 import type {PersonalState, PlayerState, Track} from '../../src/core/types';
@@ -16,9 +15,9 @@ const count = (action: string, args: Record<string, unknown> = {}) => window.yzq
 const host: BusinessHost = {
   snapshot: async () => ({personal, playback: structuredClone(playback), context: {}, sources: [{id: 'fixture', enabled: true, manifest: {capabilities: ['search']}}] as never}),
   selection: async () => [song], search: async () => [song],
-  control: async (action, args) => {if (action === 'volume') playback.volume = Number(args.value);await count(action, args);},
+  control: async (action, args) => {if (action === 'volume') playback.volume = Number(args.value); await count(action, args);},
   play: async track => {playback.track = track; playback.playing = true; await count('play');},
-  create: async name => {await count('create');personal = {...personal, playlists: [...personal.playlists, {id: crypto.randomUUID(), name, tracks: []}]};return personal;},
+  create: async name => {await count('create'); personal = {...personal, playlists: [...personal.playlists, {id: crypto.randomUUID(), name, tracks: []}]}; return personal;},
   add: async () => personal, remove: async () => personal, collect: async () => personal,
   lyrics: async () => null, configureLyrics: async () => {}, navigate: async page => {await count('navigate', {page});},
   invoke: async <T,>(args: Record<string, unknown>): Promise<T> => await count(String(args.action || args.operation), args) as T,
@@ -29,7 +28,6 @@ const session = new AssistantCoordinator({platform: 'pc', transport, business: c
   load: () => invokeAssistantModel<ChatHistoryData | null>(false, {action: 'historyRead'}),
   save: value => invokeAssistantModel(false, {action: 'historySave', value}),
 }});
-publishDesktopSession(session);
 Object.assign(window, {zenbotTest: {session, playback}});
 
 function Host() {

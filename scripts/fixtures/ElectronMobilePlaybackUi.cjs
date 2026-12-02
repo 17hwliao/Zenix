@@ -18,7 +18,7 @@ app.whenReady().then(async()=>{
   const click=async selector=>{await wait(`!!document.querySelector(${JSON.stringify(selector)})`);await evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);await sleep(100);};
   const bounds=selector=>evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return{x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};})()`);
   const pointer=async(selector,dx=0,dy=0,hold=0)=>{const point=await bounds(selector);window.webContents.sendInputEvent({type:'mouseMove',...point});window.webContents.sendInputEvent({type:'mouseDown',...point,button:'left',clickCount:1});if(hold)await sleep(hold);if(dx||dy){for(let step=1;step<=5;step++){window.webContents.sendInputEvent({type:'mouseMove',x:point.x+Math.round(dx*step/5),y:point.y+Math.round(dy*step/5),modifiers:['leftButtonDown']});await sleep(20);}}window.webContents.sendInputEvent({type:'mouseUp',x:point.x+dx,y:point.y+dy,button:'left',clickCount:1});await sleep(100);};
-  const screenshot=async name=>{await sleep(200);let bytes;try{bytes=(await window.webContents.capturePage()).toPNG();}catch(error){
+  const screenshot=async name=>{for(let i=0;i<14;i++){const phase=await evaluate('document.querySelector(".mobile-route-transition")?.dataset.phase');if(!phase||phase==='idle')break;await sleep(50);}await sleep(140);let bytes;try{bytes=(await window.webContents.capturePage()).toPNG();}catch(error){
     // Readback can fail in offscreen software Viz without a DOM/renderer failure.
     // Keep every behavioral assertion; use one actual CDP screenshot as fallback.
     console.error('Offscreen screenshot fallback:',name,String(error));
@@ -27,6 +27,30 @@ app.whenReady().then(async()=>{
   await window.loadURL(process.env.ZENIX_TEST_UI_URL);
   assert.equal(await evaluate('matchMedia("(prefers-reduced-motion: reduce)").matches'),false,'animation fixture must run with motion enabled');
   await wait('window.fixture&&document.querySelector(".mobile-mini")&&!document.querySelector(".mobile-boot")');
+  await wait('document.querySelector(".zx-blog-turntable-sprite")?.dataset.spriteReady==="true"');
+  assert.equal(await evaluate('document.querySelectorAll(".mobile-nav>button").length'),4,'mobile dock exposes home, space, sources and settings');
+  assert.equal(await evaluate('!!document.querySelector(".mobile-home-hero .zx-blog-turntable")'),true,'mobile home uses the blog Zenbot turntable');
+  assert.equal(await evaluate('["primary","secondary","ghost","icon"].every(variant=>document.querySelector(`[data-mobile-button="${variant}"]`))'),true,'home renders the semantic mobile button variants');
+  assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),true,'mobile home has no horizontal overflow');
+  assert.equal(await evaluate('(()=>{const dock=document.querySelector(".mobile-nav").getBoundingClientRect(),mini=document.querySelector(".mobile-mini").getBoundingClientRect();return mini.bottom<=dock.top+1;})()'),true,'mini player does not overlap the bottom dock');
+  for(const width of [360,390,430]){
+    window.setContentSize(width,820);await sleep(120);
+    assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),true,'mobile home fits width '+width);
+    const entryButtons=await evaluate(`[...document.querySelectorAll('.home-entry-actions>button')].map(button=>{const rect=button.getBoundingClientRect();return{left:rect.left,right:rect.right,width:rect.width,height:rect.height,scrollWidth:button.scrollWidth,clientWidth:button.clientWidth,scrollHeight:button.scrollHeight,clientHeight:button.clientHeight,whiteSpace:getComputedStyle(button).whiteSpace};})`);
+    assert.equal(entryButtons.length,2,'mobile home exposes both primary entries');
+    assert(entryButtons.every(button=>button.left>=0&&button.right<=width+1&&button.scrollWidth<=button.clientWidth+1&&button.scrollHeight<=button.clientHeight+1),'home entry labels stay on one readable line at '+width+': '+JSON.stringify(entryButtons));
+    assert(entryButtons.every(button=>button.whiteSpace==='nowrap'&&button.height<=52),'mobile home entries use single-line full-width buttons: '+JSON.stringify(entryButtons));
+    await screenshot('mobile-neon-home-'+width+'.png');
+  }
+  window.setContentSize(390,820);await sleep(120);
+  // The destination remains on home until the pixel cover can own the viewport.
+  await click('.home-collections button:first-child');
+  assert.equal(await evaluate('document.querySelector(".mobile-route-transition")?.dataset.phase'),'cover');
+  assert.equal(await evaluate('document.querySelector(".mobile-content")?.dataset.page'),'home');
+  await wait('document.querySelector(".mobile-content")?.dataset.page==="space"');
+  await wait('document.querySelector(".mobile-route-transition")?.dataset.phase==="idle"');
+  await click('.brand');
+  await wait('document.querySelector(".mobile-content")?.dataset.page==="home"&&document.querySelector(".mobile-route-transition")?.dataset.phase==="idle"');
   const initialPlayback=await evaluate('window.fixture.state.playback');
   await evaluate(`window.dispatchEvent(new CustomEvent('zenix-assistant-control',{detail:{action:'pure-lyrics',args:{},accept(){}}}))`);
   await wait('!!document.querySelector(".mobile-full-player.is-pure-lyrics")');
@@ -72,8 +96,8 @@ app.whenReady().then(async()=>{
   for(const width of [320,360,390,430]){window.setContentSize(width,820);await sleep(100);assert.equal(await evaluate('[...document.querySelectorAll(".mobile-sheet,.swipe-track-row")].every(el=>el.scrollWidth<=el.clientWidth+2)'),true,'playlist geometry '+width);}
   window.setContentSize(390,820);await sleep(100);await screenshot('mobile-swipe-playlist.png');
   // Non-current rows: swiping queue must not touch the saved playlist or pause current resolution.
-  await pointer('.swipe-track-shell:nth-of-type(2) .swipe-track-row>button:first-child',-100);await wait('window.fixture.state.playback.queue.length===4');
-  await sleep(300);await pointer('.swipe-track-shell:nth-of-type(2) .swipe-track-row>button:first-child',100);await wait('window.fixture.state.playback.queue.length===3');
+  await pointer('[data-swipe-track-id="fixture-1"] .swipe-track-row>button:first-child',-100);await wait('window.fixture.state.playback.queue.length===4');
+  await sleep(300);await pointer('[data-swipe-track-id="fixture-2"] .swipe-track-row>button:first-child',100);await wait('window.fixture.state.playback.queue.length===3');
   assert.equal(await evaluate('window.fixture.state.personal.playlists[0].tracks.length'),5);
   assert.equal(await evaluate('window.fixture.calls.filter(value=>value.action==="toggle"||value.action==="play").length'),0,'swipe must not trigger row play');
   // Cancelled horizontal gesture and a vertical scroll never remove a row.
@@ -81,13 +105,15 @@ app.whenReady().then(async()=>{
   assert.equal(await evaluate('window.fixture.state.playback.queue.length'),3);
   await click('.sheet-close');await click('.home-collections button:nth-child(4)');await wait('!!document.querySelector(".mobile-sheet")');await evaluate('[...document.querySelectorAll(".mobile-sheet .list-row button")].find(el=>el.textContent.includes("测试歌单")).click()');
   await wait('!!document.querySelector("[aria-label=管理歌单歌曲]")');await click('[aria-label="管理歌单歌曲"]');await wait('document.querySelectorAll(".swipe-track-row").length===5');
-  await pointer('.swipe-track-shell:nth-of-type(2) .swipe-track-row>button:first-child',-100);await wait('window.fixture.state.personal.playlists[0].tracks.length===4');
+  await pointer('[data-swipe-track-id="fixture-1"] .swipe-track-row>button:first-child',-100);await wait('window.fixture.state.personal.playlists[0].tracks.length===4');
   assert.equal(await evaluate('window.fixture.state.playback.queue.length'),3,'saved playlist removal must not alter active queue');
   await wait('document.querySelectorAll(".swipe-track-row").length===4');await click('[aria-label="播放 Fixture 2"]');await sleep(400);assert.equal(await evaluate('!!document.querySelector(".zenix-mobile")&&!!document.querySelector(".space-viewport")'),true,'partial native play response must preserve sources and personal state');assert.equal(await evaluate('window.fixture.state.playback.track.id'),'fixture-2');
   await click('[aria-label="设置"]');await wait('!!document.querySelector(".settings-card")');
   await evaluate(`window.fixture.setSnapshot({playback:{...window.fixture.state.playback,quality:'lossless'}})`);
   await wait(`document.querySelector('[aria-label="播放品质"]')?.textContent.includes('无损')`);
   if(await evaluate('!!document.querySelector("[aria-label=关闭提示]")'))await click('[aria-label="关闭提示"]');
+  const settingsTabs=await evaluate(`(()=>{const nav=document.querySelector('.listening-settings-tabs'),buttons=[...nav.querySelectorAll('button')],rects=buttons.map(button=>{const rect=button.getBoundingClientRect();return{left:rect.left,right:rect.right,top:rect.top,width:rect.width,height:rect.height};});return{count:buttons.length,display:getComputedStyle(nav).display,columns:getComputedStyle(nav).gridTemplateColumns.split(' ').filter(Boolean).length,rows:new Set(rects.map(rect=>Math.round(rect.top))).size,allVisible:rects.every(rect=>rect.left>=0&&rect.right<=innerWidth+1&&rect.width>=44&&rect.height>=44)};})()`);
+  assert.deepEqual(settingsTabs,{count:6,display:'grid',columns:3,rows:2,allVisible:true},'all setting categories remain visible as three-column touch targets');
   await screenshot('mobile-settings-playback.png');
   await evaluate(`[...document.querySelectorAll('[aria-label="设置分类"] button')].find(button=>button.textContent==='设备与下载').click()`);
   await wait('!!document.querySelector("[aria-label=电脑遥控地址]")');
@@ -322,6 +348,9 @@ app.whenReady().then(async()=>{
   await evaluate(`(()=>{const source=window.fixture.state.sources[0];const sources=[{...source,id:'fast'},{...source,id:'slow'},{...source,id:'lyrics',manifest:{...source.manifest,capabilities:['lyrics']}}];window.fixture.pending=[];window.fixture.search=payload=>new Promise((resolve,reject)=>window.fixture.pending.push({payload,resolve,reject}));window.fixture.setSnapshot({sources,localTracks:[{...window.fixture.state.playback.track,id:'local-match',title:'First query local'}]});})()`);
   const submit=async word=>{await click('[aria-label="搜索歌曲"]');await evaluate(`(()=>{const el=document.querySelector('.mobile-search input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,${JSON.stringify(word)});el.dispatchEvent(new Event('input',{bubbles:true}));})()`);await sleep(50);await click('.mobile-search button[type="submit"]');};
   await submit('First query');await wait('window.fixture.pending.length===2');
+  // Navigation swaps only after the pixel-grid cover frame, while the local
+  // catalogue result is already committed in React state.
+  await wait('document.querySelectorAll(".space-sticker").length===1');
   assert.equal(await evaluate('document.querySelectorAll(".space-sticker").length'),1,'local results appear before native providers finish');
   await sleep(1000);const progressiveCamera=await evaluate('document.querySelector(".space-plane").style.transform');
   await evaluate(`window.fixture.pending[0].resolve({items:[{...window.fixture.state.playback.track,id:'fast-result',title:'Fast result'}],nextCursor:'page-2'})`);
@@ -329,7 +358,9 @@ app.whenReady().then(async()=>{
   assert.equal(await evaluate('document.querySelector(".space-sticker.is-expanded").dataset.songId'),'local-match','source replies preserve focused poster');assert.equal(await evaluate('document.querySelector(".space-plane").style.transform'),progressiveCamera,'source replies preserve browsing camera');
   assert.equal(await evaluate('!!document.querySelector(".space-more")'),false,'pagination waits for pending source cursors');
   await evaluate(`window.fixture.pending[1].resolve({items:[],nextCursor:'slow-2'})`);await wait('!!document.querySelector(".space-more")');
-  await click('[aria-label="搜索歌曲"]');await evaluate(`(()=>{const el=document.querySelector('.mobile-search input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'Edited but not submitted');el.dispatchEvent(new Event('input',{bubbles:true}));})()`);await click('[aria-label="关闭搜索"]');await click('.space-more');
+  await click('[aria-label="搜索歌曲"]');await evaluate(`(()=>{const el=document.querySelector('.mobile-search input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'Edited but not submitted');el.dispatchEvent(new Event('input',{bubbles:true}));})()`);await click('[aria-label="关闭搜索"]');
+  // Two activations in one event turn are coalesced while the first request is active.
+  assert.equal(await evaluate(`(()=>{const button=document.querySelector('.space-more');if(!button)return false;button.click();button.click();return true;})()`),true);
   await wait('window.fixture.pending.length===4');
   assert.deepEqual(await evaluate('window.fixture.pending.slice(2).map(item=>item.payload.keyword)'),['First query','First query']);
   assert.deepEqual(await evaluate('window.fixture.pending.slice(2).map(item=>item.payload.cursor)'),['page-2','slow-2']);

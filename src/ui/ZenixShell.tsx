@@ -12,14 +12,13 @@ import LatticePlayer from './LatticePlayer';
 import PlaybackBar from './PlaybackBar';
 import SearchOverlay from './SearchOverlay';
 import { useMusicSearch } from './useMusicSearch';
-import SettingsModal from './SettingsModal';
 import PersonalHome from './PersonalHome';
 import {DesktopLibraryNavigation, desktopHomeStyleKey, readDesktopHomeStyle, type DesktopHomeStyle} from './DesktopLibraryHome';
 import PersonalLibraryManager from './PersonalLibraryManager';
 import DesktopWorkspace, {desktopToolPages, WorkspaceLoading} from './DesktopWorkspace';
-import QueuePanel from './QueuePanel';
 import SourceCallout from './SourceCallout';
 import { playUiSound } from '../core/sounds';
+import { player } from '../core/player';
 import { useDocumentVisible } from '../core/useDocumentVisible';
 import { trackCoverUrl } from '../core/trackCover';
 import type { ZenixShellProps } from './types';
@@ -34,6 +33,8 @@ import ApplicationTransition from './ApplicationTransition';
 const ShaderBackdrop = lazy(() => import('./ShaderBackdrop'));
 const DesktopTools = lazy(() => import('../features/FeatureWorkbench'));
 const DesktopLocalLibrary = lazy(() => import('./DesktopLocalLibrary'));
+const SettingsModal = lazy(() => import('./SettingsModal'));
+const QueuePanel = lazy(() => import('./QueuePanel'));
 type WorkspacePage = {kind: 'collection' | 'tool' | 'library'; id: string};
 
 export default function ZenixShell(props: ZenixShellProps) {
@@ -184,14 +185,14 @@ export default function ZenixShell(props: ZenixShellProps) {
         event.preventDefault();
         onTogglePlay();
       } else if (event.key === 'ArrowRight') {
-        if (view === 'player' && currentTrack) { event.preventDefault(); onSeek(Math.min(position + 5, duration)); }
+        if (view === 'player' && currentTrack) { const cur = player.snapshot.track ? player.snapshot.position : position; event.preventDefault(); onSeek(Math.min(cur + 5, duration)); }
       } else if (event.key === 'ArrowLeft') {
-        if (view === 'player' && currentTrack) { event.preventDefault(); onSeek(Math.max(position - 5, 0)); }
+        if (view === 'player' && currentTrack) { const cur = player.snapshot.track ? player.snapshot.position : position; event.preventDefault(); onSeek(Math.max(cur - 5, 0)); }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentTrack, duration, interactionLocked, onSeek, onTogglePlay, position, queueOpen, searchOpen, settingsOpen, managerSection, workspace, view, fullscreen]);
+  }, [currentTrack, duration, interactionLocked, onSeek, onTogglePlay, queueOpen, searchOpen, settingsOpen, managerSection, workspace, view, fullscreen]);
 
   const openSearch = (text = query) => {
     playUiSound('enter');
@@ -218,10 +219,10 @@ export default function ZenixShell(props: ZenixShellProps) {
     if (roaming?.active && roaming.phase === 'playing') return;
     await onStartRoaming?.();
   };
-  const togglePlayback = () => { playUiSound(playing ? 'cancel' : 'enter'); onTogglePlay(); };
-  const previousTrack = () => { playUiSound('enter'); onPrevious(); };
-  const nextTrack = () => { playUiSound('enter'); onNext(); };
-  const toggleDesktopLyrics = () => { playUiSound(desktopLyricsVisible ? 'cancel' : 'enter'); onToggleDesktopLyrics?.(); };
+  const togglePlayback = () => { playUiSound('button'); onTogglePlay(); };
+  const previousTrack = () => { playUiSound('button'); onPrevious(); };
+  const nextTrack = () => { playUiSound('button'); onNext(); };
+  const toggleDesktopLyrics = () => { playUiSound('button'); onToggleDesktopLyrics?.(); };
 
   const showWindowControls = Boolean(onMinimize || onMaximize || onClose);
   const searchAvailable = !interactionLocked && !searchOpen && !settingsOpen && !workspace && !queueOpen && !catalog;
@@ -301,7 +302,7 @@ export default function ZenixShell(props: ZenixShellProps) {
         ) : (
           <motion.div key="player" className="yz-page yz-player" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reduceMotion ? 0 : 0.34 }}>
             {playerAnchor ? (
-              <LatticePlayer assistantView={assistantView} sources={musicSearch.enabled} expandRequest={expandRequest} onExpandPlayer={expandPlaying} track={playerAnchor} hasPlayback={Boolean(currentTrack)} personal={personal} onToggleSaved={onToggleSaved} onAddToPlaylist={onAddToPersonalPlaylist} onCreatePlaylist={onCreatePersonalPlaylist} queue={queue} queueIndex={queueIndex} displayTracks={displayTracks} onPlayTrack={track => { playUiSound('enter'); if (playerWallMode === 'roaming' && roaming?.active && onPlayRoaming) { onPlayRoaming(track); return; } onPlayTrack(track, searchingWall ? queueForSelection(musicSearch.playableTracks, track) : playerWallMode === 'recent' ? recentTracks : undefined); }} lyrics={lyrics} playing={playing} position={position} duration={duration} volume={volume} muted={muted} shuffle={shuffle} repeat={repeat} onBack={() => { setAssistantView(undefined);playUiSound('cancel'); setView('home'); }} onTogglePlay={currentTrack ? togglePlayback : () => onPlayTrack(playerAnchor, searchingWall ? musicSearch.playableTracks : recentTracks)} onPrevious={previousTrack} onNext={nextTrack} onSeek={onSeek} onVolumeChange={onVolumeChange} onToggleMute={onToggleMute} onToggleShuffle={onToggleShuffle} onCycleRepeat={onCycleRepeat} onOpenQueue={openQueue} onOpenSettings={() => setSettingsOpen(true)} onOpenSearch={() => openSearch()} searchRevealed={homeSearchRevealed} searchAvailable={searchAvailable} desktopLyricsVisible={desktopLyricsVisible} onToggleDesktopLyrics={onToggleDesktopLyrics ? toggleDesktopLyrics : undefined} />
+              <LatticePlayer assistantView={assistantView} sources={musicSearch.enabled} expandRequest={expandRequest} onExpandPlayer={expandPlaying} track={playerAnchor} hasPlayback={Boolean(currentTrack)} personal={personal} onToggleSaved={onToggleSaved} onAddToPlaylist={onAddToPersonalPlaylist} onCreatePlaylist={onCreatePersonalPlaylist} queue={queue} queueIndex={queueIndex} displayTracks={displayTracks} onPlayTrack={track => { playUiSound('button'); if (playerWallMode === 'roaming' && roaming?.active && onPlayRoaming) { onPlayRoaming(track); return; } onPlayTrack(track, searchingWall ? queueForSelection(musicSearch.playableTracks, track) : playerWallMode === 'recent' ? recentTracks : undefined); }} lyrics={lyrics} playing={playing} position={position} duration={duration} volume={volume} muted={muted} shuffle={shuffle} repeat={repeat} onBack={() => { setAssistantView(undefined);playUiSound('cancel'); setView('home'); }} onTogglePlay={currentTrack ? togglePlayback : () => onPlayTrack(playerAnchor, searchingWall ? musicSearch.playableTracks : recentTracks)} onPrevious={previousTrack} onNext={nextTrack} onSeek={onSeek} onVolumeChange={onVolumeChange} onToggleMute={onToggleMute} onToggleShuffle={onToggleShuffle} onCycleRepeat={onCycleRepeat} onOpenQueue={openQueue} onOpenSettings={() => setSettingsOpen(true)} onOpenSearch={() => openSearch()} searchRevealed={homeSearchRevealed} searchAvailable={searchAvailable} desktopLyricsVisible={desktopLyricsVisible} onToggleDesktopLyrics={onToggleDesktopLyrics ? toggleDesktopLyrics : undefined} />
             ) : <><button className="yz-player-back yz-player-back--empty" onClick={() => { playUiSound('cancel'); setView('home'); }} title="个人主页" aria-label="个人主页"><Home size={19} /></button>{searchAvailable && <div className={`yz-lattice-search-zone${homeSearchRevealed ? ' is-revealed' : ''}`}><button onClick={() => openSearch()} title="搜索歌曲" aria-label="搜索歌曲"><Search size={17} /><span>搜索音乐</span><kbd>Ctrl K</kbd></button></div>}<div className="yz-empty-player-dots" aria-hidden="true" /></>}
             {searchingWall && !musicSearch.visibleTracks.length && !searchOpen && <div className="yz-search-wall-status" role="status"><strong>{musicSearch.loading ? `正在搜索“${musicSearch.keyword}”…` : musicSearch.searchError ? '音乐源搜索出错' : `没有找到“${musicSearch.keyword}”`}</strong>{!musicSearch.loading && musicSearch.searchError && <small>{musicSearch.searchError}</small>}{!musicSearch.loading && <button onClick={() => openSearch()}>修改搜索或音乐源</button>}</div>}
           </motion.div>
@@ -327,8 +328,8 @@ export default function ZenixShell(props: ZenixShellProps) {
       <AnimatePresence>
         {searchOpen && <motion.div key="search" className={`yz-search-layer yz-search-layer--${view}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reduceMotion ? 0 : .18 }}><SearchOverlay query={query} onQueryChange={setQuery} search={musicSearch} onPlayTrack={(track, queue) => { onPlayTrack(track, queue); enterPlayer('queue'); }} onShowResults={showSearchResults} onClose={() => setSearchOpen(false)} onOpenSources={() => { setSearchOpen(false); setSettingsInitialTab('sources'); setSettingsOpen(true); }} background={appearanceBackground} /></motion.div>}
         {catalog&&<motion.div className="yz-settings-backdrop" onClick={()=>setCatalog(undefined)}><div className="yz-settings-modal" role="dialog" aria-label="歌手与专辑" onClick={event=>event.stopPropagation()}><button onClick={()=>setCatalog(undefined)} aria-label="关闭歌手与专辑">关闭</button><CatalogBrowser initialKind={catalog.kind} initialName={catalog.name} tracks={[...tracks,...personal.liked,...personal.favorites,...personal.history.map(item=>item.track),...queue]} play={(tracks,index)=>{onPlayTrack(tracks[index],tracks);setCatalog(undefined);}}/></div></motion.div>}
-        {queueOpen && <motion.div className="yz-scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setQueueOpen(false)}><QueuePanel onPlayRoaming={roaming?.active?onPlayRoaming:undefined} personal={personal} tracks={tracks} playlists={playlists} queue={queue} currentTrack={currentTrack} onPlayTrack={onPlayTrack} onToggleSaved={(kind, track) => onToggleSaved?.(kind, track)} onAddToPlaylist={(id, track) => onAddToPersonalPlaylist?.(id, track)} onCreatePlaylist={(name, track) => onCreatePersonalPlaylist?.(name, track) ?? Promise.resolve(null)} onOpenManager={() => { setQueueOpen(false); setManagerSection('playlists'); }} onClose={() => setQueueOpen(false)} /></motion.div>}
-        {settingsOpen && <motion.div key="settings" className="yz-settings-layer" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}><SettingsModal tracks={[...tracks,...personal.liked,...personal.favorites,...personal.history.map(item=>item.track),...queue]} initialTab={settingsInitialTab} homeStyle={homeStyle} onHomeStyleChange={changeHomeStyle} reduceMotion={reduceMotion} libraryBusy={libraryBusy} appearanceBackground={appearanceBackground} appearanceBusy={appearanceBusy} desktopLyricsVisible={desktopLyricsVisible} onToggleDesktopLyrics={onToggleDesktopLyrics ? toggleDesktopLyrics : undefined} onChooseBackground={onChooseBackground} onClearBackground={onClearBackground} onReduceMotionChange={setReduceMotion} onImportFolder={onImportFolder} onRefreshLibrary={onRefreshLibrary} onClose={() => { setSettingsOpen(false); setSettingsInitialTab('options'); }} /></motion.div>}
+        {queueOpen && <motion.div className="yz-scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setQueueOpen(false)}><Suspense fallback={null}><QueuePanel onPlayRoaming={roaming?.active?onPlayRoaming:undefined} personal={personal} tracks={tracks} playlists={playlists} queue={queue} currentTrack={currentTrack} onPlayTrack={onPlayTrack} onToggleSaved={(kind, track) => onToggleSaved?.(kind, track)} onAddToPlaylist={(id, track) => onAddToPersonalPlaylist?.(id, track)} onCreatePlaylist={(name, track) => onCreatePersonalPlaylist?.(name, track) ?? Promise.resolve(null)} onOpenManager={() => { setQueueOpen(false); setManagerSection('playlists'); }} onClose={() => setQueueOpen(false)} /></Suspense></motion.div>}
+        {settingsOpen && <motion.div key="settings" className="yz-settings-layer" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}><Suspense fallback={null}><SettingsModal tracks={[...tracks,...personal.liked,...personal.favorites,...personal.history.map(item=>item.track),...queue]} initialTab={settingsInitialTab} homeStyle={homeStyle} onHomeStyleChange={changeHomeStyle} reduceMotion={reduceMotion} libraryBusy={libraryBusy} appearanceBackground={appearanceBackground} appearanceBusy={appearanceBusy} desktopLyricsVisible={desktopLyricsVisible} onToggleDesktopLyrics={onToggleDesktopLyrics ? toggleDesktopLyrics : undefined} onChooseBackground={onChooseBackground} onClearBackground={onClearBackground} onReduceMotionChange={setReduceMotion} onImportFolder={onImportFolder} onRefreshLibrary={onRefreshLibrary} onClose={() => { setSettingsOpen(false); setSettingsInitialTab('options'); }} /></Suspense></motion.div>}
       </AnimatePresence>
     </div>
   );

@@ -6,6 +6,19 @@ const { cleanPayload, mergePersonal, mergeStats, restoreTrack } = require('../sr
 const { mergeSearchGroups, queueForSelection } = require('../src/core/searchGroups.cjs');
 const { redact } = require('../src/core/sourceDiagnostics.cjs');
 const { SourceDiagnostics } = require('../electron/runtime/source-diagnostics.cjs');
+
+test('production core startup and updates are independent of delayed optional model settings', { skip: process.platform !== 'win32' }, async t => {
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'zenix-startup-readiness-'));
+  t.after(() => fs.rm(folder, { recursive: true, force: true }));
+  const records = Array.from({ length: 20000 }, (_, index) => ({ id: require('node:crypto').createHash('sha256').update(String(index)).digest('hex'), title: `Generated ${index}`, artist: 'Fixture', path: path.join(folder, `${index}.mp3`), source: 'local' }));
+  await fs.writeFile(path.join(folder, 'library.json'), JSON.stringify({ version: 1, records }));
+  await fs.writeFile(path.join(folder, 'offline-tasks.json'), JSON.stringify({ schema: 1, tasks: [], policy: { audio: 'never', lyrics: 'never', artwork: 'never', preload: 'never' } }));
+  const env = { ...process.env, ZENIX_TEST_USER_DATA: folder };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const { stdout } = await promisify(execFile)(require('electron'), [path.join(__dirname, 'fixtures/ElectronStartupReadiness.cjs')], { env, windowsHide: true, timeout: 35000 });
+  assert.match(stdout, /STARTUP_READINESS_PASS/);
+  t.diagnostic(stdout.match(/STARTUP_IPC_METRICS (.+)/)?.[1] || 'IPC metrics missing');
+});
 const { PersonalStore } = require('../electron/personal.cjs');
 const { ListeningStore } = require('../electron/runtime/listening-store.cjs');
 const { BackupManager } = require('../electron/runtime/backup-manager.cjs');

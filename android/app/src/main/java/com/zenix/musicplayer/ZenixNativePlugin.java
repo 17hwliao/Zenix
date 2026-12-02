@@ -58,6 +58,10 @@ public class ZenixNativePlugin extends Plugin {
     @ActivityCallback private void featureTextSaved(PluginCall call,ActivityResult returned){if(call==null)return;Intent data=returned.getData();if(returned.getResultCode()!=Activity.RESULT_OK||data==null||data.getData()==null){result(call,Json.obj("saved",false));return;}runtime.work.execute(()->{try{String text=call.getObject("payload",new JSObject()).optString("text");byte[] bytes=text.getBytes(StandardCharsets.UTF_8);if(bytes.length>12*1024*1024)throw new IOException("导出内容超过12 MiB");try(OutputStream output=getContext().getContentResolver().openOutputStream(data.getData(),"wt")){if(output==null)throw new IOException("无法保存文件");output.write(bytes);}result(call,Json.obj("saved",true));}catch(Exception error){call.reject(Json.message(error));}});}
     @PluginMethod public void invoke(PluginCall call){
         String action=call.getString("action","");JSONObject args=call.getObject("payload",new JSObject());
+        if(action.equals("backReady")){
+            if(getActivity() instanceof MainActivity)((MainActivity)getActivity()).setWebBackReady(args.optBoolean("ready",false));
+            result(call,true);return;
+        }
         if(action.equals("karaokeProbe")){
             runtime.main.post(()->{
                 String operation=args.optString("operation"), round=args.optString("round");

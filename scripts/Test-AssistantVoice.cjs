@@ -17,12 +17,19 @@ test('PCM waveform uses bounded mono16k format and speech IPC rejects non-audio 
 test('Windows speech capabilities use the installed offline recognizer without microphone access',{skip:process.platform!=='win32'},async t=>{
  const {AssistantSpeech}=require('../electron/runtime/assistant-speech.cjs'),service=new AssistantSpeech();try{const result=await service.request({action:'speechCapabilities',token:require('node:crypto').randomUUID()});assert.equal(result.offline,true);assert.equal(result.language,'zh-CN');const {wavBase64}=require('../src/features/assistant/hold-recording.cjs');const silence=await service.request({action:'speechRecognize',token:require('node:crypto').randomUUID(),wav:wavBase64(new Float32Array(16000),16000)});assert.equal(silence.transcript,'');assert.equal(service.sessions.size,0);}catch(error){if(String(error).includes('未安装 Windows 中文'))t.skip('本机未安装可选中文识别组件');else throw error;}finally{service.close();}
 });
-test('closing the desktop pet cancels its unfinished utterance without cancelling main-window voice',async()=>{
- const {EventEmitter}=require('node:events'),{Assistant}=require('../electron/runtime/assistant.cjs'),handlers=new Map(),commands=[],cancelled=[];
- class PetWindow extends EventEmitter {constructor(){super();this.webContents={send(){},setWindowOpenHandler(){},on(){}};}isDestroyed(){return !!this.destroyed;}async loadFile(){}showInactive(){}close(){this.destroyed=true;this.emit('closed');}}
- const assistant=new Assistant({folder:os.tmpdir(),getWindow:()=>null,BrowserWindow:PetWindow,ipcMain:{handle:(name,fn)=>handlers.set(name,fn)},execute:async action=>commands.push(action)});
- let reject;assistant.speech={request:()=>new Promise((_resolve,fail)=>{reject=fail;}),cancel:token=>{cancelled.push(token);reject(Error('已取消语音识别'));},close:()=>assert.fail('pet closure must not close the main-window speech service')};
- await assistant.open({size:150});const token=require('node:crypto').randomUUID(),pending=handlers.get('assistant:pet-speech')({sender:assistant.window.webContents},{action:'speechRecognize',token,wav:'test'}),rejected=assert.rejects(pending,/取消/);assistant.closePet();await rejected;assert.deepEqual(cancelled,[token]);assert.deepEqual(commands,[]);assert.equal(assistant.petSpeechTokens.size,0);
+test('assistant service blocks recognition during karaoke voice lock and closes speech service cleanly',async()=>{
+ const {Assistant}=require('../electron/runtime/assistant.cjs');
+ let closed=false,cancelled=[];
+ const assistant=new Assistant({folder:os.tmpdir()});
+ assistant.speech={request:async()=>({transcript:'ok'}),cancel:token=>cancelled.push(token),close:()=>{closed=true;}};
+ await assistant.invoke({action:'karaokeVoiceLock',active:true});
+ await assert.rejects(assistant.invoke({action:'speechRecognize',token:'t1',wav:'x'}),/离开 K 歌/);
+ await assistant.invoke({action:'karaokeVoiceLock',active:false});
+ assert.equal((await assistant.invoke({action:'speechRecognize',token:'t1',wav:'x'})).transcript,'ok');
+ await assistant.invoke({action:'speechCancel',token:'t1'});
+ assert.deepEqual(cancelled,['t1']);
+ assistant.close();
+ assert.equal(closed,true);
 });
 test('actual conversation UI handles hold/release, repeated keys, early release, cancellation and character reactions',{skip:process.platform!=='win32'},async t=>{
  const folder=fs.mkdtempSync(path.join(os.tmpdir(),'zenix-voice-ui-'));t.after(()=>fs.rmSync(folder,{recursive:true,force:true}));const {createServer}=await import('vite'),http=require('node:http').createServer();const server=await createServer({cacheDir:path.join(folder,'vite'),optimizeDeps:{entries:['scripts/fixtures/assistant-conversation.html']},server:{middlewareMode:true,hmr:{server:http},watch:{ignored:['**/release/**','**/android/**']}},logLevel:'error'});http.on('request',server.middlewares);await new Promise(resolve=>http.listen(0,'127.0.0.1',resolve));t.after(async()=>{await server.close();await new Promise(resolve=>http.close(resolve));});const env={...process.env,ZENIX_TEST_USER_DATA:folder,ZENIX_TEST_UI_URL:`http://127.0.0.1:${http.address().port}/scripts/fixtures/assistant-conversation.html`};delete env.ELECTRON_RUN_AS_NODE;const {stdout,stderr}=await require('node:util').promisify(require('node:child_process').execFile)(require('electron'),[path.join(__dirname,'fixtures/ElectronAssistantVoice.cjs')],{env,timeout:90000,windowsHide:true});assert.match(stdout,/ASSISTANT_VOICE_UI_PASS/,stderr);

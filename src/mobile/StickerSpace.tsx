@@ -57,16 +57,35 @@ export default memo(function StickerSpace({ assistantView, songs:providedSongs, 
   const dragged = useRef(false), x = useMotionValue(0), y = useMotionValue(0), scale=useMotionValue(1), systemReduced = useReducedMotion();
   const reduced=systemReduced||settings.motion==='reduced';
   const [camera, setCamera] = useState<{x:number;y:number;scale:number;toX?:number;toY?:number}>({ x: 0, y: 0, scale:1 });
-  const cameraFlight = useRef(false), flightGeneration = useRef(0);
+  const cameraFlight = useRef(false), flightGeneration = useRef(0), gestureActive = useRef(false), cameraCommitAt = useRef(0);
+  const cameraCommitted = useRef({x:0,y:0,scale:1});
   const cameraTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const cameraValue=()=>({x:x.get(),y:y.get(),scale:scale.get()});
-  const updateCamera = () => { if (cameraFlight.current || cameraTimer.current !== undefined) return; cameraTimer.current = setTimeout(() => { cameraTimer.current = undefined; setCamera(cameraValue()); }, 50); };
+  const updateCamera = () => {
+    if (cameraFlight.current || cameraTimer.current !== undefined) return;
+    // MotionValues own every pointer frame. React receives a culling snapshot
+    // only after the camera leaves the poster overscan or the gesture ends.
+    if (gestureActive.current) {
+      const current = cameraValue(), committed = cameraCommitted.current;
+      const moved = Math.abs(current.x - committed.x) >= 120 || Math.abs(current.y - committed.y) >= 120;
+      const zoomed = Math.abs(current.scale - committed.scale) >= Math.max(.1, committed.scale * .14);
+      if (!moved && !zoomed) return;
+    }
+    const delay = gestureActive.current ? Math.max(0, 100 - (performance.now() - cameraCommitAt.current)) : 50;
+    cameraTimer.current = setTimeout(() => {
+      cameraTimer.current = undefined;
+      cameraCommitAt.current = performance.now();
+      const next = cameraValue();
+      cameraCommitted.current = next;
+      setCamera(next);
+    }, delay);
+  };
   useMotionValueEvent(x, 'change', updateCamera); useMotionValueEvent(y, 'change', updateCamera);useMotionValueEvent(scale,'change',updateCamera);
   useEffect(() => () => clearTimeout(cameraTimer.current), []);
   const animations = useRef<ReturnType<typeof animate>[]>([]);
   const [size, setSize] = useState({ width: 390, height: 500 }), [selected, setSelected] = useState(() => Math.max(0,songs.findIndex(song=>song.id===state.playback.track?.id))), [moving, setMoving] = useState(false);
   const [chosenVariants, setChosenVariants] = useState<Record<string, string>>({});
-  const signature = songs.map(song => song.id).join('|'), player = state.playback;
+  const signature = useMemo(() => songs.map(song => song.id).join('|'), [songs]), player = state.playback;
   const previousLayout = useRef({ ids: [] as string[], focusRequest: -1, width: 0, height: 0 });
   const [captionVisible, setCaptionVisible] = useState(true);
   const captionTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -92,9 +111,9 @@ export default memo(function StickerSpace({ assistantView, songs:providedSongs, 
   },[geometry,suspended,reduced,settings.motion,showStickers]);
   const bounds = rects.length ? { left: Math.min(...rects.map(rect => rect.x)) * pitch, top: Math.min(...rects.map(rect => rect.y)) * pitch, right: Math.max(...rects.map(rect => rect.x + rect.columns)) * pitch, bottom: Math.max(...rects.map(rect => rect.y + rect.rows)) * pitch } : { left: 0, top: 0, right: 0, bottom: 0 };
   function stop() { flightGeneration.current++; animations.current.forEach(animation => animation.stop()); if(cameraFlight.current){cameraFlight.current=false;setCamera(cameraValue());} }
-  function cancelGesture(){zoneDrag.current=undefined;const ids=gesture.current.ids();gesture.current.cancel();for(const id of ids)if(viewport.current?.hasPointerCapture(id))viewport.current.releasePointerCapture(id);setMoving(false);}
+  function cancelGesture(){zoneDrag.current=undefined;gestureActive.current=false;const ids=gesture.current.ids();gesture.current.cancel();for(const id of ids)if(viewport.current?.hasPointerCapture(id))viewport.current.releasePointerCapture(id);setMoving(false);}
   useEffect(() => {
-    if(suspended){stop();cancelGesture();clearTimeout(cameraTimer.current);cameraTimer.current=undefined;clearTimeout(captionTimer.current);}
+    if(suspended){gestureActive.current=false;stop();cancelGesture();clearTimeout(cameraTimer.current);cameraTimer.current=undefined;clearTimeout(captionTimer.current);}
     else {showCaption();hideCaptionLater();}
   }, [suspended]);
   useEffect(()=>{
@@ -179,10 +198,11 @@ export default memo(function StickerSpace({ assistantView, songs:providedSongs, 
     }} onPointerMoveCapture={event=>{
       if(zoneDrag.current){event.preventDefault();return;}
       const value=gesture.current.move(event.pointerId,{x:event.clientX-gestureOrigin.current.left,y:event.clientY-gestureOrigin.current.top},bounds,size);if(!value)return;
+      gestureActive.current=true;
       if(!dragged.current){dragged.current=true;setMoving(true);event.currentTarget.setPointerCapture(event.pointerId);}
       x.set(value.x);y.set(value.y);scale.set(value.scale);
       if(gesture.current.count===2){event.preventDefault();event.stopPropagation();}
-    }} onPointerUpCapture={event=>{if(zoneDrag.current){const drag=zoneDrag.current;zoneDrag.current=undefined;const target=document.elementFromPoint(event.clientX,event.clientY)?.closest<HTMLElement>('[data-space-zone]'),id=target?.dataset.spaceZone;if(id){const next={...settings,zones:settings.zones.map(zone=>zone.id===id?{...zone,trackIds:[...new Set([...zone.trackIds,drag.id])]}:zone)};void command('features',{operation:'spaceFeatures',action:'save',value:next}).then(saved=>writeSpace(saved)).catch(error=>window.dispatchEvent(new CustomEvent('zenix-audio-notice',{detail:String(error)})));}if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);return;}gesture.current.up(event.pointerId,cameraValue());if(!gesture.current.count)setMoving(false);if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);}} onPointerCancelCapture={cancelGesture} onLostPointerCapture={event=>{
+    }} onPointerUpCapture={event=>{if(zoneDrag.current){const drag=zoneDrag.current;zoneDrag.current=undefined;const target=document.elementFromPoint(event.clientX,event.clientY)?.closest<HTMLElement>('[data-space-zone]'),id=target?.dataset.spaceZone;if(id){const next={...settings,zones:settings.zones.map(zone=>zone.id===id?{...zone,trackIds:[...new Set([...zone.trackIds,drag.id])]}:zone)};void command('features',{operation:'spaceFeatures',action:'save',value:next}).then(saved=>writeSpace(saved)).catch(error=>window.dispatchEvent(new CustomEvent('zenix-audio-notice',{detail:String(error)})));}if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);return;}gesture.current.up(event.pointerId,cameraValue());if(!gesture.current.count){gestureActive.current=false;clearTimeout(cameraTimer.current);cameraTimer.current=undefined;const next=cameraValue();cameraCommitted.current=next;setCamera(next);setMoving(false);}if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);}} onPointerCancelCapture={cancelGesture} onLostPointerCapture={event=>{
       // Touch starts with implicit capture on the poster. Its bubbled loss when
       // the viewport takes over is a handoff, not cancellation of the camera.
       if(event.target===event.currentTarget&&gesture.current.has(event.pointerId)&&!event.currentTarget.hasPointerCapture(event.pointerId))cancelGesture();

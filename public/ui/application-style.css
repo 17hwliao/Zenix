@@ -65,7 +65,7 @@ html[data-button-style=pixel] :is(.zx-action,.yz-setting-control>button:not(.yz-
 }
 html[data-bento-style] :is(button,summary):disabled{opacity:.5;cursor:not-allowed}
 html[data-bento-style] :is(button,summary):disabled:hover{translate:none}
-html[data-bento-style] :is(button,summary){transition-duration:140ms}
+html[data-bento-style] :is(button,summary){transition-property:color,background-color,border-color,opacity,box-shadow,transform,translate;transition-duration:140ms}
 html[data-appearance-motion=reduced] :is(button,summary,.bento-card),html[data-ui-motion=reduced] :is(button,summary,.bento-card){animation:none!important;transition:none!important}
 /* Text actions across old and new modules use the same preset. Navigation,
    art tiles, icon transports and switches retain their structural dimensions. */
@@ -99,7 +99,7 @@ html.zenix-unified-ui[data-bento-style][data-button-style] button[data-appearanc
 @media(pointer:coarse){html[data-bento-style] :is(.zx-action,.zx-button-sample,.zenix-feature-content button,.zenix-tools-body button,.yz-setting-control>button){min-height:max(44px,var(--zx-button-height))}}
 @media(pointer:coarse){html[data-bento-style] button[data-appearance-action],html.zenix-unified-ui[data-bento-style][data-button-style] button[data-appearance-action]{min-height:max(44px,var(--zx-button-height))}}
 .zx-route-transition{position:absolute;inset:32px 0 var(--desktop-dock-height,0px) var(--desktop-nav-width,0px);width:calc(100% - var(--desktop-nav-width,0px));height:calc(100% - 32px - var(--desktop-dock-height,0px));z-index:19;pointer-events:none;opacity:0}
-.zx-route-transition.is-mobile{position:fixed;inset:70px 0 100px;width:100%;height:calc(100dvh - 170px);z-index:21}
+.zx-route-transition.is-mobile{position:fixed;inset:0;width:100%;height:100dvh;z-index:21}
 @media(prefers-reduced-motion:reduce){.zx-route-transition{display:none}}
 html[data-ui-motion=reduced] .zx-route-transition,html[data-appearance-motion=reduced] .zx-route-transition{display:none}
 .zx-route-transition[data-reduced=true]{display:none}

@@ -99,8 +99,10 @@ class SourceManager {
         return { url, patterns: record.kind === 'lx' ? null : record.manifest.network.artworkHosts, options: policyOptions(record) };
       },
     });
-    this.catalogCache = new BoundedCache({ maxEntries: 12, ttl: 60000 }); this.catalogPending = new Map();
+    this.catalogCache = new BoundedCache({ maxEntries: 32, maxBytes: 4 * 1024 * 1024, ttl: 60000, sizeOf: value => Buffer.byteLength(JSON.stringify(value)) }); this.catalogPending = new Map();
     this.coverHints = this.artwork.hints; this.settings = {}; this.pendingImports = new BoundedCache({ maxEntries: 6, ttl: 10 * 60 * 1000 }); this.errors = new Map();
+    this.zlibActive = 0;
+    this.zlibBySource = new Map();
     ipcMain.on('source:registered', event => this.byContents.get(event.sender.id)?.onRegistered?.());
     ipcMain.on('source:lx-inited', (event, data) => {
       const runner = this.byContents.get(event.sender.id);
@@ -340,7 +342,7 @@ class SourceManager {
     } finally {
       signal?.removeEventListener('abort', cancel);
       runner?.release();
-      // Keep one warm idle script, without interrupting concurrent active requests.
+      // Keep one warm sandbox without interrupting active requests.
       for (const other of this.runners.values()) if (other !== runner && !other.starting && !other.leases && !other.pending.size) other.destroy();
     }
   }
@@ -396,21 +398,27 @@ class SourceManager {
     } catch (error) { return { error: boundedText(error instanceof Error ? error.message : String(error), 180) }; }
   }
   async lxZlib(contentsId, request) {
-    const runner = this.lxRunner(contentsId);
     if (!(request?.bytes instanceof Uint8Array) && !Array.isArray(request?.bytes) || request.bytes.length > 2 * 1024 * 1024) throw new Error('脚本压缩输入无效或过大');
     const input = Buffer.from(request.bytes);
     const operation = request?.action === 'inflate' ? zlib.inflate : request?.action === 'deflate' ? zlib.deflate : null;
     if (!operation) throw new Error('不支持的 脚本压缩操作');
-    const sourceId = runner.record.id;
-    this.zlibBySource ||= new Map();
-    if (this.zlibActive >= 2 || this.zlibBySource.has(sourceId)) throw new Error('脚本压缩并发过多');
-    this.zlibBySource.set(sourceId, true);
-    this.zlibActive = (this.zlibActive || 0) + 1;
+    const sourceId = this.lxZlibAcquire(contentsId);
     let output;
     try { output = await promisify(operation)(input, { maxOutputLength: 4 * 1024 * 1024 }); }
-    finally { this.zlibActive -= 1; this.zlibBySource.delete(sourceId); }
+    finally { this.lxZlibRelease(sourceId); }
     if (output.length > 4 * 1024 * 1024) throw new Error('脚本压缩结果过大');
     return new Uint8Array(output);
+  }
+  lxZlibAcquire(contentsId) {
+    const sourceId = this.lxRunner(contentsId).record.id;
+    if (this.zlibActive >= 2 || this.zlibBySource.has(sourceId)) throw new Error('脚本压缩并发过多');
+    this.zlibBySource.set(sourceId, true);
+    this.zlibActive += 1;
+    return sourceId;
+  }
+  lxZlibRelease(sourceId) {
+    if (!sourceId || !this.zlibBySource.delete(sourceId)) return;
+    this.zlibActive = Math.max(0, this.zlibActive - 1);
   }
   async lxHttp(contentsId, request) {
     const runner = this.lxRunner(contentsId);
@@ -466,7 +474,11 @@ class SourceManager {
     let result;
     if (record.kind === 'lx') {
       result = this.catalogCache.get(catalogKey);
-      if (!result && signal) result = await lxCatalog.search(platform, query, page, size, signal);
+      if (!result && signal) {
+        result = await lxCatalog.search(platform, query, page, size, signal);
+        signal.throwIfAborted();
+        if (result && Array.isArray(result.items)) this.catalogCache.set(catalogKey, result);
+      }
       if (!result) {
         let pending = this.catalogPending.get(catalogKey);
         if (!pending) {

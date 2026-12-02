@@ -4,26 +4,32 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 if (!process.env.ZENIX_TEST_USER_DATA || !process.env.ZENIX_TEST_UI_URL) throw Error('Isolated UI fixture is required');
 app.setPath('userData', process.env.ZENIX_TEST_USER_DATA);
+app.disableHardwareAcceleration();
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 app.whenReady().then(async () => {
   const checkpoint = label => console.log(`PLAYER_UI_CHECKPOINT ${Date.now()} ${label}`);
   checkpoint('Electron ready');
-  const window = new BrowserWindow({ show: false, width: 1200, height: 800, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+  const window = new BrowserWindow({ show: false, width: 1200, height: 800, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
   window.webContents.debugger.attach('1.3');
   const mouse = (type, point, options = {}) => window.webContents.debugger.sendCommand('Input.dispatchMouseEvent', {type, ...point, ...options});
   window.webContents.on('console-message', event => { if (event.level === 'error') console.error('Renderer:', event.message); });
   const evaluate = script => window.webContents.executeJavaScript(script, true).catch(error => { throw Error(script + '\n' + error.message); });
   const wait = async script => { for (let i = 0; i < 100; i++) { if (await evaluate(script)) return; await sleep(50); } throw Error('UI assertion timeout: ' + script + ' state ' + JSON.stringify(await evaluate('({hidden:document.hidden,shell:document.querySelector(".yz-shell")?.className,home:!!document.querySelector(".zenix-desktop-home"),pages:[...document.querySelectorAll(".yz-page")].map(el=>({className:el.className,opacity:getComputedStyle(el).opacity,animations:el.getAnimations().map(a=>a.playState)}))})'))); };
+  const resize = async (width,height) => {
+    window.setContentSize(width,height);
+    const actual=window.getContentSize();
+    await wait(`Math.abs(innerWidth-${actual[0]})<=1&&Math.abs(innerHeight-${actual[1]})<=1`);
+  };
   await window.loadURL(process.env.ZENIX_TEST_UI_URL);
   checkpoint('fixture loaded');
   await wait('!!document.querySelector(".yz-playerbar-track")');
   await evaluate(`(()=>{window.yzqxy={sources:{list:async()=>[],onChanged:()=>()=>{},diagnostics:async()=>({smooth:false,sources:{}}),configureDiagnostics:async smooth=>({smooth,sources:{}})},cache:{stats:async()=>({usedBytes:0,limitMiB:512,metadataBytes:0,metadataLimitMiB:32})}};return true;})()`);
   await wait('!!document.querySelector(".zenix-desktop-home")');
   for(const [width,height] of [[1440,900],[980,620],[760,620]]){
-    window.setContentSize(width,height);await wait(`Math.abs(innerWidth-${width})<=1`);
+    await resize(width,height);
     assert.equal(await evaluate(`(()=>{const box=selector=>document.querySelector(selector).getBoundingClientRect();const nav=box('.zenix-desktop-nav'),search=box('.yz-home-search-dock form'),home=box('.is-library-layout'),dock=box('.yz-playerbar'),controls=box('.yz-window-controls-zone');return nav.right<=home.left+1&&search.left>=nav.right&&search.top>=controls.bottom-2&&Math.abs(nav.bottom-dock.top)<1&&Math.abs(home.bottom-dock.top)<1&&dock.left<=1&&dock.right>=innerWidth-1&&home.right<=innerWidth;})()`),true,`desktop layout keeps navigation, search and the player separate at ${width}`);
   }
-  window.setContentSize(1200,800);await wait('Math.abs(innerWidth-1200)<=1');
+  await resize(1200,800);
   const uploadProfileImage = field => evaluate(`(async()=>{const canvas=document.createElement('canvas');canvas.width=360;canvas.height=180;const ctx=canvas.getContext('2d');ctx.fillStyle='red';ctx.fillRect(0,0,180,180);ctx.fillStyle='lime';ctx.fillRect(180,0,180,180);const image=await new Promise(resolve=>canvas.toBlob(resolve));const transfer=new DataTransfer();transfer.items.add(new File([image],'crop.png',{type:'image/png'}));const input=document.querySelector('[data-profile-image=${field}]');input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`);
   const applyCrop = async () => {
     await wait(`!!document.querySelector('.zenix-crop-actions button:last-child:not(:disabled)')`);
@@ -41,7 +47,7 @@ app.whenReady().then(async () => {
   await wait(`!!document.querySelector('.zenix-crop-actions button:last-child:not(:disabled)')`);
   assert.equal(await evaluate(`Math.abs(Number(getComputedStyle(document.querySelector('.zenix-crop-frame')).aspectRatio.split('/')[0]) - ${bannerRatio}) < .01`),true,'crop ratio matches the visible banner');
   await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
-  await fs.writeFile(path.join(app.getPath('userData'),'profile-banner-crop.png'),(await window.webContents.capturePage({stayHidden:true,stayAwake:true})).toPNG());
+  await fs.writeFile(path.join(app.getPath('userData'),'profile-banner-crop.png'),(await window.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG());
   await applyCrop();
   await evaluate('document.querySelector(".zenix-profile-editor [type=submit]").click()');
   await wait(`!document.querySelector('.zenix-profile-editor')&&!!document.querySelector('.zenix-desktop-identity[data-cropped=true]')`);
@@ -49,9 +55,9 @@ app.whenReady().then(async () => {
   assert.equal(selectedRegions.avatar[0],selectedRegions.avatar[1]);
   assert(selectedRegions.avatar[2][1]>200,'the selected avatar region comes from the right half');
   assert(Math.abs(selectedRegions.strip[0] - selectedRegions.strip[1] * bannerRatio) <= bannerRatio / 2,'saved crop matches the banner ratio within pixel rounding');
-  window.setContentSize(1440,900);await wait('Math.abs(innerWidth-1440)<=1');
+  await resize(1440,900);
   assert.equal(await evaluate(`getComputedStyle(document.querySelector('.zenix-desktop-identity-background')).objectFit`),'cover','existing crops fill the banner after resizing');
-  window.setContentSize(1200,800);await wait('Math.abs(innerWidth-1200)<=1');
+  await resize(1200,800);
   assert.equal(selectedRegions.portrait,'','editing the horizontal card preserves the portrait');
   await evaluate('document.querySelector(".zenix-desktop-playlist-play").click()');
   assert.deepEqual(await evaluate('window.fixture.plays.splice(0)'),['B'],'playlist preview plays the first track');
@@ -78,7 +84,7 @@ app.whenReady().then(async () => {
   await evaluate(`document.querySelector('.yz-settings-result-list>button').click()`);
   await wait(`!!document.querySelector('[data-setting=desktop-home-style] [aria-label="桌面首页风格"]')`);
   await evaluate(`document.querySelector('[data-setting=desktop-home-style] [aria-label="桌面首页风格"]').click()`);
-  await wait(`document.querySelector('[role=listbox][aria-label="桌面首页风格"]')?.textContent.includes('环绕卡牌')`);
+  await wait(`Array.from(document.querySelectorAll('[role=listbox][aria-label="桌面首页风格"] [role=option]')).some(option=>option.textContent.trim()==='环绕卡牌')`);
   await evaluate(`[...document.querySelectorAll('[role=listbox] [role=option]')].find(option=>option.textContent.trim()==='环绕卡牌').click()`);
   await wait(`localStorage.getItem('zenix.desktop.home-style.v1')==='cards'&&!!document.querySelector('.zenix-orbit-ring')`);
   assert.equal(await evaluate('window.originalDesktopNav===document.querySelector(".zenix-desktop-nav")'),true,'changing home style keeps the same sidebar');
@@ -88,12 +94,14 @@ app.whenReady().then(async () => {
   await wait('!!document.querySelector(".yz-settings-redesign")');
   assert.equal(await evaluate('document.querySelectorAll(".yz-settings-group").length'),3,'playback settings have three separated sections');
   for(const [width,height]of [[1440,900],[1000,800]]){
-    window.setContentSize(width,height);await wait(`innerWidth===${width}&&innerHeight===${height}`);await sleep(120);
+    await resize(width,height);
+    await wait('(()=>{const modal=document.querySelector(".yz-settings-redesign"),content=modal?.querySelector(".yz-settings-content");if(!content)return false;const m=modal.getBoundingClientRect();return m.width>0&&m.height>0&&content.clientWidth>0&&content.clientHeight>0&&!modal.getAnimations().some(animation=>animation.playState==="running"||animation.pending);})()');
+    await sleep(120);
     assert.equal(await evaluate('(()=>{const modal=document.querySelector(".yz-settings-redesign").getBoundingClientRect(),content=document.querySelector(".yz-settings-content");return modal.left>=0&&modal.right<=innerWidth&&modal.top>=0&&modal.bottom<=innerHeight&&content.scrollWidth<=content.clientWidth+1;})()'),true,'settings fit '+width+'x'+height);
     const categories=await evaluate('(()=>{const nav=document.querySelector(".yz-settings-category-tabs"),tabs=[...nav.querySelectorAll("button")],area=nav.getBoundingClientRect();return {count:tabs.length,height:area.height,visible:tabs.every(tab=>{const rect=tab.getBoundingClientRect();return rect.top>=area.top&&rect.bottom<=area.bottom&&rect.width>100;} )};})()');
     assert.equal(categories.count,6,'desktop category count at '+width);assert(categories.height>300,'desktop categories are not collapsed at '+width+': '+JSON.stringify(categories));assert(categories.visible,'every desktop category is visible at '+width+': '+JSON.stringify(categories));
   }
-  await fs.writeFile(path.join(app.getPath('userData'),'desktop-settings.png'),(await window.webContents.capturePage({stayHidden:true,stayAwake:true})).toPNG());
+  await fs.writeFile(path.join(app.getPath('userData'),'desktop-settings.png'),(await window.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG());
   await evaluate(`(()=>{const input=document.querySelector(".yz-settings-search input");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"主题");input.dispatchEvent(new Event("input",{bubbles:true}));})()`);
   await wait(`document.querySelector(".yz-settings-result-list")?.textContent.includes("歌词主题")`);
   await evaluate(`[...document.querySelectorAll(".yz-settings-result-list>button")].find(button=>button.textContent.includes("歌词主题")).click()`);
@@ -110,7 +118,7 @@ app.whenReady().then(async () => {
   await wait('!document.querySelector(".yz-settings-redesign")');
   const homeSizes=[];
   for(const [width,height]of [[960,640],[1200,800],[1920,1080],[2560,1600]]){
-    window.setContentSize(width,height);await wait(`innerWidth===${width}&&innerHeight===${height}`);
+    await resize(width,height);
     await mouse('mouseMoved',{x:width-35,y:14});
     await wait(`Number(getComputedStyle(document.querySelector('.yz-window-controls')).opacity)===1`);
     const corner=await evaluate(`(()=>{const zone=document.querySelector('.yz-window-controls-zone').getBoundingClientRect();const stage=document.querySelector('.zenix-space-stage').getBoundingClientRect();const dock=document.querySelector('.yz-home-search-dock').getBoundingClientRect();const actions=[...document.querySelectorAll('.zenix-desktop-nav button[data-destination=space],.zenix-desktop-nav button[data-destination=roaming]')];return {zoneBottom:zone.bottom,stageTop:stage.top,searchBottom:dock.bottom,actionHits:actions.map(button=>{const r=button.getBoundingClientRect();return button.contains(document.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2));})};})()`);
@@ -128,7 +136,7 @@ app.whenReady().then(async () => {
     assert(layout.card.left>=layout.scroll.left&&layout.card.right<=layout.scroll.right,'identity card stays inside the viewport');
     homeSizes.push(layout);
   }
-  await fs.writeFile(path.join(app.getPath('userData'),'home-maximized.png'),(await window.webContents.capturePage({stayHidden:true,stayAwake:true})).toPNG());
+  await fs.writeFile(path.join(app.getPath('userData'),'home-maximized.png'),(await window.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG());
   window.setContentSize(1200,800);await sleep(200);
   const edit=await evaluate(`(()=>{const b=document.querySelector('.zenix-card-edit'),r=b.getBoundingClientRect();return{x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};})()`);
   await mouse('mousePressed',edit,{button:'left',buttons:1,clickCount:1});
@@ -167,8 +175,10 @@ app.whenReady().then(async () => {
   await mouse('mouseWheel',wheelPoint,{deltaY:-700,deltaX:0});
   await wait(`document.querySelector('.zenix-home-scroll').scrollTop<=1`);
   await mouse('mouseMoved',{x:5,y:5});
+  await wait(`!document.querySelector('.zenix-space-stage').classList.contains('is-orbit-active')`);
   const ringBefore=await evaluate(`document.querySelector('.zenix-orbit-ring').style.transform`);
-  await wait(`!document.hidden&&document.querySelector('.zenix-orbit-ring').style.transform!==${JSON.stringify(ringBefore)}`);
+  await sleep(350);
+  assert.equal(await evaluate(`document.querySelector('.zenix-orbit-ring').style.transform`),ringBefore,'idle home ring remains still after interaction ends');
   await fs.writeFile(path.join(app.getPath('userData'),'home-layout.json'),JSON.stringify(homeSizes,null,2));
   checkpoint('home responsive layout and direct management scrolling');
   await evaluate('document.querySelector(".yz-playerbar [aria-label=播放]").click()'); await sleep(400);
@@ -189,11 +199,9 @@ app.whenReady().then(async () => {
   assert.match(await evaluate('document.querySelector(".zenix-queue-track").textContent'), /Fixture B/);
   await evaluate('document.querySelector(".zenix-queue-track").click()'); assert.equal(await evaluate('window.fixture.plays.join()'), 'B');
   await evaluate('document.querySelector(".zenix-queue-head button").click()'); await sleep(300);
-  // A hidden window can retain an old compositor frame despite correct DOM.
-  // Present the isolated fixture briefly before capturing the rendered result.
-  window.showInactive(); await sleep(800);
-  await fs.writeFile(path.join(app.getPath('userData'), 'expanded-song.png'), (await window.webContents.capturePage()).toPNG());
-  window.hide();
+  // Capture the offscreen fixture without presenting it on the user desktop.
+  await sleep(800);
+  await fs.writeFile(path.join(app.getPath('userData'), 'expanded-song.png'), (await window.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG());
   checkpoint('queue and capture');
   // Going home and singly entering must not replay an old expansion request.
   await evaluate('document.querySelector("[aria-label=个人主页]").click()'); await wait('!!document.querySelector(".yz-page.yz-home")&&!document.querySelector(".yz-page.yz-player")');

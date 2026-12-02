@@ -1,6 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import lottie from 'lottie-web/build/player/lottie_light';
-import { zenixIntroAnimation } from './zenixIntroAnimation';
 import PersonalBackdrop from './PersonalBackdrop';
 import type { AppearanceBackground } from '../core/types';
 import './ZenixIntro.css';
@@ -13,7 +11,9 @@ export default function ZenixIntro({ onFinish, background = null }: ZenixIntroPr
 
   useEffect(() => {
     let ending = false;
+    let disposed = false;
     let exitTimer: number | undefined;
+    let animation: { addEventListener: (name: 'complete', fn: () => void) => void; removeEventListener: (name: 'complete', fn: () => void) => void; destroy: () => void } | null = null;
     const finish = () => {
       if (ending) return;
       ending = true;
@@ -24,17 +24,25 @@ export default function ZenixIntro({ onFinish, background = null }: ZenixIntroPr
       const timer = window.setTimeout(finish, 420);
       return () => { window.clearTimeout(timer); window.clearTimeout(exitTimer); };
     }
-    const animation = animationRef.current && lottie.loadAnimation({
-      container: animationRef.current,
-      renderer: 'svg',
-      loop: false,
-      autoplay: true,
-      animationData: zenixIntroAnimation,
-      rendererSettings: { preserveAspectRatio: 'xMidYMid meet', progressiveLoad: true },
-    });
-    animation?.addEventListener('complete', finish);
     const fallback = window.setTimeout(finish, 3600);
+    void Promise.all([
+      import('lottie-web/build/player/lottie_light'),
+      import('./zenixIntroAnimation'),
+    ]).then(([lottieMod, animMod]) => {
+      if (disposed || ending || !animationRef.current) return;
+      const lottie = lottieMod.default ?? lottieMod;
+      animation = lottie.loadAnimation({
+        container: animationRef.current,
+        renderer: 'svg',
+        loop: false,
+        autoplay: true,
+        animationData: animMod.zenixIntroAnimation,
+        rendererSettings: { preserveAspectRatio: 'xMidYMid meet', progressiveLoad: true },
+      });
+      animation.addEventListener('complete', finish);
+    }).catch(() => finish());
     return () => {
+      disposed = true;
       window.clearTimeout(fallback);
       window.clearTimeout(exitTimer);
       animation?.removeEventListener('complete', finish);

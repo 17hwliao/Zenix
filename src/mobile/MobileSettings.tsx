@@ -15,7 +15,7 @@ import type {Track} from '../core/types';
 import SpaceAppearanceSettings from '../features/space/SpaceAppearanceSettings';
 import UiSoundSettings from '../ui/UiSoundSettings';
 import ApplicationStyleSettings from '../features/themes/ApplicationStyleSettings';
-import FeatureLauncher from '../features/FeatureLauncher';
+import FeatureLauncherButton from '../features/FeatureLauncherButton';
 import ThemeSettings from '../features/themes/ThemeSettings';
 import '../features/themes/settings-surfaces.css';
 import './MobileSettings.css';
@@ -221,7 +221,7 @@ export default function MobileSettings({
 
       {activeCategory === 'assistant' && <section className="settings-card" data-mobile-setting="assistant">
         <div className="mobile-setting-heading"><div><h3>音乐助手</h3><p>Zenbot外观、语音、桌宠和远程模型设置集中在音乐工作台。</p></div><Sparkles size={19}/></div>
-        <FeatureLauncher mobileSnapshot={state}/>
+        <FeatureLauncherButton/>
       </section>}
 
       {activeCategory === 'space' && <>

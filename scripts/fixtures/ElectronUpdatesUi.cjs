@@ -6,7 +6,7 @@ if (!process.env.ZENIX_TEST_USER_DATA || !process.env.ZENIX_TEST_UI_URL) throw E
 app.setPath('userData', process.env.ZENIX_TEST_USER_DATA);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 app.whenReady().then(async () => {
-  const window = new BrowserWindow({ show: false, width: 390, height: 780, useContentSize: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+  const window = new BrowserWindow({ show: false, width: 390, height: 780, useContentSize: true, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
   const evaluate = script => window.webContents.executeJavaScript(script, true);
   const wait = async script => { for (let i = 0; i < 100; i++) { if (await evaluate(script)) return; await sleep(50); } throw Error('UI assertion timeout: ' + script); };
   await window.loadURL(process.env.ZENIX_TEST_UI_URL); await wait('!!document.querySelector("dialog[open]")');
@@ -31,7 +31,7 @@ app.whenReady().then(async () => {
     assert.equal(rects.length, 4); for (let i = 1; i < rects.length; i++) assert(rects[i - 1].right + 5 <= rects[i].left, `Search overlap at width ${width}`);
     assert(rects[1].width > 80); assert(rects[0].left >= 0); assert(rects[3].right <= width);
   }
-  window.setContentSize(390,780); window.showInactive(); await sleep(400);
-  await fs.writeFile(path.join(app.getPath('userData'),'mobile-search.png'), (await window.webContents.capturePage()).toPNG());
+  window.setContentSize(390,780); await sleep(400);
+  await fs.writeFile(path.join(app.getPath('userData'),'mobile-search.png'), (await window.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG());
   window.hide(); process.stdout.write('UPDATES_SEARCH_UI_PASS\n'); app.exit(0);
 }).catch(error => { console.error(error); app.exit(1); });

@@ -31,6 +31,13 @@ app.whenReady().then(async()=>{
   await open();if(mode==='desktop')await evaluate('window.workbenchFixture.initialisePlayer()');
   await wait('document.querySelector(".zenix-personal-features")?.textContent.includes("片段书签")');
   assert.equal(await evaluate('window.workbenchFixture.calls.some(value=>value.operation==="offlineTasks")'),false,'unselected tasks are not mounted or polled');
+  if(mode==='desktop'){
+   await evaluate('window.workbenchFixture.seekPlayer(37)');
+   await wait('document.querySelector(".zpf-current small")?.textContent.includes("0:37")');
+   await evaluate('[...document.querySelectorAll(".zpf-actions button")].find(button=>button.textContent==="标记当前片段").click()');
+   await wait('window.workbenchFixture.calls.some(row=>row.action==="bookmarkAdd"&&row.seconds===37)');
+  }
+
   // External assistant commands must also work while the workbench is already
   // mounted, including returning to the same tab as the original open request.
   await evaluate('[...document.querySelectorAll(".zenix-feature-workbench>nav button")].find(button=>button.textContent==="音乐助手").click()');

@@ -88,11 +88,28 @@ export interface Playlist {
 }
 
 export interface LibrarySnapshot {
+  epoch?: string;
+  revision?: number;
   tracks: Track[];
   roots: LibraryRoot[];
   playlists: Playlist[];
   looseFiles: string[];
 }
+
+export interface LibraryPlaylistChange {
+  kind: 'playlists';
+  epoch: string;
+  baseRevision: number;
+  revision: number;
+  playlists: Playlist[];
+}
+
+export type LibraryChange = LibrarySnapshot | LibraryPlaylistChange;
+export type LibraryPlaylistMutation =
+  | { action: 'create'; name: string }
+  | { action: 'rename'; id: string; name: string }
+  | { action: 'delete'; id: string }
+  | { action: 'setTracks'; id: string; trackIds: string[] };
 
 export interface LibraryProgress {
   phase: 'scanning' | 'reading' | 'saving';
@@ -270,13 +287,16 @@ export interface DesktopBridge {
     setPlaylistTracks(id: string, trackIds: string[]): Promise<LibrarySnapshot>;
     importPlaylist(): Promise<LibrarySnapshot | null>;
     exportPlaylist(id: string): Promise<boolean>;
-    onChanged(callback: (snapshot: LibrarySnapshot) => void): () => void;
+    mutatePlaylists?(mutation: LibraryPlaylistMutation): Promise<LibraryPlaylistChange>;
+    onChanged(callback: (snapshot: LibraryChange) => void): () => void;
     onProgress(callback: (progress: LibraryProgress) => void): () => void;
   };
   window: {
     minimize(): Promise<void>;
     toggleMaximize(): Promise<boolean>;
     isMaximized(): Promise<boolean>;
+    isVisible?(): Promise<boolean>;
+    onVisibilityChanged?(callback: (visible: boolean) => void): () => void;
     toggleFullscreen(): Promise<boolean>;
     isFullscreen(): Promise<boolean>;
     onFullscreenChanged(callback: (fullscreen: boolean) => void): () => void;

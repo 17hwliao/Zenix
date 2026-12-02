@@ -15,7 +15,9 @@ export function useApplicationExperience(mobile = false) {
       const owned = !root.classList.contains('zenix-unified-ui');
       const previousMotion = root.getAttribute('data-ui-motion');
       root.classList.add('zenix-unified-ui');
-      const stopAppearance = installAppearance(document);
+      // Mobile uses explicit semantic classes, so it skips the document-wide
+      // button decorator observer on long sticker and search lists.
+      const stopAppearance = installAppearance(document, { decorate: !mobile });
       const motion = (event?: Event) => {
         try {
           const value = event ? (event as CustomEvent).detail?.motion : JSON.parse(localStorage.getItem('zenix.space.features.v1') || '{}').motion;

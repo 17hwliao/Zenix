@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState, type DragEvent} from 'react';
-import type {AssistantSession} from './remote/desktop-session';
+import type {AssistantSession} from './remote/runtime';
 import type {AssistantSessionSnapshot} from './remote/coordinator';
 import type {AssistantAttachment} from './remote/contracts';
 import type {ChatAttachment} from './remote/chat-history';

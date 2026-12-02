@@ -1,5 +1,5 @@
 export type SoundKind = 'enter' | 'cancel' | 'slide';
-export type SoundSettings = { enabled: boolean; volume: number; enter: number; cancel: number; slide: number };
+export type SoundSettings = { enabled: boolean; volume: number; enter: number; cancel: number; slide: number; hover?: boolean };
 
 const KEY = 'zenix.ui-sounds.v1';
 /** Local and same-origin window changes have the same settings contract. */
@@ -9,9 +9,9 @@ export function subscribeSoundSettings(update: () => void) {
   window.addEventListener('storage', storage);
   return () => {window.removeEventListener('zenix:sounds-changed', update);window.removeEventListener('storage', storage);};
 }
-const defaults: SoundSettings = { enabled: true, volume: .85, enter: 1, cancel: 1, slide: 1 };
+const defaults: SoundSettings = { enabled: true, volume: .85, enter: 1, cancel: 1, slide: 1, hover: true };
 const files = import.meta.glob('../../assets/sounds/*.wav', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
-const channels = new Map<SoundKind, { key: string; pool: HTMLAudioElement[] }>();
+const channels = new Map<SoundKind | 'button', { key: string; pool: HTMLAudioElement[] }>();
 let lastSlide = 0;
 type SoundGesture = {played: boolean};
 let soundGesture: SoundGesture | undefined;
@@ -71,6 +71,7 @@ export function getSoundSettings(): SoundSettings {
     const saved = JSON.parse(localStorage.getItem(KEY) || '{}') as Partial<SoundSettings>;
     return {
       enabled: saved.enabled !== false,
+      hover: saved.hover !== false,
       volume: level(saved.volume),
       enter: variantNumber(saved.enter),
       cancel: variantNumber(saved.cancel),
@@ -86,14 +87,14 @@ export function setSoundSettings(next: SoundSettings) {
   window.dispatchEvent(new Event('zenix:sounds-changed'));
 }
 
-export function playUiSound(kind: SoundKind, intensity = 1) {
+export function playUiSound(kind: SoundKind | 'button', intensity = 1) {
   if (soundGesture?.played) return;
   if (soundGesture) soundGesture.played = true;
   const settings = getSoundSettings();
   if (!settings.enabled || settings.volume <= 0) return;
   if (kind === 'slide' && performance.now() - lastSlide < 180) return;
   if (kind === 'slide') lastSlide = performance.now();
-  const key = `${kind}-${settings[kind]}`;
+  const key = kind === 'button' ? 'blog-button-tick' : `${kind}-${settings[kind]}`;
   const url = files[`../../assets/sounds/${key}.wav`];
   if (!url) return;
   if (useWebAudio) { playWebAudioEffect(url, Math.max(0, Math.min(1, intensity))); return; }
@@ -115,13 +116,13 @@ export function playUiSound(kind: SoundKind, intensity = 1) {
 
 /** One quiet sound per activation. Existing semantic sounds take precedence.
  * Capture sees portal controls too; the timer waits for React's handlers even
- * when they stop propagation. Hover, typing and cancelled gestures are silent. */
+ * when they stop propagation. Typing and cancelled gestures are silent; hover is separately throttled. */
 export function installUiSoundFeedback(target: Document = document, mobile = false) {
   const previousOutput = useWebAudio;
   useWebAudio = mobile;
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const ignored = '[data-ui-sound="off"],.zenix-karaoke-modes,.assistant-hold-voice';
-  const schedule = (event: Event, control: Element, kind: SoundKind) => {
+  const schedule = (event: Event, control: Element, kind: SoundKind | 'button') => {
     if (control.closest(ignored) || control.matches(':disabled,[aria-disabled="true"]') || control.closest('[inert]')) return;
     // Unlock mobile output while still inside the activation callback; decoding
     // and the deduplicated playback can finish after the component handler.
@@ -132,7 +133,7 @@ export function installUiSoundFeedback(target: Document = document, mobile = fal
       timers.delete(timer);
       // Explicit cancel/enter/preview sounds already acknowledged this action.
       const newerGesture = soundGesture === gesture ? undefined : soundGesture;
-      if (!gesture.played && !event.defaultPrevented) { soundGesture = gesture; playUiSound(kind, .35); }
+      if (!gesture.played && !event.defaultPrevented) { soundGesture = gesture; playUiSound(kind, kind === 'button' ? 1 : .35); }
       soundGesture = newerGesture;
     }, 0);
     timers.add(timer);
@@ -142,13 +143,23 @@ export function installUiSoundFeedback(target: Document = document, mobile = fal
     const control = event.target.closest('button,a[href],summary,[role="button"],input[type="button"],input[type="submit"],input[type="reset"],input[type="checkbox"],input[type="radio"]');
     if (!control) return;
     const override = control.getAttribute('data-ui-sound');
-    const label = control.getAttribute('aria-label') || control.textContent || '';
-    schedule(event, control, override === 'cancel' || /^(关闭|取消|返回|收起)/.test(label.trim()) ? 'cancel' : 'enter');
+    const navigation = control.matches('nav button,[data-destination],a[href]');
+    schedule(event, control, override === 'cancel' || override === 'enter' || override === 'slide' ? override : navigation ? 'enter' : 'button');
   };
   const change = (event: Event) => {
-    if (event.target instanceof HTMLSelectElement) schedule(event, event.target, 'enter');
+    if (event.target instanceof HTMLSelectElement) schedule(event, event.target, 'button');
+  };
+  let lastHover = -Infinity;
+  const hover = (event: PointerEvent) => {
+    if(event.pointerType==='touch'||event.buttons||!getSoundSettings().hover||!(event.target instanceof Element))return;
+    const control=event.target.closest('button,a[href],summary,[role="button"],select');
+    if(!control||control.closest(ignored)||control.matches(':disabled,[aria-disabled="true"]')||control.closest('[inert]')||event.relatedTarget instanceof Node&&control.contains(event.relatedTarget))return;
+    if (performance.now() - lastHover < 90) return;
+    lastHover = performance.now();
+    playUiSound('button');
   };
   target.addEventListener('click', click, true);
+  target.addEventListener('pointerover', hover, true);
   target.addEventListener('change', change, true);
   const stopSettings = subscribeSoundSettings(() => {
     const settings = getSoundSettings();
@@ -157,6 +168,7 @@ export function installUiSoundFeedback(target: Document = document, mobile = fal
   return () => {
     stopSettings();
     target.removeEventListener('click', click, true);
+    target.removeEventListener('pointerover', hover, true);
     target.removeEventListener('change', change, true);
     timers.forEach(clearTimeout); timers.clear(); soundGesture = undefined;
     useWebAudio = previousOutput;

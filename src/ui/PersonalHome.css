@@ -55,6 +55,8 @@
 .zenix-space-stage.is-orbit-hot { cursor:grab; }
 .zenix-space-stage.is-orbit-hot:active { cursor:grabbing; }
 .zenix-stage-aura { position:absolute; width:55%; aspect-ratio:1; left:50%; top:45%; transform:translate(-50%,-50%); border-radius:50%; background:radial-gradient(circle,rgba(232,192,106,.13),rgba(232,192,106,.025) 45%,transparent 68%); pointer-events:none; animation:zenix-space-breathe 5s ease-in-out infinite; }
+.zenix-space-stage:not(.is-orbit-active) :is(.zenix-stage-aura,.zenix-orbit-sheen,.zenix-holo-card) { animation-play-state:paused!important; }
+.zenix-space-stage.is-orbit-active :is(.zenix-stage-aura,.zenix-orbit-sheen,.zenix-holo-card) { animation-play-state:running!important; }
 @keyframes zenix-space-breathe { 50% { opacity:.55; transform:translate(-50%,-50%) scale(1.08); } }
 .zenix-stage-heading { position:absolute; z-index:5; inset:clamp(12px,2.5vw,26px) clamp(12px,3vw,31px) auto; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px 16px; pointer-events:none; }
 .zenix-stage-heading strong { font-size:16px; font-weight:630; letter-spacing:.02em; }

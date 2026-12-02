@@ -1,16 +1,30 @@
 import {command} from '../../../mobile/native';
-import {AssistantCoordinator} from './coordinator';
+import {AssistantCoordinator, type AssistantSessionSnapshot} from './coordinator';
 import {createBusinessAdapter} from './business';
 import {createBrowserOperationJournal} from './journal';
 import {createLocalAssistantHandler} from './local';
-import {createNativeTransport} from './transport';
+import {createNativeTransport, invokeAssistantModel} from './transport';
 import type {NativeTransport} from './contracts';
-import {invokeAssistantModel} from './transport';
-import {createPocketSession, publishDesktopSession, type AssistantSession} from './desktop-session';
-import type {ChatHistoryData} from './chat-history';
+import type {ChatAttachment, ChatHistoryData} from './chat-history';
 
 type Invoke = <T = unknown>(args: Record<string, unknown>) => Promise<T>;
 type Executor = (action: string, args: Record<string, unknown>) => Promise<unknown>;
+
+export type AssistantSession = {
+  subscribe(listener: () => void): () => void;
+  getSnapshot(): AssistantSessionSnapshot;
+  submit(transcript: string, confidence?: number): Promise<void>;
+  submitChat(text: string, attachments?: ChatAttachment[]): Promise<void>;
+  setListening(active: boolean): void;
+  cancel(): void;
+  confirm(token: string): Promise<void>;
+  chooseCandidate(ref: string): Promise<void>;
+  setDraft(text: string, attachments: ChatAttachment[]): Promise<void>;
+  selectConversation(id?: string): Promise<void>;
+  deleteConversation(id: string): Promise<void>;
+  configurationChanged(): void;
+};
+
 export type AssistantRuntime = {
   session: AssistantSession;
   transport: NativeTransport;
@@ -21,7 +35,6 @@ export type AssistantRuntime = {
 const clients = new Map<boolean, AssistantRuntime>();
 
 function createRuntime(mobile: boolean, provided?: Invoke, execute?: Executor): AssistantRuntime {
-  if (window.zenixChat?.pocket) return {session: createPocketSession(), transport: createNativeTransport(false), invoke: async () => {throw Error('请在主窗口使用此功能');}, attach() {}, detach() {}};
   const isolated = Boolean(provided || execute);
   const invoke: Invoke = provided || (async <T,>(args: Record<string, unknown>): Promise<T> => {
     if (mobile) return command<T>('features', args);
@@ -29,8 +42,8 @@ function createRuntime(mobile: boolean, provided?: Invoke, execute?: Executor): 
     return window.yzqxy.companion.invoke(args) as Promise<T>;
   });
   const transport = createNativeTransport(mobile);
-  if (!isolated) void invoke<{figure?: {id?: string}}>({operation:'assistant',action:'state'}).then(value => {
-    localStorage.setItem('zenix.assistant.figure.v1',value.figure?.id === 'whale' ? 'whale' : 'zenbot');
+  if (!isolated) void invoke<{figure?: {id?: string}}>({operation: 'assistant', action: 'state'}).then(value => {
+    localStorage.setItem('zenix.assistant.figure.v1', value.figure?.id === 'whale' ? 'whale' : 'zenbot');
     window.dispatchEvent(new Event('zenix-assistant-figure'));
   }).catch(() => {});
   const local = createLocalAssistantHandler(mobile, invoke, execute);
@@ -46,11 +59,9 @@ function createRuntime(mobile: boolean, provided?: Invoke, execute?: Executor): 
       save: (value: ChatHistoryData) => invokeAssistantModel(mobile, {action: 'historySave', value}),
     }} : {}),
   });
-  const unpublish = !mobile && !isolated ? publishDesktopSession(session) : () => {};
   const configured = () => session.configurationChanged();
   if (!isolated) window.addEventListener('zenix-assistant-model-configured', configured);
   const close = () => {
-    unpublish();
     session.dispose();
     window.removeEventListener('zenix-assistant-model-configured', configured);
     window.removeEventListener('beforeunload', close);
@@ -64,13 +75,12 @@ function createRuntime(mobile: boolean, provided?: Invoke, execute?: Executor): 
     attach() { observers++; clearTimeout(cleanup); },
     detach() {
       observers--;
-      // A StrictMode effect remount reattaches before this runs.
-      if (isolated) cleanup = setTimeout(() => {if (!observers) close();}, 0);
+      if (isolated) cleanup = setTimeout(() => { if (!observers) close(); }, 0);
     },
   };
 }
 
-/** The application lifetime owns dispatch. Opening or closing a panel only changes observers. */
+/** The single application host owns the assistant session directly. */
 export function getAssistantRuntime(mobile: boolean, provided?: Invoke, execute?: Executor): AssistantRuntime {
   if (provided || execute) return createRuntime(mobile, provided, execute);
   let runtime = clients.get(mobile);

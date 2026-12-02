@@ -1,7 +1,14 @@
-import {parse} from './skin';
 import {libraryIntent} from './libraryIntent';
 import {controlIntent} from './controlIntent';
 export type Intent={kind:'action'|'reply'|'unknown'|'confirm';action?:string;args?:Record<string,unknown>;reply:string;emotion?:string};
+function parse(input:string):{action:string;args:Record<string,unknown>}|null{
+ const text=String(input||'').trim().slice(0,200);
+ const exact:Record<string,string>={播放:'play',继续播放:'play',暂停:'pause',暂停播放:'pause',下一首:'next',切歌:'next',上一首:'previous',标记:'bookmark',标记当前片段:'bookmark',打开缓存:'tasks',打开缓存任务:'tasks'};
+ if(exact[text])return {action:exact[text],args:{}};
+ const search=text.match(/^(?:搜索|搜一下|找歌)\s*(.+)$/);
+ if(search)return {action:'search',args:{query:search[1].trim()}};
+ return null;
+}
 /** Local, bounded music intents. Recognition text never becomes executable code. */
 export function understand(input:string,confidence=1):Intent{
  const original=input.trim().slice(0,200);

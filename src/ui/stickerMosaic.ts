@@ -89,6 +89,35 @@ export function stickerSlotsForCount(count: number): StickerSlot[] {
   });
 }
 
+export function indexStickerRects(rects: readonly StickerRect[]) {
+  const cellSize = 12;
+  const buckets = new Map<string, number[]>();
+  rects.forEach((rect, index) => {
+    for (let x = Math.floor(rect.x / cellSize); x <= Math.floor((rect.x + rect.columns) / cellSize); x++) {
+      for (let y = Math.floor(rect.y / cellSize); y <= Math.floor((rect.y + rect.rows) / cellSize); y++) {
+        const key = `${x}:${y}`;
+        const entries = buckets.get(key) ?? [];
+        entries.push(index);
+        buckets.set(key, entries);
+      }
+    }
+  });
+  return {
+    visible(left: number, top: number, right: number, bottom: number): number[] {
+      const candidates = new Set<number>();
+      for (let x = Math.floor(left / cellSize); x <= Math.floor(right / cellSize); x++) {
+        for (let y = Math.floor(top / cellSize); y <= Math.floor(bottom / cellSize); y++) {
+          for (const index of buckets.get(`${x}:${y}`) ?? []) candidates.add(index);
+        }
+      }
+      return [...candidates].filter(index => {
+        const rect = rects[index];
+        return rect.x <= right && rect.y <= bottom && rect.x + rect.columns >= left && rect.y + rect.rows >= top;
+      }).sort((first, second) => first - second);
+    },
+  };
+}
+
 function focusRectFor(slot: StickerSlot): StickerRect {
   const centerX = slot.x - slot.blockX * BLOCK_COLUMNS + slot.columns / 2;
   const centerY = slot.y - slot.blockY * BLOCK_ROWS + slot.rows / 2;

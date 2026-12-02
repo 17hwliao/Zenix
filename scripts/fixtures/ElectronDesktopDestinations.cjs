@@ -4,7 +4,7 @@ app.setPath('userData',process.env.ZENIX_TEST_USER_DATA);
 app.disableHardwareAcceleration();
 app.whenReady().then(async()=>{
   const win=new BrowserWindow({show:false,width:1440,height:960,webPreferences:{offscreen:true,contextIsolation:true,sandbox:true,nodeIntegration:false,backgroundThrottling:false}});
-  const page=win.webContents,run=code=>page.executeJavaScript(code,true),pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  const page=win.webContents,run=code=>page.executeJavaScript(code,true).catch(error=>{throw Error(`${code}\n${error.message}`);}),pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const wait=async code=>{for(let n=0;n<240;n++){if(await run(code))return;await pause(30);}throw Error('Desktop destination wait '+code+' '+JSON.stringify(await run('({page:document.querySelector("[data-workspace]")?.dataset.workspace,text:document.querySelector(".zenix-workspace-body")?.textContent?.slice(0,250)})')));};
   const capture=async name=>{await wait(`[...document.querySelectorAll('.zenix-workspace-title,.zenix-workspace-body,.zenix-feature-content>div>section')].every(node=>getComputedStyle(node).opacity==='1')`);await fs.mkdir(path.resolve('release/native-destinations'),{recursive:true});await fs.writeFile(path.resolve('release/native-destinations/'+name+'.png'),(await page.capturePage()).toPNG());};
   await win.loadURL(process.env.ZENIX_TEST_UI_URL+'&shell=1');
@@ -28,7 +28,7 @@ app.whenReady().then(async()=>{
     assert(layout.document<=layout.viewport+1);
   };
   for(const width of [1440,900,640]){
-    win.setContentSize(width,960);await wait(`Math.abs(innerWidth-${width})<=1`);
+    win.setContentSize(width,960);const actualWidth=win.getContentSize()[0];await wait(`Math.abs(innerWidth-${actualWidth})<=1`);
     for(const [id,identity,selector]of destinations){await visit(id,identity,selector);if(width===1440||width===640)await capture(id+'-'+width);}
   }
   await visit('liked','collection:liked','.zenix-manager');

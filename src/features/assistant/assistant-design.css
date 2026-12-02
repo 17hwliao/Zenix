@@ -46,6 +46,11 @@
 .zenix-assistant-panel .zenix-design-primary:hover:not(:disabled){background:#eef1e5;border-color:#eef1e5}
 .zenix-figure-expression{margin-top:20px;border-top:1px solid var(--companion-line);padding-top:13px;font-size:11px;color:#c3c6b8}
 .zenix-figure-expression summary{cursor:pointer;line-height:2}
+.zenix-companion-reactions{min-inline-size:0;max-width:100%;display:grid;gap:10px;margin:20px 0 0;padding:12px;border:1px solid var(--companion-line);border-radius:12px;font-size:12px;overflow-wrap:anywhere}
+.zenix-companion-reactions label{display:flex;align-items:center;gap:8px;min-width:0}
+.zenix-companion-reactions input[type=checkbox]{flex:none}
+.zenix-companion-reactions input[type=range]{min-width:0;flex:1;width:80px}
+.zenix-companion-reactions p{margin:0;line-height:1.7;color:var(--zx-text-secondary,#a7ad9c)}
 .zenix-figure-expression summary>span{float:right;font-size:10px;color:#838979}
 .zenix-figure-expression>label{display:inline-flex;gap:8px;align-items:center;margin:14px 18px 0 0}
 .zenix-interaction-guide{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:20px}
@@ -56,7 +61,7 @@
 .zenix-assistant-panel .assistant-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:6px 0 22px}
 .zenix-assistant-panel .assistant-controls label{font-size:11px;gap:8px}
 .zenix-interaction-actions{display:flex;gap:8px;flex-wrap:wrap}
-.zenix-assistant-panel .assistant-shortcuts{gap:6px;margin:13px 0 0}
+.zenix-assistant-panel .assistant-shortcuts{display:flex;flex-wrap:wrap;gap:6px;margin:13px 0 0}
 .zenix-assistant-panel .assistant-shortcuts button{min-height:28px;padding:4px 8px;font-size:10px;border-color:transparent;color:#a6ad9a}
 .zenix-assistant-panel .remote-model-settings{background:#1b1c1a}
 .zenix-assistant-panel .remote-model-settings fieldset{grid-template-columns:1fr 1fr;gap:16px}

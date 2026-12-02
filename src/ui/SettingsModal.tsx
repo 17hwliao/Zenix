@@ -219,19 +219,19 @@ export default function SettingsModal({
                 <SettingRow setting="reduce-motion" title="减少动效" description="缩短页面、设置和歌词切换动画。">
                   <button type="button" className={`yz-switch ${reduceMotion ? 'is-on' : ''}`} onClick={() => onReduceMotionChange(!reduceMotion)} role="switch" aria-checked={reduceMotion} aria-label="减少动效"><span/></button>
                 </SettingRow>
-                <SettingRow setting="ui-sounds" title="界面音效" description="按钮点击、触摸、键盘激活，以及播放、返回和贴纸滑动的声音反馈。">
+                <SettingRow setting="ui-sounds" title="界面音效" description="按钮点击与悬停使用博客轻触声，页面进入、返回和贴纸滑动沿用当前音效。">
                   <button type="button" className={`yz-switch ${sounds.enabled ? 'is-on' : ''}`} onClick={() => {
                     updateSounds({enabled:!sounds.enabled});
-                    if (!sounds.enabled) playUiSound('enter');
+                    if (!sounds.enabled) playUiSound('button');
                   }} role="switch" aria-checked={sounds.enabled} aria-label="界面音效"><span/></button>
                 </SettingRow>
               </div>
               {soundSaveError && <p role="alert">{soundSaveError}</p>}{sounds.enabled && <details className="yz-settings-advanced">
-                <summary><span><strong>音效细节</strong><small>音量与三类操作音色</small></span></summary>
+                <summary><span><strong>音效细节</strong><small>音量与页面切换音色</small></span></summary>
                 <div className="zenix-sound-options" data-ui-sound="off">
                   <label className="zenix-sound-volume"><span>音效音量</span><input type="range" min={0} max={1} step={.01} value={sounds.volume} onChange={event => updateSounds({volume:Number(event.target.value)})} aria-label="音效音量"/><small>{Math.round(sounds.volume*100)}%</small></label>
                   {(['enter','cancel','slide'] as SoundKind[]).map(kind => <div className="zenix-sound-choice" key={kind}>
-                    <span>{kind === 'enter' ? '进入 / 播放' : kind === 'cancel' ? '取消 / 返回' : '滑动贴纸'}</span>
+                    <span>{kind === 'enter' ? '进入页面' : kind === 'cancel' ? '取消 / 返回' : '滑动贴纸'}</span>
                     <GlassSelect label={`${kind}音效音色`} value={String(sounds[kind])} options={[1,2,3,4,5].map(number => ({value:String(number),label:`音色 ${number}`}))} onChange={value => {
                       updateSounds({[kind]:Number(value)});
                       playUiSound(kind);

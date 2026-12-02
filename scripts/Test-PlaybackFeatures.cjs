@@ -71,3 +71,45 @@ test('production audition preserves original queue and progress; user selection 
   await new Promise(done=>setImmediate(done));player.setQueue([{...song,id:'user-selected'}]);resolve({...track('remote'),audioUrl:'fixture'});await pending;await player.stopPreview(true);
   assert.equal(player.snapshot.track.id,'user-selected');assert.equal(player.snapshot.playing,false);assert.equal(player.practiceState().preview,false);player.dispose();
 });
+
+test('next-track pre-resolution rejects old recording and provider configuration results',async()=>{
+ const {player,instances}=playerHarness();
+ const current={...track('current'),source:'local',audioUrl:'file:///fixture.wav'};
+ const candidate=track('next');
+ let finish, calls=0;
+ player.setTrackResolver(song=>{calls++;return calls===1?new Promise(resolve=>{finish=resolve;}):Promise.resolve({...song,audioUrl:'fresh'});});
+ player.setQueue([current,candidate]);await player.play();
+ instances[0].currentTime=230;instances[0].dispatchEvent(new Event('timeupdate'));
+ assert.equal(calls,1);
+ player.invalidatePreload();
+ finish({...candidate,audioUrl:'stale'});await new Promise(resolve=>setImmediate(resolve));
+ await player.next();
+ assert.equal(calls,2);assert.equal(instances[0].src,'fresh');
+ player.dispose();
+});
+test('next-track cache cannot replace a newly selected recording with the same song id',async()=>{
+ const {player,instances}=playerHarness();
+ const current={...track('current'),source:'local',audioUrl:'file:///fixture.wav'},candidate=track('next');
+ let calls=0;
+ player.setTrackResolver(async song=>({...song,audioUrl:++calls===1?'old-version':'new-version'}));
+ player.setQueue([current,candidate]);await player.play();
+ instances[0].currentTime=230;instances[0].dispatchEvent(new Event('timeupdate'));
+ await new Promise(resolve=>setImmediate(resolve));
+ const replacement={...candidate,remoteId:'different-recording'};
+ player.setQueue([replacement]);await player.play();
+ assert.equal(calls,2);assert.equal(instances[0].src,'new-version');
+ assert.equal(player.snapshot.track.remoteId,'different-recording');player.dispose();
+});
+
+test('natural next selection consumes the pre-resolved queue recording once',async()=>{
+ const {player,instances}=playerHarness();
+ const current={...track('current'),source:'local',audioUrl:'file:///fixture.wav'},candidate=track('next');
+ let calls=0;
+ player.setTrackResolver(async song=>{calls++;return {...song,audioUrl:'ready-next'};});
+ player.setQueue([current,candidate]);await player.play();
+ instances[0].currentTime=230;instances[0].dispatchEvent(new Event('timeupdate'));
+ await new Promise(resolve=>setImmediate(resolve));
+ await player.next();
+ assert.equal(calls,1);assert.equal(instances[0].src,'ready-next');
+ assert.equal(player.snapshot.track.id,'next');player.dispose();
+});

@@ -2,7 +2,6 @@ import {useMemo,useState} from 'react';
 import {groupCollection} from '../core/listening';
 import type {TrackView} from './types';
 import './ListeningTools.css';
-export function BrowseLinks({track}:{track:TrackView}){const open=(kind:'artist'|'album',name:string)=>window.dispatchEvent(new CustomEvent('zenix-browse',{detail:{kind,name}}));return <span className="listening-row"><button onClick={event=>{event.stopPropagation();open('artist',track.artist);}}>{track.artist||'未知歌手'}</button>{track.album&&<button onClick={event=>{event.stopPropagation();open('album',track.album!);}}>《{track.album}》</button>}</span>;}
 export default function CatalogBrowser({tracks,play,initialKind='artist',initialName=''}:{tracks:TrackView[];play:(tracks:TrackView[],index:number)=>void;initialKind?:'artist'|'album';initialName?:string}){
   const [kind,setKind]=useState(initialKind),[query,setQuery]=useState(initialName),[selected,setSelected]=useState(''),[limit,setLimit]=useState(60);
   const groups=useMemo(()=>groupCollection(tracks.map(track=>({...track,audioUrl:track.audioUrl||''})),kind),[tracks,kind]);const active=groups.find(group=>group.id===selected),visible=groups.filter(group=>`${group.name} ${group.artist}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));

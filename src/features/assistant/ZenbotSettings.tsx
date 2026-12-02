@@ -2,6 +2,8 @@ import {useEffect, useRef, useState} from 'react';
 import ZenbotCharacter, {useAssistantFigure} from './ZenbotCharacter';
 import {ArrowUpRight, Grip, Minus, Move, Plus, RotateCcw} from 'lucide-react';
 import './assistant-design.css';
+import CompanionReactionSettings from './CompanionReactionSettings';
+import {createCharacterReaction} from './companion-reactions';
 
 const expressions: Record<string, string> = {neutral:'平常',happy:'开心',wink:'眨眼',love:'喜欢',shy:'害羞',surprised:'惊讶',angry:'生气',sad:'难过',sleepy:'困困',thinking:'思考',smug:'得意',pout:'嘟嘴',worried:'担心',determined:'认真',flustered:'慌张',scared:'害怕',excited:'兴奋',cry:'哭泣',confused:'疑惑'};
 const motions: Record<string, string> = {stand:'站立',jump:'跳跃',hop:'轻跳',look:'张望',turn:'转身',nod:'点头',shake:'摇头',spin:'转圈',sit:'坐下',sleep:'休息',dizzy:'晕乎乎',walk:'散步',run:'小跑',wave:'招手',bow:'鞠躬',shiver:'抖一抖',flap:'摆摆手',dance:'跳舞'};
@@ -104,7 +106,9 @@ export default function ZenbotSettings({mobile, invoke}: {mobile: boolean; invok
       <details className="zenix-figure-expression"><summary>试试表情与动作<span>19 种表情 · 18 个动作</span></summary>
         <label>表情<select value={expression} onChange={event => setExpression(event.target.value)}>{Object.entries(expressions).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         <label>动作<select value={motion} onChange={event => setMotion(event.target.value)}>{Object.entries(motions).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        <button type="button" onClick={()=>window.dispatchEvent(new CustomEvent('zenix-companion-reaction',{detail:createCharacterReaction(expression,motion)}))}>应用到陪伴人物</button>
       </details>
+    <CompanionReactionSettings/>
     {error && <p className="zenix-design-error" role="alert">{error}</p>}
   </section>;
 }

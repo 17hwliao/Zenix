@@ -28,10 +28,11 @@ type Phase = 'idle' | 'preparing' | 'listening' | 'thinking' | 'executing' | 'ta
   | 'shy' | 'greeting' | 'cheer' | 'success' | 'failure';
 
 /** Text, held speech and character entrances all submit to the same lifetime coordinator. */
-export default function AssistantConversation({mobile = false, invoke: provided, execute}: {
+export default function AssistantConversation({mobile = false, invoke: provided, execute, openRequest = 0}: {
   mobile?: boolean;
   invoke?: Invoke;
   execute?: (action: string, args: Record<string, unknown>) => Promise<unknown>;
+  openRequest?: number;
 }) {
   const runtime = useMemo(() => getAssistantRuntime(mobile, provided, execute), [mobile, provided, execute]);
   const {session, invoke} = runtime;
@@ -58,6 +59,10 @@ export default function AssistantConversation({mobile = false, invoke: provided,
   const speech = useRef<{stop?: () => void} | undefined>(undefined);
   const lastSpoken = useRef(snapshot.result);
   const native = mobile && isAndroid && isNativeMobile;
+
+  useEffect(() => {
+    if (openRequest > 0) setOpen(true);
+  }, [openRequest]);
 
   const experience = useCallback((state: Phase, message?: string) => {
     if (!alive.current) return;
@@ -338,7 +343,7 @@ export default function AssistantConversation({mobile = false, invoke: provided,
     : phase === 'thinking' && active.current ? '识别中' : snapshot.busy ? '处理中' : '按住说话';
 
   return createPortal(<aside className={`assistant-conversation ${mobile ? 'is-mobile' : ''}`} data-open={open} data-phase={phase} aria-label="助手语音助手" style={!mobile && open ? {right: companionChatRight(companionAnchor)} : undefined} onKeyDown={event => {if (event.key === 'Escape' && !event.defaultPrevented) {event.preventDefault();event.stopPropagation();closePanel();}}}>
-    {!mobile && <AssistantCornerCharacter hidden={false} chatOpen={open} phase={phase} invoke={invoke} onOpen={() => open ? closePanel() : setOpen(true)} onAnchor={updateAnchor}/>}
+    {!mobile && <AssistantCornerCharacter hidden={false} chatOpen={open} phase={phase} reaction={snapshot.reaction} invoke={invoke} onOpen={() => open ? closePanel() : setOpen(true)} onAnchor={updateAnchor}/>}
     {open && <section className="assistant-chat" aria-label="与助手交流">
       <header className="assistant-conversation-header"><div><strong>你的音乐伙伴</strong><span>聊聊天，也一起听歌</span></div><button aria-label="关闭语音助手" title="收起聊天" onClick={closePanel}><X size={18}/></button></header>
       <div className="assistant-chat-character" data-state={phase} data-animated="true">

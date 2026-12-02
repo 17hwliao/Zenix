@@ -80,6 +80,8 @@ export default function PersonalHome({ personal, tracks, appearanceBackground, a
   const subjectInputRef = useRef<HTMLInputElement>(null), backgroundInputRef = useRef<HTMLInputElement>(null);
   const rotation = useRef(0), velocity = useRef(0);
   const stageScale = useRef(1);
+  const orbitMotionUntil = useRef(0);
+  const requestOrbitFrame = useRef<(duration?: number) => void>(() => {});
   useLayoutEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
@@ -127,30 +129,72 @@ export default function PersonalHome({ personal, tracks, appearanceBackground, a
   useEffect(() => {
     if (!documentVisible || libraryLayout) return;
     let frame = 0;
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const tick = () => {
-      const ring = ringRef.current;
-      const hoveringCard = Boolean(ring && Array.from(ring.children).some(child => child.matches(':hover')));
-      if (!pointer.current) {
-        rotation.current += reduced || hoveringCard ? 0 : .075;
-        rotation.current += velocity.current;
-        velocity.current *= .94;
+    const stage = stageRef.current;
+    const ring = ringRef.current;
+    if (!stage || !ring) return;
+    const prefersReducedMotion = () =>
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      || document.documentElement.dataset.uiMotion === 'reduced';
+    const cards = Array.from(ring.children) as HTMLElement[];
+    let lastTick = performance.now();
+    const paint = (advance: boolean, elapsedFrames = 1) => {
+      const hoveringCard = cards.some(child => child.matches(':hover'));
+      if (advance && !pointer.current && !hoveringCard) {
+        const decay = Math.pow(.94, elapsedFrames);
+        rotation.current += .075 * elapsedFrames;
+        rotation.current += velocity.current * (1 - decay) / (1 - .94);
+        velocity.current *= decay;
         if (Math.abs(velocity.current) < .001) velocity.current = 0;
       }
-      if (ring) {
-        ring.style.transform = `rotateY(${rotation.current}deg)`;
-        Array.from(ring.children).forEach((child, index) => {
-          const depth = (Math.cos((index * 60 + rotation.current) * Math.PI / 180) + 1) / 2;
-          const hovered = child.matches(':hover');
-          (child as HTMLElement).style.opacity = String(hovered ? 1 : .48 + depth * .52);
-          (child as HTMLElement).style.filter = `brightness(${hovered ? 1 : .58 + depth * .42})`;
-        });
+      const transform = `rotateY(${rotation.current}deg)`;
+      if (ring.style.transform !== transform) ring.style.transform = transform;
+      cards.forEach((child, index) => {
+        const depth = (Math.cos((index * 60 + rotation.current) * Math.PI / 180) + 1) / 2;
+        const hovered = child.matches(':hover');
+        const opacity = String(hovered ? 1 : .48 + depth * .52);
+        const filter = `brightness(${hovered ? 1 : .58 + depth * .42})`;
+        if (child.style.opacity !== opacity) child.style.opacity = opacity;
+        if (child.style.filter !== filter) child.style.filter = filter;
+      });
+    };
+    const settle = () => {
+      velocity.current = 0;
+      paint(false);
+      stage.classList.remove('is-orbit-active');
+    };
+    const tick = (now: number) => {
+      frame = 0;
+      const active = Boolean(pointer.current) || now < orbitMotionUntil.current;
+      if (!active) {
+        settle();
+        return;
       }
+      const elapsedFrames = Math.min(6, Math.max(0, (now - lastTick) * 60 / 1000));
+      lastTick = now;
+      paint(true, elapsedFrames);
       frame = requestAnimationFrame(tick);
     };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    requestOrbitFrame.current = (duration = 620) => {
+      orbitMotionUntil.current = Math.max(orbitMotionUntil.current, performance.now() + duration);
+      if (prefersReducedMotion()) {
+        settle();
+        return;
+      }
+      stage.classList.add('is-orbit-active');
+      if (!frame) {
+        lastTick = performance.now();
+        frame = requestAnimationFrame(tick);
+      }
+    };
+    paint(false);
+    return () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      requestOrbitFrame.current = () => {};
+      stage.classList.remove('is-orbit-active');
+    };
   }, [documentVisible, libraryLayout]);
+  const wakeOrbit = (duration = 620) => requestOrbitFrame.current(duration);
   const closeEditor = () => {setEditing(false); setCropping(undefined);};
   const editor = useDialogFocus<HTMLFormElement>(editing,() => {
     if (cropping) setCropping(undefined);
@@ -193,6 +237,7 @@ export default function PersonalHome({ personal, tracks, appearanceBackground, a
   };
   const onStageDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || !event.isPrimary) return;
+    wakeOrbit(1200);
     const target = ((event.target as Element).closest('.zenix-orbit-card') as HTMLElement | null) || event.currentTarget;
     if ((event.target as Element).closest('.zenix-card-center') || (target === event.currentTarget && !canRotateOrbit(event.clientX, event.clientY))) return;
     suppressClick.current = false;
@@ -207,6 +252,7 @@ export default function PersonalHome({ personal, tracks, appearanceBackground, a
       const step = dx * .28; rotation.current += step; velocity.current = Math.max(-5, Math.min(5, step));
       if (p.distance > 6) suppressClick.current = true;
     }
+    wakeOrbit(pointer.current ? 620 : 420);
     const card = holoRef.current;
     if (card) {
       const box = card.getBoundingClientRect();
@@ -222,9 +268,11 @@ export default function PersonalHome({ personal, tracks, appearanceBackground, a
       const target = pointer.current.target;
       pointer.current = null;
       if (target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId);
+      wakeOrbit(900);
     }
   };
   const tossGold = (from: number) => {
+    wakeOrbit(900);
     goldTimers.current.forEach(timer => clearTimeout(timer));
     goldTimers.current = [];
     setGoldTossFrom(from);
@@ -240,6 +288,7 @@ export default function PersonalHome({ personal, tracks, appearanceBackground, a
   };
   const onGoldDown = (event: PointerEvent<HTMLButtonElement>) => {
     if (event.button !== 0 || !event.isPrimary || goldTossing) return;
+    wakeOrbit(1200);
     event.preventDefault();
     event.stopPropagation();
     suppressGoldClick.current = false;
@@ -250,6 +299,7 @@ export default function PersonalHome({ personal, tracks, appearanceBackground, a
   const onGoldMove = (event: PointerEvent<HTMLButtonElement>) => {
     const drag = goldPointer.current;
     if (!drag || drag.id !== event.pointerId) return;
+    wakeOrbit(620);
     event.stopPropagation();
     drag.dx = event.clientX - drag.x;
     drag.dy = event.clientY - drag.y;
@@ -263,6 +313,7 @@ export default function PersonalHome({ personal, tracks, appearanceBackground, a
     goldPointer.current = null;
     setGoldDragging(false);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    wakeOrbit(900);
     if (!cancelled && drag.dy < -72 && Math.abs(drag.dy) > Math.abs(drag.dx) * 1.2) tossGold(Math.max(-130, drag.dy));
     else setGoldDragY(0);
   };
@@ -272,7 +323,7 @@ export default function PersonalHome({ personal, tracks, appearanceBackground, a
     {!libraryLayout && editing && editMode==='banner' && <span className="zenix-desktop-identity-sizer" aria-hidden="true"/>}
     {libraryLayout ? <DesktopLibraryHome onSpace={onSpace} onTool={onTool} name={profile.name} subject={profile.bannerSubject ?? profile.subject} background={profile.bannerBackground ?? profile.background} cropped={profile.bannerBackground !== undefined} personal={personal} onEdit={openEditor} onSearch={onSearch} onOpenCollection={onOpenManager} onPlay={onPlayTrack}/> : <>
     <div className="zenix-home-scroll" tabIndex={0} aria-label="个人首页内容">
-      <section ref={stageRef} className="zenix-space-stage" aria-label="个人音乐空间" onPointerDown={onStageDown} onPointerMove={onStageMove} onPointerUp={onStageUp} onPointerCancel={onStageUp} onLostPointerCapture={onStageUp} onPointerLeave={event => event.currentTarget.classList.remove('is-orbit-hot')}>
+      <section ref={stageRef} className="zenix-space-stage" aria-label="个人音乐空间" onFocusCapture={() => wakeOrbit(900)} onPointerDown={onStageDown} onPointerMove={onStageMove} onPointerUp={onStageUp} onPointerCancel={onStageUp} onLostPointerCapture={onStageUp} onPointerLeave={event => event.currentTarget.classList.remove('is-orbit-hot')}>
         <div className="zenix-stage-aura" aria-hidden="true" />
         <div className="zenix-stage-heading"><strong>你的音乐，自成宇宙。</strong><button type="button" className="zenix-card-edit" onPointerDown={event => event.stopPropagation()} onClick={openEditor}><Pencil size={16} aria-hidden="true"/>编辑个人名片</button></div>
         <div className="zenix-orbit-scene"><div className="zenix-orbit-guide" aria-hidden="true" /><div className="zenix-orbit-ring" ref={ringRef}>

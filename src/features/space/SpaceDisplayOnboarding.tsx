@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {LayoutGrid,ListMusic,X} from 'lucide-react';
 import type {SpacePresentationMode} from './presentationTypes';
@@ -23,12 +23,12 @@ export default function SpaceDisplayOnboarding({open,error,onChoose}:SpaceDispla
     if(!open)setDismissed(false);
   },[open]);
 
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     if(!visible)return;
     const previousFocus=document.activeElement instanceof HTMLElement?document.activeElement:null;
     const previousOverflow=document.body.style.overflow;
     document.body.style.overflow='hidden';
-    const frame=requestAnimationFrame(()=>firstChoiceRef.current?.focus());
+    firstChoiceRef.current?.focus();
     const onKeyDown=(event:KeyboardEvent)=>{
       if(event.key==='Escape'){
         event.preventDefault();
@@ -47,7 +47,6 @@ export default function SpaceDisplayOnboarding({open,error,onChoose}:SpaceDispla
     };
     document.addEventListener('keydown',onKeyDown,true);
     return()=>{
-      cancelAnimationFrame(frame);
       document.removeEventListener('keydown',onKeyDown,true);
       document.body.style.overflow=previousOverflow;
       previousFocus?.focus();

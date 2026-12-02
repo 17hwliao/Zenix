@@ -84,7 +84,7 @@ Electron 同时用于开发启动与软件运行，版本及通知已列在上�
 | 项目或资源 | 参考范围 | 对应实现或说明 | 许可证或来源 |
 | --- | --- | --- | --- |
 | [Folia Major](https://github.com/chthollyphile/folia-major) | 窗口布局、玻璃效果、贴纸墙、展开、聚焦和切歌交互 | `src/` 下的 UI 与样式 | [AGPL-3.0](https://github.com/chthollyphile/folia-major/blob/main/LICENSE) |
-| [LX Music Desktop](https://github.com/lyswhut/lx-music-desktop) | 自定义源事件、脚本宿主、歌曲字段及目录 SDK 相关代码与实现思路 | `electron/lx-catalog.cjs`、`electron/lx-source-preload.cjs`、`electron/sources.cjs` | [Apache-2.0](https://github.com/lyswhut/lx-music-desktop/blob/master/LICENSE) |
+| [LX Music Desktop](https://github.com/lyswhut/lx-music-desktop) | 自定义源事件、脚本宿主、歌曲字段及目录 SDK 相关代码与实现思路 | `electron/lx-catalog.cjs`、`electron/runtime/source-worker.cjs`、`electron/sources.cjs` | [Apache-2.0](https://github.com/lyswhut/lx-music-desktop/blob/master/LICENSE) |
 | 用户提供的 `zenix-space.html` | 中央名片与环绕卡片主页设计 | 个人主页组件与样式 | 用户提供的设计参考，不公开其机器路径 |
 
 协议资料：[LX 自定义源文档](https://lxmusic.toside.cn/desktop/custom-source)、[音乐 SDK 入口](https://github.com/lyswhut/lx-music-desktop/blob/master/src/renderer/utils/musicSdk/index.js)、[脚本宿主参考](https://github.com/lyswhut/lx-music-desktop/blob/master/src/main/modules/userApi/renderer/preload.js)。
@@ -188,3 +188,19 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+The button feedback sample `assets/sounds/blog-button-tick.wav` is synthesized
+from the `CARD_HOVER` parameters in 17hwliao/17hwliao-blog (`src/lib/sound.ts`),
+using a sine sweep from 1100 Hz to 500 Hz over 18 ms. The source module records
+sound origins from Ladvace/astro-bento-portfolio (MIT). Existing page-transition
+samples retain their prior provenance.
+
+The homepage Zenbot turntable is adapted from the same blog commit's
+`src/features/zenbot/zenbot-turntable.tsx` and `zenbot-sprite-model.ts`.
+The atlas, front poster and manifest in `public/assistant/zenbot/spin` are
+copied byte-for-byte from its `public/characters/zenbot/spin` directory.
+The manifest records the site owner's approved ImageGen Zenbot artwork from
+2026-11-26. Its `frameOrder` is retained so rightward input and auto-play run
+front, viewer-right profile, back, viewer-left profile, front. The React host
+uses the Zenix lifecycle and theme tokens, with no dependency on the blog's
+Next.js runtime or its original directory.

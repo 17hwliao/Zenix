@@ -66,6 +66,12 @@ function PersonalBackdrop({ background, scene }: PersonalBackdropProps) {
 
   useEffect(() => { setFailed(false); setTone({ brightness: .48, contrast: .22 }); }, [background?.url]);
   useEffect(() => {
+    const media = mediaRef.current;
+    if (!(media instanceof HTMLVideoElement)) return;
+    if (visible) void media.play().catch(() => {});
+    else media.pause();
+  }, [visible, background?.url, background?.kind]);
+  useEffect(() => {
     if (!visible || background?.kind !== 'video') return;
     const timer = window.setInterval(() => {
       const media = mediaRef.current;
@@ -76,7 +82,7 @@ function PersonalBackdrop({ background, scene }: PersonalBackdropProps) {
     return () => window.clearInterval(timer);
   }, [visible, background?.kind, background?.url]);
 
-  if (!visible || !background || failed) return null;
+  if (!background || failed) return null;
   const brightPenalty = Math.max(0, tone.brightness - .3) * .68;
   const contrastPenalty = Math.max(0, tone.contrast - .24) * .3;
   const strength = Math.max(.2, Math.min(.86, sceneStrength[scene] * (1 - brightPenalty - contrastPenalty) * (background.kind === 'video' ? .86 : 1)));
@@ -87,9 +93,9 @@ function PersonalBackdrop({ background, scene }: PersonalBackdropProps) {
     if (next) setTone(next);
   };
 
-  return <div className={`zenix-personal-backdrop zenix-personal-backdrop--${scene}`} style={style} aria-hidden="true">
+  return <div className={`zenix-personal-backdrop zenix-personal-backdrop--${scene}`} style={style} hidden={!visible} aria-hidden="true">
     {background.kind === 'video'
-      ? <video key={background.url} ref={mediaRef as RefObject<HTMLVideoElement>} className="zenix-personal-media" src={background.url} crossOrigin="anonymous" autoPlay muted loop playsInline preload="auto" onLoadedData={updateTone} onError={() => setFailed(true)} />
+      ? <video key={background.url} ref={mediaRef as RefObject<HTMLVideoElement>} className="zenix-personal-media" src={background.url} crossOrigin="anonymous" autoPlay={visible} muted loop playsInline preload="metadata" onLoadedData={updateTone} onError={() => setFailed(true)} />
       : <img key={background.url} ref={mediaRef as RefObject<HTMLImageElement>} className="zenix-personal-media" src={background.url} crossOrigin="anonymous" alt="" onLoad={updateTone} onError={() => setFailed(true)} />}
     <div className="zenix-personal-veil" />
   </div>;

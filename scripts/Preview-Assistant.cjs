@@ -24,7 +24,7 @@ if(!process.versions.electron){
   control.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   control.on('closed',()=>app.quit());
   await control.loadURL(`http://127.0.0.1:${http.address().port}/scripts/fixtures/assistant-conversation.html`);
-  await assistant.open({size:180,locked:false});const area=screen.getDisplayMatching(control.getBounds()).workArea,b=assistant.window.getBounds();assistant.window.setPosition(area.x+area.width-b.width-28,area.y+100);control.show();control.focus();
+  await assistant.open();control.show();control.focus();
   fs.writeFileSync(path.join(root,'ready.json'),JSON.stringify({pid:process.pid,url:control.webContents.getURL(),title:control.getTitle(),personalDataAccess:false,voiceBackend:'Windows System.Speech',ready:true},null,2));
  }).catch(error=>{console.error(error);app.exit(1);});
  app.on('before-quit',()=>{assistant?.close();void vite?.close();http?.close();});

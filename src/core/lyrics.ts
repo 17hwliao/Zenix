@@ -156,7 +156,7 @@ export async function loadLyrics(track: Track): Promise<LyricLine[]> {
   return raw ? parseLyrics(raw) : [];
 }
 
-export function activeLyricIndex(lines: LyricLine[], seconds: number, offsetSeconds = 0): number {
+export function activeLyricIndex(lines: ReadonlyArray<Pick<LyricLine, 'time'>>, seconds: number, offsetSeconds = 0): number {
   const time = seconds - offsetSeconds;
   let low = 0;
   let high = lines.length - 1;

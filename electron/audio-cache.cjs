@@ -42,13 +42,22 @@ class AudioCache {
       this.enabled = data.enabled !== false;
       this.limitMiB = LIMITS.includes(data.limitMiB) ? data.limitMiB : 1024;
       for (const [key, groups] of Object.entries(data.pins || {})) if (/^[a-f0-9]{64}$/.test(key) && Array.isArray(groups)) this.pins.set(key, groups.filter(value => typeof value === 'string').map(value => value.slice(0, 80)).slice(0, 20));
-      for (const entry of Array.isArray(data.entries) ? data.entries : []) {
-        if (!/^[a-f0-9]{64}$/.test(entry.key) || !Number.isSafeInteger(entry.size) || entry.size <= 0) continue;
-        try {
-          const stat = await fs.stat(this.file(entry.key));
-          if (stat.isFile() && stat.size === entry.size) this.entries.set(entry.key, { ...entry, recording: safeRecording(entry.recording) });
-        } catch {}
-      }
+      let nextEntry = 0;
+      const available = new Set();
+      const verifyEntries = async () => {
+        while (nextEntry < data.entries.length) {
+          const index = nextEntry++;
+          const entry = data.entries[index];
+          try {
+            const stat = await fs.stat(this.file(entry.key));
+            if (stat.isFile() && stat.size === entry.size) available.add(index);
+          } catch {}
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(8, data.entries.length) }, verifyEntries));
+      data.entries.forEach((entry, index) => {
+        if (available.has(index)) this.entries.set(entry.key, { ...entry, recording: safeRecording(entry.recording) });
+      });
       for (const [alias, target] of Object.entries(data.aliases || {})) {
         if (/^[a-f0-9]{64}$/.test(alias) && this.entries.has(target)) this.aliases.set(alias, target);
       }

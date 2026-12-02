@@ -6,5 +6,5 @@ export const defaults:Readonly<Appearance>;
 export function parseAppearance(value:unknown):Appearance;
 export function readAppearance(storage?:Storage):{value:Appearance;error:string};
 export function saveAppearance(value:Appearance,options?:{reset?:boolean;storage?:Storage}):Appearance;
-export function installAppearance(doc?:Document):()=>void;
+export function installAppearance(doc?:Document,options?:{decorate?:boolean}):()=>void;
 export function applyAppearance(root:HTMLElement,value:Appearance,darkSystem?:boolean):void;

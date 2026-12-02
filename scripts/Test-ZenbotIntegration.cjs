@@ -7,7 +7,6 @@ const {randomUUID} = require('node:crypto');
 const {readModelStream} = require('../electron/runtime/assistant-sse.cjs');
 const protocol = require('../electron/runtime/assistant-model-protocol.cjs');
 const {AssistantAttachments, imageDimensions} = require('../electron/runtime/assistant-attachments.cjs');
-const {pocketBounds} = require('../electron/runtime/assistant-chat.cjs');
 const load = require('./fixtures/load-assistant-ts.cjs');
 const {AssistantCoordinator} = load(path.resolve('src/features/assistant/remote/coordinator.ts'));
 
@@ -110,12 +109,6 @@ test('general image Q&A has no library context or tools, duplicate window submis
   await coordinator.selectConversation();
   assert.equal(coordinator.getSnapshot().chat.messages.length, 0);
   coordinator.dispose();
-});
-
-test('pocket bounds choose the visible side and clamp against negative-origin and small screens', () => {
-  assert.deepEqual(pocketBounds({x: 900, y: 700, width: 100, height: 100}, {x: 0, y: 0, width: 1024, height: 768}), {x: 538, y: 280, width: 352, height: 488});
-  const small = pocketBounds({x: -100, y: 50, width: 90, height: 90}, {x: -320, y: 0, width: 320, height: 400});
-  assert.deepEqual(small, {x: -320, y: 0, width: 320, height: 400});
 });
 
 test('failed sends retain the draft and a late acknowledgement cannot clear a newer identical draft', async () => {

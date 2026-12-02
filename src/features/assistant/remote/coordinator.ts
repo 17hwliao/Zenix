@@ -1,4 +1,5 @@
 import type {AssistantResult} from '../libraryCommands';
+import {characterModelInstruction,readReactionSettings,parseCharacterReply,visibleCharacterReply,type CharacterReaction} from '../companion-reactions';
 import {
   REMOTE_LIMITS, type BusinessAdapter, type ExecutionContext, type MaskedModelConfig,
   type ModelMessage, type NativeTransport, type ObjectReference, type OperationRecovery,
@@ -34,6 +35,7 @@ export type SessionEvent = {
 };
 export type AssistantConfirmation = {token: string; summary: string; items: string[]; expiresAt: number};
 export type AssistantSessionSnapshot = {
+  reaction?: CharacterReaction;
   chat?: ChatSnapshot;
   revision: number;
   status: SessionStatus;
@@ -221,7 +223,7 @@ export class AssistantCoordinator {
     };
     this.active = request;
     this.chat.start(request.id, text, attachments);
-    this.update({status: 'understanding', message: '正在思考…', heard: text,
+    this.update({reaction:undefined,status: 'understanding', message: '正在思考…', heard: text,
       busy: true, result: undefined, confirmation: undefined});
     return request;
   }
@@ -246,7 +248,7 @@ export class AssistantCoordinator {
     this.pending = undefined;
     this.generation++;
     this.options.onLocalReset?.();
-    this.update({status: 'cancelled', busy: false, confirmation: undefined,
+    this.update({reaction:undefined,status: 'cancelled', busy: false, confirmation: undefined,
       message: this.submitted.size ? '已停止后续步骤，正在核对已提交操作的实际结果。' : '已取消这次请求。'});
   }
 
@@ -588,7 +590,7 @@ export class AssistantCoordinator {
     const allowTools = musicIntent && request.config?.toolsEnabled !== false;
     const preferences = request.config?.persona ? `\n用户角色偏好（仅语气）\n${request.config.persona}` : '';
     request.messages = [
-      {role: 'system', content: SYSTEM_MESSAGE + (request.config?.replyStyle === 'detailed' ? '\n回答可以详细解释。' : '\n回答简洁清楚。') + preferences},
+      {role: 'system', content: SYSTEM_MESSAGE + (readReactionSettings().model ? characterModelInstruction : '') + (request.config?.replyStyle === 'detailed' ? '\n回答可以详细解释。' : '\n回答简洁清楚。') + preferences},
       ...this.history.flat(),
       {role: 'user', content: request.attachments.length ? [{type: 'text', text: request.text}, ...request.attachments.map(image => ({type: 'image' as const, attachmentId: image.id}))] : request.text},
     ];
@@ -616,13 +618,17 @@ export class AssistantCoordinator {
         request.historyMessages -= 2;
       }
       let response;
+      let received = '', emitted = '';
       try {
         response = await this.options.transport.complete({requestId: request.id, revision: config.revision,
           messages: request.messages, tools, stream: config.streamMode !== 'json'}, request.controller.signal, text => {
             if (!this.current(request)) return;
             this.chat.acknowledge(request.id);
             request.streamed = true;
-            this.chat.result(request.id, text, 'understanding', true);
+            received += text;
+            const visible = visibleCharacterReply(received);
+            this.chat.result(request.id, visible.slice(emitted.length), 'understanding', true);
+            emitted = visible;
           });
       } catch (error) {
         if (!this.current(request)) return;
@@ -639,6 +645,9 @@ export class AssistantCoordinator {
         throw Error((partial ? partial + '\n回复中断。' : '') + (error instanceof Error ? error.message : '模型请求未完成，请核对操作状态。'));
       }
       if (!this.current(request)) return;
+      const presentation = parseCharacterReply(response.content);
+      response = {...response, content:presentation.text};
+      if (!response.toolCalls.length && presentation.reaction && readReactionSettings().model) this.update({reaction:presentation.reaction});
       if (response.toolCalls.length > REMOTE_LIMITS.toolCallsPerRound
         || count + response.toolCalls.length > REMOTE_LIMITS.toolCallsPerRequest) {
         throw Error('模型提出的操作过多，请把需求拆成单个明确操作。');

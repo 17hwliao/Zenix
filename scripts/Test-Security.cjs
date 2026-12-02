@@ -100,6 +100,12 @@ test('runner cancellation aborts only its own eight bounded network tasks and ig
   assert.equal(first.networkRequests.size, 0); assert.equal(otherSignal.aborted, false); assert.equal(await other, 'other-result'); assert.equal(registry.runners.has('first'), false); assert.equal(registry.runners.get('second'), second);
   await assert.rejects(first.network(work), /已取消/); first.receive({ id: 'late', ok: true, result: 'stale' }); second.destroy();
 });
+test('real Chromium source sandbox blocks host escape and cancels pending work', async t => {
+  const folder=await temporary(t);
+  const env={...process.env,ZENIX_TEST_USER_DATA:folder};delete env.ELECTRON_RUN_AS_NODE;
+  const {stdout}=await require('node:util').promisify(require('node:child_process').execFile)(require('electron'),[path.join(__dirname,'fixtures/ElectronSourceSecurity.cjs')],{env,timeout:45000,windowsHide:true});
+  assert.match(stdout,/SOURCE_SANDBOX_PASS/);
+});
 function network({ lookup = async () => [{ address: '8.8.8.8', family: 4 }], fetcher = async () => new Response('ok'), timers = {} } = {}) {
   return isolated('electron/runtime/source-network.cjs', { 'node:dns/promises': { lookup }, undici: { Agent: class { constructor(options) { this.options = options; } close() { return Promise.resolve(); } destroy() { return Promise.resolve(); } } } }, { fetch: fetcher, ...timers });
 }

@@ -37,7 +37,8 @@ export function applyAppearance(root, value, darkSystem = false) {
 // Shared by React owners and auxiliary native windows. Storage events synchronize
 // documents with the same application origin; no library or credential reads.
 const owners = new WeakMap();
-export function installAppearance(doc = document) {
+export function installAppearance(doc = document, options = {}) {
+  const decorate = options.decorate !== false;
   let owner = owners.get(doc);
   if (!owner) {
     const root = doc.documentElement, view = doc.defaultView;
@@ -55,24 +56,37 @@ export function installAppearance(doc = document) {
     const structural = 'nav button,[role=switch],[role=tab],[data-style-option],[data-destination],.yz-switch,.toggle,.zenix-orbit-card,.zenix-holo-card,.zenix-desktop-track,.zenix-desktop-playlist-open,.zenix-desktop-playlist-play,.zenix-manager-track,.zenix-local-track,.zenix-desktop-brand,.assistant-corner-character,.assistant-hold-voice,.zx-home-counts button,.zx-style-quick button,.zenix-style-settings button:not(.zx-button-sample),.yz-window-controls button,.yz-track-actions-menu button,.zenix-select-menu button,.zenix-chat-history-list button,.zenix-workspace-breadcrumb button,.yz-playerbar button,.mobile-mini button,.mobile-nav button,.mobile-lyrics button,.yz-lattice-lyrics button,.space-sticker button,.space-poster,.mini-info,.full-song button';
     const ownedControls = new WeakSet();
     const tag = button => {
-      if (!button.matches(structural) && button.textContent.trim()) {
+      if (button.textContent.trim() && !button.matches(structural)) {
         if (!button.hasAttribute('data-appearance-action')) {ownedControls.add(button);button.setAttribute('data-appearance-action','');}
       } else if (ownedControls.has(button)) button.removeAttribute('data-appearance-action');
     };
-    const scan = node => {
-      const element = node.nodeType === 1 ? node : node.parentElement;
-      if (!element) return;
-      if (element.matches('button')) tag(element);
-      const button = element.closest('button');if(button)tag(button);
-      element.querySelectorAll('button').forEach(tag);
+    if (decorate) root.querySelectorAll('button').forEach(tag);
+    const pendingControls = new Set();
+    let tagFrame = 0;
+    const flushControls = () => {
+      tagFrame = 0;
+      pendingControls.forEach(tag);
+      pendingControls.clear();
     };
-    scan(root);
-    const controls = new MutationObserver(records => {for(const record of records){if(record.type==='characterData')scan(record.target);else{record.addedNodes.forEach(scan);const button=record.target.parentElement?.closest('button');if(button)tag(button);}}});
-    controls.observe(root,{subtree:true,childList:true,characterData:true});
+    const controls = decorate ? new MutationObserver(records => {
+      for (const record of records) {
+        if (record.target.nodeType === 1) {
+          if (record.target.tagName === 'BUTTON') pendingControls.add(record.target);
+          else { const parentBtn = record.target.closest('button'); if (parentBtn) pendingControls.add(parentBtn); }
+        }
+        for (const node of record.addedNodes) {
+          if (node.nodeType !== 1) continue;
+          if (node.tagName === 'BUTTON') pendingControls.add(node);
+          else if (node.firstElementChild) node.querySelectorAll('button').forEach(btn => pendingControls.add(btn));
+        }
+      }
+      if (pendingControls.size && !tagFrame) tagFrame = requestAnimationFrame(flushControls);
+    }) : null;
+    controls?.observe(root,{subtree:true,childList:true});
     update();view.addEventListener('zenix:appearance-changed',update);view.addEventListener('storage',storage);media.addEventListener('change',update);
     owner = {users: 0, dispose() {
       view.removeEventListener('zenix:appearance-changed',update);view.removeEventListener('storage',storage);media.removeEventListener('change',update);
-      controls.disconnect();doc.querySelectorAll('[data-appearance-action]').forEach(button=>{if(ownedControls.has(button))button.removeAttribute('data-appearance-action');});
+      controls?.disconnect();cancelAnimationFrame(tagFrame);pendingControls.clear();doc.querySelectorAll('[data-appearance-action]').forEach(button=>{if(ownedControls.has(button))button.removeAttribute('data-appearance-action');});
       for (const [key,value] of previous) {if(value === undefined)delete root.dataset[key];else root.dataset[key]=value;}
       for (const [key,value] of oldStyle) {if(value)root.style.setProperty(key,value);else root.style.removeProperty(key);}
       owners.delete(doc);

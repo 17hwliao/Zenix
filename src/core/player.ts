@@ -30,7 +30,12 @@ class PlayerController {
   private deviceChanged = () => {void this.restoreOutput(true);};
   private sound: AudioSettings = defaultAudioSettings;
   private listeners = new Set<Listener>();
+  private metaListeners = new Set<Listener>();
+  private clockListeners = new Set<() => void>();
   private lifecycleListeners = new Set<(event: PlaybackLifecycle) => void>();
+  private preloadedNext?: { candidate: Track; resolved: Track; expiresAt: number };
+  private preloadAbort?: AbortController;
+  private preloadingId?: string;
   private navigation?: (reason: 'next' | 'ended' | 'previous') => Promise<void>;
   private resumeHandler?: () => Promise<boolean>;
   private history: number[] = [];
@@ -137,6 +142,17 @@ class PlayerController {
     return () => this.listeners.delete(listener);
   }
 
+  subscribeMeta(listener: Listener): () => void {
+    this.metaListeners.add(listener);
+    listener(this.state);
+    return () => this.metaListeners.delete(listener);
+  }
+
+  subscribeClock = (listener: () => void): (() => void) => {
+    this.clockListeners.add(listener);
+    return () => { this.clockListeners.delete(listener); };
+  };
+
   subscribeLifecycle(listener: (event: PlaybackLifecycle) => void): () => void {
     this.lifecycleListeners.add(listener);
     return () => { this.lifecycleListeners.delete(listener); };
@@ -165,7 +181,15 @@ class PlayerController {
   }
 
   setTrackResolver<T extends Track>(resolver: ((track: T, failedAttempts: readonly string[], report: (progress: SourceProgress) => void, signal: AbortSignal) => Promise<T>) | undefined): void {
+    this.invalidatePreload();
     this.trackResolver = resolver ? (track, failedAttempts, report, signal) => resolver(track as T, failedAttempts, report, signal) : undefined;
+  }
+
+  invalidatePreload(): void {
+    this.preloadAbort?.abort();
+    this.preloadAbort = undefined;
+    this.preloadingId = undefined;
+    this.preloadedNext = undefined;
   }
 
   private reportSource(progress: SourceProgress): void {
@@ -195,9 +219,45 @@ class PlayerController {
   private armMediaWait(_request: number): void {clearTimeout(this.mediaWaitTimer);}
 
   private update(patch: Partial<PlayerState>): void {
-    this.state = { ...this.state, ...patch };
+    const previous = this.state;
+    if (patch.queue && patch.queue !== previous.queue) {
+      const cached = this.preloadedNext;
+      if (cached && !patch.queue.includes(cached.candidate)) this.invalidatePreload();
+      else if (this.preloadAbort && !cached) this.invalidatePreload();
+    }
+    const keys = Object.keys(patch) as (keyof PlayerState)[];
+    const metaChanged = keys.some(key => key !== 'position' && patch[key] !== previous[key]);
+    const clockChanged = ('position' in patch && patch.position !== previous.position)
+      || ('duration' in patch && patch.duration !== previous.duration);
+    this.state = { ...previous, ...patch };
     this.listeners.forEach((listener) => listener(this.state));
+    if (metaChanged) this.metaListeners.forEach((listener) => listener(this.state));
+    if (clockChanged || metaChanged) this.clockListeners.forEach((listener) => listener());
     this.updateMediaPosition();
+  }
+
+  private maybePreloadNext(position: number, duration: number): void {
+    if (!this.state.playing || this.state.shuffle || this.navigation || !this.trackResolver) return;
+    if (!Number.isFinite(duration) || duration <= 20 || duration - position > 15 || duration - position < 0.4) return;
+    if (this.state.repeat === 'one' || this.state.queue.length < 2) return;
+    const nextIndex = this.state.queueIndex + 1 < this.state.queue.length
+      ? this.state.queueIndex + 1
+      : this.state.repeat === 'all' ? 0 : -1;
+    if (nextIndex < 0) return;
+    const candidate = this.state.queue[nextIndex];
+    if (!candidate || candidate.source !== 'custom' || candidate.audioUrl) return;
+    if (this.preloadingId === candidate.id || (this.preloadedNext?.candidate === candidate && Date.now() < this.preloadedNext.expiresAt)) return;
+    this.preloadAbort?.abort();
+    const controller = new AbortController();
+    this.preloadAbort = controller;
+    this.preloadingId = candidate.id;
+    void this.trackResolver(candidate, [], () => {}, controller.signal).then(resolved => {
+      if (!controller.signal.aborted && resolved.audioUrl) {
+        this.preloadedNext = { candidate, resolved, expiresAt: Date.now() + 90_000 };
+      }
+    }).catch(() => {}).finally(() => {
+      if (this.preloadAbort === controller) { this.preloadingId = undefined; this.preloadAbort = undefined; }
+    });
   }
 
   private updateClock(): void {
@@ -209,6 +269,7 @@ class PlayerController {
     const duration = Number.isFinite(this.audio.duration) ? this.audio.duration : this.state.track?.duration ?? 0;
     if (Math.abs(position - this.state.position) > 0.1 || duration !== this.state.duration) {
       this.update({ position, duration });
+      this.maybePreloadNext(position, duration);
     }
   }
 
@@ -387,6 +448,18 @@ class PlayerController {
     const selected = this.state.track;
     if (!selected) return Promise.resolve(false);
     if (selected.audioUrl) return Promise.resolve(true);
+    if (this.preloadedNext && this.preloadedNext.candidate === this.state.queue[this.state.queueIndex] && Date.now() < this.preloadedNext.expiresAt && this.failedAttempts.size === 0) {
+      const resolved = this.preloadedNext.resolved;
+      this.preloadedNext = undefined;
+      const index = this.state.queueIndex;
+      const queue = [...this.state.queue];
+      if (index >= 0 && queue[index]?.id === selected.id) queue[index] = resolved;
+      this.setAudioSource(resolved.audioUrl);
+      this.update({ track: resolved, queue, duration: resolved.duration || selected.duration, error: undefined });
+      this.persistQueue();
+      this.updateMediaMetadata();
+      return Promise.resolve(true);
+    }
     if (!this.trackResolver) {
       this.failSource('无法取得这首歌的播放地址');
       return Promise.resolve(false);
@@ -715,7 +788,13 @@ class PlayerController {
     this.audio.pause();
     this.audio.removeAttribute('src');
     this.audio.load();
+    this.preloadAbort?.abort();
+    this.preloadAbort = undefined;
+    this.preloadingId = undefined;
+    this.preloadedNext = undefined;
     this.listeners.clear();
+    this.metaListeners.clear();
+    this.clockListeners.clear();
     this.lifecycleListeners.clear();
   }
 }

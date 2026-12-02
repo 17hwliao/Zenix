@@ -11,7 +11,16 @@ app.whenReady().then(async()=>{
   const click=async selector=>{await js(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.focus();e.click();})()`);await sleep(70);};
   const output=path.resolve('release/style-migration');await fs.mkdir(output,{recursive:true});
   const capture=async name=>{await sleep(450);await fs.writeFile(path.join(output,name+'.png'),(await win.webContents.capturePage()).toPNG());};
-  await win.loadURL(process.env.ZENIX_TEST_UI_URL);await wait('!!document.querySelector(".zx-home-hero canvas")');
+  await win.loadURL(process.env.ZENIX_TEST_UI_URL);await wait('document.querySelector(".zx-blog-turntable-sprite")?.dataset.spriteReady==="true"');
+  const turntable = await js(`(() => {
+    const area = document.querySelector('.zx-blog-turntable');
+    const sprite = area.querySelector('.zx-blog-turntable-sprite');
+    area.focus();
+    area.dispatchEvent(new KeyboardEvent('keydown', {key:'Home', bubbles:true}));
+    area.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight', bubbles:true}));
+    return {frame:sprite.dataset.frame, position:sprite.style.backgroundPosition};
+  })()`);
+  assert.deepEqual(turntable,{frame:'1',position:'100% 100%'},'rightward rotation uses the blog corrected atlas order');
   assert.equal(await js('document.documentElement.dataset.bentoStyle'),'neon');assert.equal(await js('document.documentElement.dataset.theme'),'dark');
   await peer.loadURL(new URL('application-style-peer.html',process.env.ZENIX_TEST_UI_URL).href);
   for(const width of [1440,900,640]){
