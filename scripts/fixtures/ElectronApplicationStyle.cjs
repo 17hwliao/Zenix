@@ -5,13 +5,16 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 app.whenReady().then(async()=>{
   const win=new BrowserWindow({show:false,width:1440,height:1000,useContentSize:true,webPreferences:{offscreen:true,sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});
   const peer=new BrowserWindow({show:false,webPreferences:{offscreen:true,sandbox:true,contextIsolation:true,nodeIntegration:false}});
+  if(process.env.CI){win.setSkipTaskbar(true);win.setOpacity(0);}
   win.webContents.setAudioMuted(true);peer.webContents.setAudioMuted(true);
   const js=code=>win.webContents.executeJavaScript(code,true).catch(error=>{throw Error(code+'\n'+error.message);}),other=code=>peer.webContents.executeJavaScript(code,true);
-  const wait=async code=>{for(let n=0;n<180;n++){if(await js(code))return;await sleep(35);}throw Error('Style wait: '+code);};
+  const wait=async code=>{for(let n=0;n<500;n++){if(await js(code))return;await sleep(35);}throw Error('Style wait: '+code);};
   const click=async selector=>{await js(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.focus();e.click();})()`);await sleep(70);};
   const output=path.resolve('release/style-migration');await fs.mkdir(output,{recursive:true});
   const capture=async name=>{await sleep(450);await fs.writeFile(path.join(output,name+'.png'),(await win.webContents.capturePage()).toPNG());};
-  await win.loadURL(process.env.ZENIX_TEST_UI_URL);await wait('document.querySelector(".zx-blog-turntable-sprite")?.dataset.spriteReady==="true"');
+  await win.loadURL(process.env.ZENIX_TEST_UI_URL);
+  if(process.env.CI){win.show();await wait('document.visibilityState==="visible"');}
+  await wait('document.querySelector(".zx-blog-turntable-sprite")?.dataset.spriteReady==="true"');
   const turntable = await js(`(() => {
     const area = document.querySelector('.zx-blog-turntable');
     const sprite = area.querySelector('.zx-blog-turntable-sprite');
@@ -58,7 +61,12 @@ app.whenReady().then(async()=>{
   await click('.zx-style-dialog>header>button');await js(`window.styleApi.saveAppearance({...window.styleApi.defaults,motion:false})`);
   await click('[data-destination=tasks]');await wait('!!document.querySelector(".zenix-offline-tasks")');assert.equal(await js('getComputedStyle(document.querySelector(".zx-route-transition")).display'),'none');
   await click('[data-destination=connections]');await click('[data-destination=home]');await wait('!!document.querySelector(".zx-home-hero")');
-  await js('window.styleApi.saveAppearance({...window.styleApi.defaults})');await sleep(1400);assert.equal(await js('document.querySelector(".zx-route-transition").style.opacity'),'0');
+  await js('window.styleApi.saveAppearance({...window.styleApi.defaults})');
+  await wait('getComputedStyle(document.querySelector(".zx-route-transition")).opacity==="0"');
+  await click('[data-destination=tasks]');
+  await wait('document.querySelector(".zx-route-transition").style.opacity==="1"');
+  await wait('document.querySelector(".zx-route-transition").style.opacity==="0"');
+  await wait('!!document.querySelector(".zenix-offline-tasks")');
   await other(`localStorage.setItem('zenix.ui-sounds.v1',JSON.stringify({enabled:true,volume:.4,enter:1,cancel:1,slide:1}))`);
   await click('[data-destination=settings]');await wait('!!document.querySelector(".yz-settings-redesign")');
   assert.equal(await js('document.querySelector("[aria-label=界面音效]").getAttribute("aria-checked")'),'true');

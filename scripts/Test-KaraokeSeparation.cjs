@@ -310,6 +310,7 @@ test('startWithChart publishes validated dual stems, returns a chart, and reuses
   const restarted=new KaraokeSeparation({folder:f.folder,chartWorker:f.chartWorker},{
     run:async()=>{throw Error('separated inference must not run for a complete cache');},
     runChart:async()=>{throw Error('chart inference must not run for a complete cache');},
+    probe:async source=>(await wavInfo(source)).duration,
   });
   t.after(()=>restarted.close());
   const restored=await restarted.startWithChart(f.input,{requestId:'chart-restarted',lyrics:timedLyrics,options:chartOptions()});

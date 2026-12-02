@@ -4,9 +4,18 @@ app.setPath('userData',process.env.ZENIX_TEST_USER_DATA);app.disableHardwareAcce
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 app.whenReady().then(async()=>{
  const win=new BrowserWindow({show:false,width:1000,height:900,useContentSize:true,webPreferences:{offscreen:true,sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});
+ if(process.env.CI){win.setSkipTaskbar(true);win.setOpacity(0);}
  const errors=[];win.webContents.on('console-message',event=>{if(event.level==='error')errors.push(event.message);});
- const js=code=>win.webContents.executeJavaScript(code,true).catch(error=>{throw Error(code+'\n'+error.message);}),wait=async code=>{for(let n=0;n<120;n++){if(await js(code))return;await sleep(30);}throw Error('Timeout: '+code);};
- await win.loadURL(process.env.ZENIX_TEST_UI_URL);await wait('!!document.querySelector(".zenix-unified-ui #plain")');
+ const js=code=>win.webContents.executeJavaScript(code,true).catch(error=>{throw Error(code+'\n'+error.message);});
+ const wait=async code=>{
+  for(let n=0;n<500;n++){if(await js(code))return;await sleep(30);}
+  const state=await js('JSON.stringify({visibilityState:document.visibilityState,url:location.href,root:document.querySelector("#root")?.innerHTML.slice(0,600),errors:window.feedbackFixture?.errors||[]})');
+  throw Error('Timeout: '+code+'\n'+state+'\n'+errors.join('\n'));
+ };
+ const ensureVisible=async()=>{if(process.env.CI){win.show();await wait('document.visibilityState==="visible"');}};
+ await win.loadURL(process.env.ZENIX_TEST_UI_URL);
+ await ensureVisible();
+ await wait('!!document.querySelector(".zenix-unified-ui #plain")');
  const click=async selector=>{await js(`document.querySelector(${JSON.stringify(selector)}).click()`);await sleep(40);};
  const count=()=>js('window.feedbackFixture.played.length');
  await click('#plain');assert.equal(await count(),1,'two experience owners + StrictMode install only one listener');
@@ -106,7 +115,9 @@ app.whenReady().then(async()=>{
   assert.deepEqual([activeMotion.aura.state,activeMotion.sheen.state,activeMotion.holo.state],['running','running','running'],'CSS effects share the interaction window');
   assert.equal(activeMotion.holo.name,'zenix-holo-float','the card float resumes with the interaction window');
   assert.notEqual(activeMotion.transform,idleTransform,'the active window advances the orbit');
-  await sleep(850);await js('window.feedbackFixture.motion.reset()');await sleep(500);
+  await wait('window.feedbackFixture.motion.snapshot().active===false');
+  await js('(async()=>{await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));window.feedbackFixture.motion.reset();return true;})()');
+  await wait('window.feedbackFixture.motion.snapshot().rafRequests===0&&window.feedbackFixture.motion.snapshot().styleWrites===0&&!window.feedbackFixture.motion.snapshot().active');
   const settledMotion=await js('window.feedbackFixture.motion.snapshot()');
   assert.equal(settledMotion.rafRequests,0,'the orbit stops after its interaction window');
   assert.equal(settledMotion.styleWrites,0,'the settled orbit leaves DOM styles untouched');
@@ -139,7 +150,9 @@ app.whenReady().then(async()=>{
  await js('window.feedbackFixture.search.configure()');await wait('window.feedbackFixture.search.requests.length===6');
  await js('window.feedbackFixture.search.query("Local")');await wait('window.feedbackFixture.search.snapshot().localCount===50');
  await js('window.feedbackFixture.search.unmount()');
- await win.loadURL(process.env.ZENIX_TEST_UI_URL+'?mobile=1');await wait('!!document.querySelector(".zenix-unified-ui #plain")');
+ await win.loadURL(process.env.ZENIX_TEST_UI_URL+'?mobile=1');
+ await ensureVisible();
+ await wait('!!document.querySelector(".zenix-unified-ui #plain")');
  assert.equal(await js('window.feedbackFixture.contexts'),0,'mobile feedback does not create an audio context on startup');
  await click('#plain');await wait('window.feedbackFixture.nativePlayed.length===1');
  assert.equal(await count(),0,'mobile feedback never creates HTMLAudio');

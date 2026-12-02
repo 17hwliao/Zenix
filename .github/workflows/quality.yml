@@ -25,8 +25,8 @@ jobs:
           java-version: 21
       - run: npm ci
       - run: node node_modules/electron/install.js
-      - run: npm test
       - run: npm run build
+      - run: npm test
       - run: npm run android:build
   android-compile:
     runs-on: ubuntu-latest

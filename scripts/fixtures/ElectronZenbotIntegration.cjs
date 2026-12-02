@@ -23,7 +23,20 @@ const evaluate = (window, code) => window.webContents.executeJavaScript(code, tr
 async function wait(window, condition, timeout = 25000) {
   const end = Date.now() + timeout;
   while (Date.now() < end) {if (await evaluate(window, condition)) return; await new Promise(resolve => setTimeout(resolve, 30));}
-  throw Error('UI timed out ' + condition + '\n' + await evaluate(window, 'document.body.innerText'));
+  const state = await evaluate(window, `(()=>({
+    visibilityState:document.visibilityState,
+    hidden:document.hidden,
+    canvases:[...document.querySelectorAll('canvas')].map(canvas=>({
+      renderer:canvas.dataset.renderer,
+      figure:canvas.dataset.figure,
+      width:canvas.width,
+      height:canvas.height,
+      clientWidth:canvas.clientWidth,
+      clientHeight:canvas.clientHeight
+    })),
+    body:document.body.innerText
+  }))()`);
+  throw Error('UI timed out ' + condition + '\n' + JSON.stringify(state));
 }
 async function send(window, text) {
   await evaluate(window, `(()=>{const input=document.querySelector('.zenix-chat-input textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,${JSON.stringify(text)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
@@ -34,6 +47,7 @@ async function send(window, text) {
 
 app.whenReady().then(async () => {
   host = new BrowserWindow({width: 900, height: 720, show: false, webPreferences: {preload: path.resolve('electron/preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false}});
+  if (process.env.CI) {host.setSkipTaskbar(true); host.setOpacity(0);}
   host.webContents.on('console-message', (_event, level, message) => {if (level >= 3) process.stderr.write(message + '\n');});
   assistant = new Assistant({folder: app.getPath('userData')});
   await assistant.load();
@@ -74,6 +88,10 @@ app.whenReady().then(async () => {
     return true;
   });
   await host.loadURL(process.env.ZENIX_DEV_SERVER_URL + '/scripts/fixtures/zenbot-host.html');
+  if (process.env.CI) {
+    host.show();
+    await wait(host, 'document.visibilityState==="visible"', 5000);
+  }
   await wait(host, '!!window.zenbotTest?.session.getSnapshot().chat');
   await wait(host, 'document.querySelector("canvas")?.dataset.renderer==="rig"');
   const visuals = await evaluate(host, `(async()=>{

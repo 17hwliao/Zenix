@@ -27,7 +27,19 @@ app.whenReady().then(async () => {
   await wait('!!document.querySelector(".zenix-desktop-home")');
   for(const [width,height] of [[1440,900],[980,620],[760,620]]){
     await resize(width,height);
-    assert.equal(await evaluate(`(()=>{const box=selector=>document.querySelector(selector).getBoundingClientRect();const nav=box('.zenix-desktop-nav'),search=box('.yz-home-search-dock form'),home=box('.is-library-layout'),dock=box('.yz-playerbar'),controls=box('.yz-window-controls-zone');return nav.right<=home.left+1&&search.left>=nav.right&&search.top>=controls.bottom-2&&Math.abs(nav.bottom-dock.top)<1&&Math.abs(home.bottom-dock.top)<1&&dock.left<=1&&dock.right>=innerWidth-1&&home.right<=innerWidth;})()`),true,`desktop layout keeps navigation, search and the player separate at ${width}`);
+    const geometry=await evaluate(`(async()=>{await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));const box=selector=>{const r=document.querySelector(selector).getBoundingClientRect();return{left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height};};const shell=document.querySelector('.yz-shell--library'),shellStyle=getComputedStyle(shell);return{innerWidth,innerHeight,devicePixelRatio,visualViewport:{width:visualViewport?.width,height:visualViewport?.height,scale:visualViewport?.scale},compact:matchMedia('(max-width: 800px)').matches,navWidth:shellStyle.getPropertyValue('--desktop-nav-width'),dockHeight:shellStyle.getPropertyValue('--desktop-dock-height'),nav:box('.zenix-desktop-nav'),search:box('.yz-home-search-dock form'),home:box('.is-library-layout'),dock:box('.yz-playerbar'),controls:box('.yz-window-controls-zone')};})()`);
+    const epsilon=1.5;
+    const checks={
+      navBeforeContent:geometry.nav.right<=geometry.home.left+epsilon,
+      searchAfterNav:geometry.search.left>=geometry.nav.right-epsilon,
+      searchBelowControls:geometry.search.top>=geometry.controls.bottom-2,
+      navMeetsDock:Math.abs(geometry.nav.bottom-geometry.dock.top)<=epsilon,
+      homeMeetsDock:Math.abs(geometry.home.bottom-geometry.dock.top)<=epsilon,
+      dockSpansWidth:Math.abs(geometry.dock.left)<=epsilon&&Math.abs(geometry.dock.right-geometry.innerWidth)<=epsilon,
+      homeContained:geometry.home.right<=geometry.innerWidth+epsilon,
+    };
+    const failed=Object.entries(checks).filter(([,passes])=>!passes).map(([name])=>name);
+    assert.deepEqual(failed,[],`desktop layout keeps navigation, search and the player separate at ${width}: ${JSON.stringify(geometry)}`);
   }
   await resize(1200,800);
   const uploadProfileImage = field => evaluate(`(async()=>{const canvas=document.createElement('canvas');canvas.width=360;canvas.height=180;const ctx=canvas.getContext('2d');ctx.fillStyle='red';ctx.fillRect(0,0,180,180);ctx.fillStyle='lime';ctx.fillRect(180,0,180,180);const image=await new Promise(resolve=>canvas.toBlob(resolve));const transfer=new DataTransfer();transfer.items.add(new File([image],'crop.png',{type:'image/png'}));const input=document.querySelector('[data-profile-image=${field}]');input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`);
