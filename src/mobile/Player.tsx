@@ -55,13 +55,19 @@ export const Art = memo(function Art({ track, defer = false }: { track?: Track; 
 }, (previous, next) => previous.defer === next.defer && previous.track?.source === next.track?.source && previous.track?.id === next.track?.id && previous.track?.coverUrl === next.track?.coverUrl && previous.track?.coverHint === next.track?.coverHint && previous.track?.title === next.track?.title);
 export function Seek({ position, duration, onSeek, compact = false, playing, track, selectionRevision }: { position?: number; duration?: number; onSeek: (seconds: number, expected?: MobileSeekExpected) => void; compact?: boolean; playing?: boolean; track?: Track; selectionRevision?: number }) {
   const progress = useMobilePlaybackProgress();
-  const useLiveProgress = Boolean(progress.trackId);
+  const ownsProgress = Boolean(
+    track?.id
+    && progress.trackId === track.id
+    && Number.isSafeInteger(selectionRevision)
+    && progress.selectionRevision === selectionRevision,
+  );
+  const useLiveProgress = ownsProgress;
   const actualPosition = useLiveProgress ? progress.position : position ?? progress.position;
   const actualDuration = useLiveProgress ? progress.duration : duration ?? progress.duration;
   const actualPlaying = useLiveProgress ? progress.playing : playing ?? progress.playing;
   const smooth = useSmoothedPlaybackPosition(actualPosition, actualDuration, actualPlaying);
   const [drag, setDrag] = useState<number | null>(null), dragOwner = useRef<MobileSeekExpected | undefined>(undefined); const value = drag ?? smooth;
-  const expected = progress.trackId && progress.selectionRevision !== undefined && progress.recordingIdentity
+  const expected = ownsProgress && progress.trackId && progress.selectionRevision !== undefined && progress.recordingIdentity
     ? { id: progress.trackId, selectionRevision: progress.selectionRevision, recordingIdentity: progress.recordingIdentity }
     : mobileSeekExpected(track, selectionRevision);
   const beginDrag = () => { dragOwner.current = expected; };

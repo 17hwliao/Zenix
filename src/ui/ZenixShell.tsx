@@ -29,6 +29,7 @@ import './DesktopNativeSurfaces.css';
 import {useSpaceSettings} from '../features/space/state';
 import {useApplicationExperience} from './useApplicationExperience';
 import ApplicationTransition from './ApplicationTransition';
+import {useDialogFocus} from './useDialogFocus';
 
 const ShaderBackdrop = lazy(() => import('./ShaderBackdrop'));
 const DesktopTools = lazy(() => import('../features/FeatureWorkbench'));
@@ -36,6 +37,16 @@ const DesktopLocalLibrary = lazy(() => import('./DesktopLocalLibrary'));
 const SettingsModal = lazy(() => import('./SettingsModal'));
 const QueuePanel = lazy(() => import('./QueuePanel'));
 type WorkspacePage = {kind: 'collection' | 'tool' | 'library'; id: string};
+
+function CatalogDialog({onClose,children}:{onClose:()=>void;children:React.ReactNode}) {
+  const dialog = useDialogFocus<HTMLDivElement>(true,onClose);
+  return <motion.div className="yz-settings-backdrop" onClick={onClose}>
+    <div ref={dialog} className="yz-settings-modal" role="dialog" aria-modal="true" aria-label="歌手与专辑" tabIndex={-1} onClick={event=>event.stopPropagation()}>
+      <button onClick={onClose} aria-label="关闭歌手与专辑">关闭</button>
+      {children}
+    </div>
+  </motion.div>;
+}
 
 export default function ZenixShell(props: ZenixShellProps) {
   useApplicationExperience();
@@ -327,7 +338,7 @@ export default function ZenixShell(props: ZenixShellProps) {
 
       <AnimatePresence>
         {searchOpen && <motion.div key="search" className={`yz-search-layer yz-search-layer--${view}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reduceMotion ? 0 : .18 }}><SearchOverlay query={query} onQueryChange={setQuery} search={musicSearch} onPlayTrack={(track, queue) => { onPlayTrack(track, queue); enterPlayer('queue'); }} onShowResults={showSearchResults} onClose={() => setSearchOpen(false)} onOpenSources={() => { setSearchOpen(false); setSettingsInitialTab('sources'); setSettingsOpen(true); }} background={appearanceBackground} /></motion.div>}
-        {catalog&&<motion.div className="yz-settings-backdrop" onClick={()=>setCatalog(undefined)}><div className="yz-settings-modal" role="dialog" aria-label="歌手与专辑" onClick={event=>event.stopPropagation()}><button onClick={()=>setCatalog(undefined)} aria-label="关闭歌手与专辑">关闭</button><CatalogBrowser initialKind={catalog.kind} initialName={catalog.name} tracks={[...tracks,...personal.liked,...personal.favorites,...personal.history.map(item=>item.track),...queue]} play={(tracks,index)=>{onPlayTrack(tracks[index],tracks);setCatalog(undefined);}}/></div></motion.div>}
+        {catalog&&<CatalogDialog onClose={()=>setCatalog(undefined)}><CatalogBrowser initialKind={catalog.kind} initialName={catalog.name} tracks={[...tracks,...personal.liked,...personal.favorites,...personal.history.map(item=>item.track),...queue]} play={(tracks,index)=>{onPlayTrack(tracks[index],tracks);setCatalog(undefined);}}/></CatalogDialog>}
         {queueOpen && <motion.div className="yz-scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setQueueOpen(false)}><Suspense fallback={null}><QueuePanel onPlayRoaming={roaming?.active?onPlayRoaming:undefined} personal={personal} tracks={tracks} playlists={playlists} queue={queue} currentTrack={currentTrack} onPlayTrack={onPlayTrack} onToggleSaved={(kind, track) => onToggleSaved?.(kind, track)} onAddToPlaylist={(id, track) => onAddToPersonalPlaylist?.(id, track)} onCreatePlaylist={(name, track) => onCreatePersonalPlaylist?.(name, track) ?? Promise.resolve(null)} onOpenManager={() => { setQueueOpen(false); setManagerSection('playlists'); }} onClose={() => setQueueOpen(false)} /></Suspense></motion.div>}
         {settingsOpen && <motion.div key="settings" className="yz-settings-layer" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}><Suspense fallback={null}><SettingsModal tracks={[...tracks,...personal.liked,...personal.favorites,...personal.history.map(item=>item.track),...queue]} initialTab={settingsInitialTab} homeStyle={homeStyle} onHomeStyleChange={changeHomeStyle} reduceMotion={reduceMotion} libraryBusy={libraryBusy} appearanceBackground={appearanceBackground} appearanceBusy={appearanceBusy} desktopLyricsVisible={desktopLyricsVisible} onToggleDesktopLyrics={onToggleDesktopLyrics ? toggleDesktopLyrics : undefined} onChooseBackground={onChooseBackground} onClearBackground={onClearBackground} onReduceMotionChange={setReduceMotion} onImportFolder={onImportFolder} onRefreshLibrary={onRefreshLibrary} onClose={() => { setSettingsOpen(false); setSettingsInitialTab('options'); }} /></Suspense></motion.div>}
       </AnimatePresence>

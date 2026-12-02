@@ -88,7 +88,18 @@ app.whenReady().then(async () => {
   assert.equal(await evaluate('document.querySelector("[data-destination=space]").getAttribute("aria-current")'),'page');
   await evaluate('document.querySelector("[data-destination=home]").click()');
   await wait('!!document.querySelector(".zenix-desktop-home")');
-  await evaluate('window.originalDesktopNav=document.querySelector(".zenix-desktop-nav");document.querySelector("[data-destination=settings]").click()');
+  await evaluate('window.originalDesktopNav=document.querySelector(".zenix-desktop-nav");window.settingsTrigger=document.querySelector("[data-destination=settings]");window.settingsTrigger.focus();window.settingsTrigger.click()');
+  await wait('!!document.querySelector(".yz-settings-search input")');
+  assert.equal(await evaluate('document.querySelector(".yz-settings-redesign")?.getAttribute("aria-modal")'),'true');
+  const focusTrap=await evaluate(`(()=>{const modal=document.querySelector('.yz-settings-redesign');const nodes=[...modal.querySelectorAll('button:not(:disabled),input:not(:disabled),textarea,select:not(:disabled),[tabindex="0"]')].filter(node=>!node.closest('[inert],[aria-hidden="true"]')&&node.getClientRects().length>0&&getComputedStyle(node).visibility!=='hidden');const last=nodes.at(-1);last.focus();window.focusTrapLast=last;return{inside:modal.contains(last),last:last.getAttribute('aria-label')||last.textContent.trim().slice(-20)};})()`);
+  assert.equal(focusTrap.inside,true,'settings expose focusable controls');
+  await window.webContents.sendInputEvent({type:'keyDown',keyCode:'TAB'});
+  await window.webContents.sendInputEvent({type:'keyUp',keyCode:'TAB'});
+  await wait('document.querySelector(".yz-settings-redesign")?.contains(document.activeElement)&&document.activeElement!==window.focusTrapLast');
+  await sleep(100);
+  await evaluate(`document.querySelector('.yz-settings-close').click()`);
+  await wait('!document.querySelector(".yz-settings-redesign")&&document.activeElement===window.settingsTrigger');
+  await evaluate('window.settingsTrigger.click()');
   await wait('!!document.querySelector(".yz-settings-search input")');
   assert.equal(await evaluate('document.querySelector(".yz-home-search-dock")'),null,'settings never shows homepage music search');
   await evaluate(`(()=>{const input=document.querySelector('.yz-settings-search input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'桌面首页风格');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
@@ -102,6 +113,7 @@ app.whenReady().then(async () => {
   assert.equal(await evaluate('window.originalDesktopNav===document.querySelector(".zenix-desktop-nav")'),true,'changing home style keeps the same sidebar');
   await evaluate(`document.querySelector('.yz-settings-close').click()`);
   await wait('!document.querySelector(".yz-settings-redesign")');
+  await wait('document.activeElement===window.settingsTrigger');
   await evaluate(`[...document.querySelectorAll("button")].find(button=>button.textContent.includes("播放器设置")).click()`);
   await wait('!!document.querySelector(".yz-settings-redesign")');
   assert.equal(await evaluate('document.querySelectorAll(".yz-settings-group").length'),3,'playback settings have three separated sections');

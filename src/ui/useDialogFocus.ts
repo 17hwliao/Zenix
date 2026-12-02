@@ -1,6 +1,12 @@
 import { useEffect, useRef } from 'react';
 export function useDialogFocus<T extends HTMLElement = HTMLElement>(open: boolean, close: () => void) {
-  const ref = useRef<T>(null), restoreFrame = useRef(0), returnTarget = useRef<HTMLElement | null>(null), closeRef = useRef(close); closeRef.current = close;
+  const ref = useRef<T>(null), restoreFrame = useRef(0), closeRef = useRef(close);
+  // A lazily mounted modal renders before autofocus moves focus into it. Capture
+  // the trigger during render so focus can return to the control that opened it.
+  const returnTarget = useRef<HTMLElement | null>(
+    typeof document === 'undefined' ? null : document.activeElement as HTMLElement | null,
+  );
+  closeRef.current = close;
   useEffect(() => {
     if (open) return;
     const remember = (event: FocusEvent) => {

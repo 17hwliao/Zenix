@@ -492,6 +492,17 @@ app.whenReady().then(async()=>{
   await wait('document.querySelectorAll(".space-sticker").length===1');
   assert.equal(await evaluate('document.querySelector(".space-sticker").dataset.songId'),'fresh-result');
   assert.equal(await evaluate('window.fixture.calls.filter(item=>item.action==="search"&&item.payload.id==="lyrics").length'),0,'non-search providers are not queried');
+  // A provider that fails before returning its first cursor must still remain
+  // addressable by "load more"; retries cannot depend on a truthy cursor.
+  await evaluate(`(()=>{const source=window.fixture.state.sources[0];window.fixture.pending=[];window.fixture.search=payload=>new Promise((resolve,reject)=>window.fixture.pending.push({payload,resolve,reject}));window.fixture.setSnapshot({sources:[{...source,id:'initial-fail'},{...source,id:'initial-ok'}],localTracks:[]});})()`);
+  await submit('Initial retry');await wait('window.fixture.pending.length===2');
+  await evaluate(`(()=>{const pending=window.fixture.pending,ok=pending.find(item=>item.payload.id==='initial-ok'),failed=pending.find(item=>item.payload.id==='initial-fail');ok.resolve({items:[],nextCursor:''});failed.reject(Error('Synthetic initial failure'));})()`);
+  await wait('!!document.querySelector(".space-more")');
+  await click('.space-more');await wait('window.fixture.pending.length===3');
+  const failedInitialRetry=await evaluate(`(()=>{const item=window.fixture.pending[2];return{id:item.payload.id,cursor:item.payload.cursor};})()`);
+  assert.deepEqual(failedInitialRetry,{id:'initial-fail',cursor:''},'an initial provider failure is retried with an empty cursor owner');
+  await evaluate(`window.fixture.pending[2].resolve({items:[],nextCursor:''})`);
+  await wait('!document.querySelector(".space-more")');
   // Sample actual animated geometry, not just the presence of a CSS class.
   await evaluate(`void(window.fixture.search=async()=>({items:Array.from({length:24},(_,index)=>({...window.fixture.state.playback.track,id:'poster-'+index,title:'Poster '+index})),nextCursor:''}))`);
   await submit('Poster animation');await wait('document.querySelector(".space-sticker[data-song-id=poster-0]")');await sleep(1000);

@@ -7,6 +7,7 @@ import type { PersonalState } from '../core/types';
 import type { PlaylistView, TrackView } from './types';
 import CoverArt from './CoverArt';
 import { trackCoverUrl } from '../core/trackCover';
+import {useDialogFocus} from './useDialogFocus';
 import './QueuePanel.css';
 import './QueuePanelCreate.css';
 
@@ -21,6 +22,7 @@ type Props = {
 };
 
 export default function QueuePanel({ personal, tracks, playlists, queue, currentTrack, onPlayTrack, onPlayRoaming,onToggleSaved, onAddToPlaylist, onCreatePlaylist, onOpenManager, onClose }: Props) {
+  const dialog = useDialogFocus<HTMLElement>(true,onClose);
   const [sourceOpen, setSourceOpen] = useState(false);
   const [source, setSource] = useState('queue');
   const [adding, setAdding] = useState<string | null>(null);
@@ -56,7 +58,7 @@ export default function QueuePanel({ personal, tracks, playlists, queue, current
       setCreationNotice(`已创建歌单「${newName.trim()}」。`);
     } finally { setCreating(false); }
   };
-  return <aside className="zenix-queue" onClick={event => event.stopPropagation()} aria-label="播放列表">
+  return <aside ref={dialog} className="zenix-queue" onClick={event => event.stopPropagation()} role="dialog" aria-modal="true" aria-label="播放列表" tabIndex={-1}>
     <div className="zenix-queue-head"><div><small>ZENIX · NOW PLAYING</small><h2>播放列表</h2></div><button onClick={onClose} aria-label="关闭"><X size={19} /></button></div>
     <div className="zenix-queue-switch"><button onClick={() => setSourceOpen(!sourceOpen)} aria-expanded={sourceOpen}><span>{selected.label}</span><small>{selected.tracks.length} 首</small><ChevronDown size={16} /></button>
       {sourceOpen && <div className="zenix-queue-menu">{choices.map(item => <button key={item.id} className={item.id === source ? 'is-active' : ''} onClick={() => choose(item.id)}><span>{item.label}</span><small>{item.tracks.length}</small></button>)}</div>}

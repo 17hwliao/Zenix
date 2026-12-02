@@ -319,9 +319,10 @@ export default function MobileApp() {
     const local = !append && (request.sourceId === 'all' || request.sourceId === 'local')
       ? searchLocalTracks(state.localTracks || [], request.keyword)
       : [];
-    if (!append) { setSearchGeneration(value => value + 1); setWall(local); setMore({}); }
-    const seen = new Set<string>(); const sources = candidates.filter(source => { const key = source.id; if (seen.has(key)) return false; seen.add(key); return !append || Boolean(more[source.id]); });
-    const cursors: Record<string, string> = append ? { ...more } : {}, errors: string[] = [];
+    const pendingCursors: Record<string, string> = Object.fromEntries(candidates.map(source => [source.id, '']));
+    if (!append) { setSearchGeneration(value => value + 1); setWall(local); setMore(pendingCursors); }
+    const seen = new Set<string>(); const sources = candidates.filter(source => { const key = source.id; if (seen.has(key)) return false; seen.add(key); return !append || Object.hasOwn(more, source.id); });
+    const cursors: Record<string, string> = append ? { ...more } : { ...pendingCursors }, errors: string[] = [];
     let found = append ? wall.length : local.length;
     const resultBySource = new Map<string, MobileSearchPage & { sourceId: string }>();
     let flushTimer: ReturnType<typeof setTimeout> | undefined;
