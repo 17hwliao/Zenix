@@ -97,6 +97,10 @@ app.whenReady().then(async () => {
   const visuals = await evaluate(host, `(async()=>{
     const canvas=document.createElement('canvas');canvas.style.cssText='width:160px;height:220px';document.body.append(canvas);
     const rig=new window.ZenixZenbot.Renderer(canvas,new URL('/assistant/zenbot',location.href).href);await rig.ready;
+    // This probe isolates motion-to-pixel rendering. The renderer intentionally
+    // freezes animation when the host requests reduced motion, which hosted
+    // Windows runners can enable independently of the application setting.
+    rig.reduced={matches:false,addEventListener(){},removeEventListener(){}};
     const frames=[];
     for(const motion of window.ZenixZenbot.motions){rig.setState('idle',{motion,animated:true});rig.started=performance.now()-400;rig.draw();frames.push(canvas.toDataURL());}
     for(const expression of window.ZenixZenbot.expressions)await rig.face(expression);
@@ -104,7 +108,7 @@ app.whenReady().then(async () => {
     return {motions:frames.length,variants:new Set(frames).size,expressions:window.ZenixZenbot.expressions.length,parts};
   })()`);
   assert.deepEqual({motions: visuals.motions, expressions: visuals.expressions, parts: visuals.parts}, {motions: 18, expressions: 19, parts: 18});
-  assert(visuals.variants >= 12, 'motion transforms change rendered pixels');
+  assert(visuals.variants >= 12, 'motion transforms change rendered pixels: ' + JSON.stringify(visuals));
   const whale = await evaluate(host, `(async()=>{
     const canvas=document.createElement('canvas');canvas.style.cssText='width:160px;height:220px';document.body.append(canvas);
     const renderer=new window.ZenixZenbot.Renderer(canvas,new URL('/assistant/whale',location.href).href,{figure:'whale'});await renderer.ready;renderer.draw();

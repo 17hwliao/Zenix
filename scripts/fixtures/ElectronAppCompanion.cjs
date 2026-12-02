@@ -28,7 +28,14 @@ app.whenReady().then(async()=>{
  assert.equal((await sample()).width,112);assert.equal(await run('window.appCompanionFixture.calls.filter(c=>c.action==="figure").length'),0,'normal movement and wheels never write scale');
  await wait('document.querySelector(".assistant-corner-character").dataset.movement==="idle"');
  await grounded('released Zenbot');
- await run(`localStorage.setItem('zenix.assistant.zenbot-roaming.v2','true');window.dispatchEvent(new Event('zenix-assistant-figure'))`);await pause(1200);const beforeWalk=await sample();await pause(650);const afterWalk=await sample();assert.notEqual(afterWalk.x,beforeWalk.x);assert.equal(afterWalk.y,beforeWalk.y);assert(afterWalk.x>=12&&afterWalk.x+afterWalk.width<=1000-12);
+ await run(`localStorage.setItem('zenix.assistant.zenbot-roaming.v2','true');window.dispatchEvent(new Event('zenix-assistant-figure'))`);
+ await wait(`document.querySelector('.assistant-corner-character').dataset.movement==='walk'`);
+ const beforeWalk=await sample();
+ await wait(`Math.abs(document.querySelector('.assistant-corner-character').getBoundingClientRect().x-${beforeWalk.x})>.5`);
+ const afterWalk=await sample();
+ assert.notEqual(afterWalk.x,beforeWalk.x);
+ assert.equal(afterWalk.y,beforeWalk.y);
+ assert(afterWalk.x>=12&&afterWalk.x+afterWalk.width<=1000-12);
  await run(`localStorage.setItem('zenix.assistant.zenbot-roaming.v2','false');window.dispatchEvent(new Event('zenix-assistant-figure'))`);await pause(100);await grounded('stopped walking');
  await run(`document.querySelector('[aria-label="放大人物"]').click()`);await wait('document.querySelector(".assistant-corner-character").offsetWidth===120&&Math.abs(document.querySelector(".assistant-corner-character").getBoundingClientRect().width-120)<.05');
  const explicit=await grounded('explicit sizing');assert.equal(explicit.width,120);assert.equal(explicit.scale,'0.75');
