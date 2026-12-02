@@ -1,5 +1,6 @@
 name: Regression and compile gates
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     tags: ['v*']
