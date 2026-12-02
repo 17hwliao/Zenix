@@ -1,11 +1,13 @@
 const {app,BrowserWindow}=require('electron'),assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path');
 if(!process.env.ZENIX_TEST_USER_DATA||!process.env.ZENIX_TEST_UI_URL)throw Error('Isolated fixture required');app.setPath('userData',process.env.ZENIX_TEST_USER_DATA);app.disableHardwareAcceleration();
+app.commandLine.appendSwitch('force-prefers-no-reduced-motion');
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 app.whenReady().then(async()=>{
  const win=new BrowserWindow({show:false,width:1000,height:850,useContentSize:true,webPreferences:{offscreen:true,sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});win.webContents.setAudioMuted(true);
  if(process.env.CI){win.setSkipTaskbar(true);win.setOpacity(0);}
  const run=code=>win.webContents.executeJavaScript(code,true).catch(e=>{throw Error(code+'\n'+e.message);}),wait=async code=>{for(let n=0;n<500;n++){if(await run(code))return;await pause(30);}throw Error('Timeout '+code);};
  await win.loadURL(process.env.ZENIX_TEST_UI_URL);
+ assert.equal(await run(`matchMedia('(prefers-reduced-motion: reduce)').matches`),false,'companion motion fixture must run with the host preference disabled');
  if(process.env.CI){win.show();await wait('document.visibilityState==="visible"');}
  await wait('document.querySelector(".assistant-corner-character canvas")?.dataset.renderer==="rig"');
  const sample=()=>run(`(()=>{const e=document.querySelector('.assistant-corner-character'),r=e.getBoundingClientRect(),c=e.querySelector('canvas'),cr=c.getBoundingClientRect(),pixels=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let foot=-1;for(let y=c.height-1;y>=0&&foot<0;y--)for(let x=0;x<c.width;x++)if(pixels[(y*c.width+x)*4+3]>24){foot=y+1;break;}return{x:r.x,y:r.y,width:e.offsetWidth,height:e.offsetHeight,visualWidth:r.width,visualHeight:r.height,viewportWidth:innerWidth,viewportHeight:innerHeight,footGap:foot<0?null:innerHeight-(cr.y+foot/c.height*cr.height),bitmapWidth:c.width,bitmapHeight:c.height,mode:e.dataset.movement,scale:localStorage.getItem('zenix.assistant.zenbot-scale.v1')};})()`);

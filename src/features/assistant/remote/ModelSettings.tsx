@@ -21,7 +21,7 @@ export default function ModelSettings({transport, onConfigurationChanged, mobile
   const [toolsEnabled, setToolsEnabled] = useState(true);
   const [streamMode, setStreamMode] = useState<'stream' | 'json'>('stream');
   const [clearKey, setClearKey] = useState(false);
-  const [busy, setBusy] = useState<'read' | 'save' | 'test'>();
+  const [busy, setBusy] = useState<'read' | 'save' | 'test' | undefined>('read');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const epoch = useRef(0);
