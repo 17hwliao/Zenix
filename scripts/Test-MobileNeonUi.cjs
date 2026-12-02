@@ -31,11 +31,16 @@ test('mobile Neon UI exposes five semantic buttons, black-red Bento tokens and s
 test('mobile navigation uses one cover-swap-reveal owner and includes all top-level pages', () => {
   const app = read('src/mobile/MobileApp.tsx');
   const transition = read('src/mobile/MobileRouteTransition.tsx');
+  const css = read('src/mobile/mobile-neon.css');
   assert.match(app, /<MobileRouteTransition phase=\{routePhase\}/);
   assert.match(app, /setRoutePhase\('cover'\)/);
   assert.match(app, /targetPage\.current = next/);
+  assert.match(app, /routeLock\.current = true/);
+  assert.match(app, /if \(routeLock\.current\) queuedPage\.current = null/);
   assert.match(app, /setPageState\(next\)/);
   assert.match(app, /setRoutePhase\('reveal'\)/);
+  assert.match(app, /mainRef\.current\?\.focus\(\{preventScroll: true\}\)/);
+  assert.match(app, /inert=\{overlayOpen \|\| full \|\| routeBlocked\}/);
   assert.doesNotMatch(app, /<ApplicationTransition/);
   assert.doesNotMatch(app, /<motion\.main/);
   for (const page of ["id: 'home'", "id: 'space'", "id: 'sources'", "id: 'settings'"]) {
@@ -43,7 +48,52 @@ test('mobile navigation uses one cover-swap-reveal owner and includes all top-le
   }
   assert.match(app, /id: 'sources' as Page, title: '[^']+', icon: FolderOpen/);
   assert.match(transition, /data-phase=\{phase\}/);
-  assert.match(transition, /'cover' \? 190 : 230/);
+  assert.match(transition, /MOBILE_ROUTE_COVER_MS = 220/);
+  assert.match(transition, /MOBILE_ROUTE_REVEAL_MS = 260/);
+  assert.match(css, /\.mobile-route-transition:not\(\[data-phase="idle"\]\)\s*\{[^}]*pointer-events:\s*auto/);
+});
+
+test('mobile controls default safely, expose loading feedback and keep 44px touch targets', () => {
+  const button = read('src/mobile/MobileButton.tsx');
+  const app = read('src/mobile/MobileApp.tsx');
+  const player = read('src/mobile/Player.tsx');
+  const redesign = read('src/mobile/mobile-redesign.css');
+  assert.match(button, /type = 'button'/);
+  assert.match(button, /zx-btn zx-btn--\$\{variant\}/);
+  assert.match(button, /data-loading=\{loading \|\| undefined\}/);
+  assert.match(redesign, /\.mobile-button\[aria-busy="true"\]::before/);
+  assert.match(redesign, /\.source-chips > button\s*\{[^}]*min-height:\s*44px/);
+  assert.match(redesign, /\.sticker-toolbar button\s*\{[^}]*min-width:\s*44px[^}]*min-height:\s*44px/);
+  assert.match(redesign, /\.mobile-mini > button:not\(\.mini-info\)\s*\{[^}]*min-width:\s*44px/);
+  assert.match(redesign, /\.mobile-roaming > button\s*\{[^}]*min-height:\s*44px/);
+  assert.match(redesign, /backdrop-filter:\s*none !important/);
+  assert.match(app, /aria-label=\{sheetLabel\}/);
+  assert.match(app, /const fullFocus = useDialogFocus<HTMLElement>/);
+  assert.match(player, /role="dialog" aria-modal="true" aria-label=\{`正在播放 \$\{track\.title\}`\}/);
+  assert.match(player, /ref=\{dialogRef\} tabIndex=\{-1\}/);
+});
+
+test('mobile playback progress stays leaf-scoped and carries cache and quality state', () => {
+  const progress = read('src/mobile/playbackProgress.ts');
+  const native = read('src/mobile/native.ts');
+  const app = read('src/mobile/MobileApp.tsx');
+  const player = read('src/mobile/Player.tsx');
+  const smoothing = read('src/mobile/useSmoothedPlaybackPosition.ts');
+  assert.match(progress, /useSyncExternalStore/);
+  assert.match(progress, /authoritative = false/);
+  assert.match(progress, /!current\.trackId/);
+  assert.match(progress, /updateTrackId !== current\.trackId/);
+  assert.match(progress, /quality/);
+  assert.match(progress, /cacheStatus/);
+  assert.match(native, /observePlaybackProgress/);
+  assert.match(app, /observePlaybackProgress/);
+  assert.match(app, /updateMobilePlaybackProgress\(snapshot\.playback, true\)/);
+  assert.match(app, /if \(document\.hidden\) return/);
+  assert.match(app, /\.then\(handle => \{ if \(!alive\) void handle\.remove\(\); else stop/);
+  assert.match(smoothing, /hiddenAt/);
+  assert.match(smoothing, /started \+= performance\.now\(\) - hiddenAt/);
+  assert.match(player, /export function PlaybackCacheBadge/);
+  assert.match(player, /progress\.trackId === trackId \? progress\.cacheStatus : fallback/);
 });
 
 test('mobile startup defers optional feature and settings bundles and suspends durable media', () => {
@@ -62,6 +112,7 @@ test('mobile startup defers optional feature and settings bundles and suspends d
   assert.doesNotMatch(app, /muted loop autoPlay playsInline/);
   assert.match(app, /mobile-suspended/);
   assert.match(app, /searchInFlight\.current/);
+  assert.match(app, /searchLatest\.current\?\.\(false,\{keyword:text,sourceId:'all'\}\)/);
   assert.match(vite, /build: mobile[\s\S]*output: \{ manualChunks: vendorChunks \}/);
 });
 

@@ -20,11 +20,25 @@ export type KaraokeAudioStatus = {
   positionMs: number;
 };
 export type KaraokeAudioPosition = {positionMs: number; playing: boolean; buffering: boolean};
+export type MobilePlaybackProgress = {
+  trackId?: string;
+  selectionRevision?: number;
+  recordingIdentity?: string;
+  position: number;
+  duration: number;
+  playing: boolean;
+  buffering?: boolean;
+  playWhenReady?: boolean;
+  queueIndex?: number;
+  quality?: string;
+  cacheStatus?: PlayerState['cacheStatus'];
+};
 interface NativePlugin {
   invoke(options: { action: string; payload: Record<string, unknown> }): Promise<{ value: unknown }>;
   addListener(event: 'karaokeNetwork', callback: (event: unknown) => void): Promise<PluginListenerHandle>;
   addListener(event: 'karaokeAudioStatus', callback: (event: KaraokeAudioStatus) => void): Promise<PluginListenerHandle>;
   addListener(event: 'snapshot', callback: (event: MobileUpdate) => void): Promise<PluginListenerHandle>;
+  addListener(event: 'playbackProgress', callback: (event: MobilePlaybackProgress) => void): Promise<PluginListenerHandle>;
   addListener(event:'assistantVoiceStatus',callback:(value:{token:string;phase:string})=>void):Promise<PluginListenerHandle>;
   addListener(event:'assistantOpen',callback:()=>void):Promise<PluginListenerHandle>;
   addListener(event:'assistantModelDelta',callback:(value:{requestId:string;revision:string;text:string})=>void):Promise<PluginListenerHandle>;
@@ -43,6 +57,7 @@ export async function command<T>(action: string, payload: Record<string, unknown
 export const observeKaraokeNetwork = (callback: (event: unknown) => void) => plugin.addListener("karaokeNetwork", callback);
 export const observeKaraokeAudio = (callback: (event: KaraokeAudioStatus) => void) => plugin.addListener('karaokeAudioStatus', callback);
 export const observe = (callback: (state: MobileUpdate) => void) => plugin.addListener('snapshot', callback);
+export const observePlaybackProgress = (callback: (progress: MobilePlaybackProgress) => void) => plugin.addListener('playbackProgress', callback);
 export const observeAssistantVoice=(callback:(value:{token:string;phase:string})=>void)=>plugin.addListener('assistantVoiceStatus',callback);
 export const observeAssistantOpen=(callback:()=>void)=>plugin.addListener('assistantOpen',callback);
 export const observeAssistantModelDelta=(callback:(value:{requestId:string;revision:string;text:string})=>void)=>plugin.addListener('assistantModelDelta',callback);

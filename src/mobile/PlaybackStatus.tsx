@@ -4,10 +4,11 @@ import { useEffect, useState } from 'react';
 import { LoaderCircle, X } from 'lucide-react';
 import type { PlayerState } from '../core/types';
 
-export default function PlaybackStatus({ activity, stop, retry, sources,replace }: {
+export default function PlaybackStatus({ activity, stop, retry, sources,replace,inert = false }: {
   activity: NonNullable<PlayerState['sourceActivity']>;
   stop: () => void; retry: () => void; sources: () => void;
   replace?:()=>void;
+  inert?: boolean;
 }) {
   const failed = activity.phase === 'failed';
   const [now,setNow] = useState(Date.now());
@@ -23,7 +24,7 @@ export default function PlaybackStatus({ activity, stop, retry, sources,replace 
   const seconds=Math.max(0,Math.floor((now-activity.startedAt)/1000));
 
   if (failed && dismissed === failureKey) return null;
-  return <div className={`mobile-source-status glass phase-${activity.phase}`} role="status">
+  return <div className={`mobile-source-status glass phase-${activity.phase}`} role="status" inert={inert || undefined}>
     {failed?<button type="button" className="source-status-close" aria-label="关闭播放错误" onClick={() => setDismissed(failureKey)}><X/></button>:<LoaderCircle className="spin"/>}
     <div className="source-status-copy"><span>{activity.message}</span>
       {!failed && <small>正在等待当前阶段完成 · 可随时停止</small>}<PlaybackDetails activity={activity} seconds={seconds}/>

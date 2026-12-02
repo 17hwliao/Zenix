@@ -13,19 +13,38 @@ export function useSmoothedPlaybackPosition(position: number, duration: number, 
     setValue(safePosition);
     if (!playing) return;
 
-    let frame = 0;
-    let lastPaint = performance.now();
-    const started = lastPaint;
-    const tick = (now: number) => {
-      if (now - lastPaint >= 80) {
-        const next = safePosition + (now - started) / 1000;
-        setValue(safeDuration > 0 ? Math.min(safeDuration, next) : next);
-        lastPaint = now;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let started = performance.now();
+    let hiddenAt: number | undefined;
+    const tick = () => {
+      if (document.hidden) {
+        hiddenAt ??= performance.now();
+        timer = undefined;
+        return;
       }
-      frame = requestAnimationFrame(tick);
+      const next = safePosition + (performance.now() - started) / 1000;
+      setValue(safeDuration > 0 ? Math.min(safeDuration, next) : next);
+      timer = setTimeout(tick, 80);
     };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    const visibility = () => {
+      if (document.hidden) {
+        hiddenAt = performance.now();
+        if (timer !== undefined) clearTimeout(timer);
+        timer = undefined;
+      } else if (timer === undefined) {
+        if (hiddenAt !== undefined) {
+          started += performance.now() - hiddenAt;
+          hiddenAt = undefined;
+        }
+        tick();
+      }
+    };
+    timer = setTimeout(tick, 80);
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      if (timer !== undefined) clearTimeout(timer);
+      document.removeEventListener('visibilitychange', visibility);
+    };
   }, [position, duration, playing]);
 
   return value;

@@ -1,6 +1,20 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const TRANSIENT_RENAME_CODES = new Set(['EACCES', 'EBUSY', 'EPERM']);
+async function renameWithRetry(from, to, attempts = 4) {
+  let delay = 15;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await fs.rename(from, to);
+      return;
+    } catch (error) {
+      if (!TRANSIENT_RENAME_CODES.has(error?.code) || attempt >= attempts) throw error;
+      await new Promise(resolve => setTimeout(resolve, delay));
+      delay *= 2;
+    }
+  }
+}
 function dateKey(now) { const d = new Date(now); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 function songKey(track) { return crypto.createHash('sha256').update(`${track.title}\0${track.artist}`.normalize('NFKC').toLowerCase()).digest('hex').slice(0, 24); }
 function summary(data, from, to) {
@@ -29,9 +43,9 @@ class ListeningStore {
       const cutoffDate=new Date(now);cutoffDate.setDate(cutoffDate.getDate()-365);const cutoff = dateKey(cutoffDate); for (const key of Object.keys(data.days)) if (key < cutoff) delete data.days[key];
       const active = new Set(Object.values(data.days).flatMap(day=>Object.keys(day.tracks))); for (const key of Object.keys(data.tracks)) if (!active.has(key)) delete data.tracks[key];
       const encoded=JSON.stringify(data);if(Buffer.byteLength(encoded)>20*1024*1024)throw Error('统计存储已满，已保留原记录');
-      const temporary = `${this.file}.tmp`; await fs.writeFile(temporary, encoded); await fs.rename(temporary, this.file); this.data = data;
+      const temporary = `${this.file}.tmp`; await fs.writeFile(temporary, encoded); await renameWithRetry(temporary, this.file); this.data = data;
     }); return this.pending;
   }
   async query(from, to) { await this.pending; if(this.failure)throw Error(this.failure); if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from>to) throw Error('统计时间范围无效'); return summary(this.data, from, to); }
 }
-module.exports = { ListeningStore, summary, dateKey };
+module.exports = { ListeningStore, summary, dateKey, renameWithRetry };

@@ -7,7 +7,8 @@ export async function openRecording(mobile:boolean,song:Track,queue:Track[],seco
  if(mobile){
   const initial=await command<MobileSnapshot>('snapshot');signal.throwIfAborted();
   const current=initial.playback.track&&recordingFor(initial.playback.track,initial.personal);
-  const selected=current&&recordingIdentity(current)===recordingIdentity(song)?initial:await command<MobileSnapshot>('play',{tracks:queue,index:queue.findIndex(track=>track.id===song.id)});
+  if(!(current&&recordingIdentity(current)===recordingIdentity(song)))await command('play',{tracks:queue,index:queue.findIndex(track=>track.id===song.id)});
+  const selected=current&&recordingIdentity(current)===recordingIdentity(song)?initial:await command<MobileSnapshot>('snapshot');
   signal.throwIfAborted();
   if(!selected.playback.track)throw Error('未能选择书签对应的歌曲');
   if(seconds!==null)await command('seek',{seconds,expected:{selectionRevision:selected.playback.selectionRevision,id:selected.playback.track.id,recordingIdentity:recordingIdentity(song)}});

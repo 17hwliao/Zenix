@@ -16,6 +16,7 @@ export default function MobileButton({
   variant = 'secondary',
   loading = false,
   disabled,
+  type = 'button',
   className = '',
   children,
   ...props
@@ -23,8 +24,10 @@ export default function MobileButton({
   return (
     <button
       {...props}
-      className={`mobile-button mobile-button--${variant}${className ? ` ${className}` : ''}`}
+      type={type}
+      className={`mobile-button mobile-button--${variant} zx-btn zx-btn--${variant}${className ? ` ${className}` : ''}`}
       data-mobile-button={variant}
+      data-loading={loading || undefined}
       aria-busy={loading || undefined}
       disabled={disabled || loading}
     >

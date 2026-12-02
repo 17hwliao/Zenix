@@ -64,20 +64,33 @@ async function publish() {
     if (!response.ok) throw new Error(`GitHub API HTTP ${response.status}`);
     return response.status === 204 ? null : response.json();
   }
+  async function paginated(url, label) {
+    const rows = [];
+    for (let page = 1; ; page++) {
+      const separator = url.includes('?') ? '&' : '?';
+      const batch = await api(`${url}${separator}per_page=100&page=${page}`);
+      if (!Array.isArray(batch)) throw new Error(`GitHub ${label} inventory was not a list`);
+      rows.push(...batch);
+      if (batch.length < 100) return rows;
+    }
+  }
+  const releaseAssets = releaseId => paginated(`${base}/releases/${releaseId}/assets`, 'release asset');
+  const releases = () => paginated(`${base}/releases`, 'release');
   // A retained platform may live in an older Release; prove that exact file still exists.
   for (const document of feeds) for (const [platform, item] of Object.entries(document.artifacts)) {
     if (platform === 'ios') continue;
     const parts = new URL(item.url).pathname.split('/'), assetTag = decodeURIComponent(parts.at(-2)), name = decodeURIComponent(parts.at(-1));
     if (assetTag === tag) continue;
     const priorRelease = await api(`${base}/releases/tags/${encodeURIComponent(assetTag)}`);
-    if (!priorRelease.assets.some(asset => asset.name === name && asset.state === 'uploaded' && asset.size === item.size && asset.digest === `sha256:${item.sha256}`)) throw new Error(`Retained download unavailable: ${name}`);
+    const priorAssets = await releaseAssets(priorRelease.id);
+    if (!priorAssets.some(asset => asset.name === name && asset.state === 'uploaded' && asset.size === item.size && asset.digest === `sha256:${item.sha256}`)) throw new Error(`Retained download unavailable: ${name}`);
   }
   // Draft staging may precede the version tag, but its source must already be on GitHub.
   if (!remoteTag || stageAssets) await api(`${base}/git/commits/${commit}`);
   let release = await api(`${base}/releases/tags/${tag}`, {}, true);
   // An unpublished release without a pushed tag may have an untagged placeholder.
   if (!release) {
-    const candidates = (await api(`${base}/releases`)).filter(item => item.draft && item.name === title);
+    const candidates = (await releases()).filter(item => item.draft && item.name === title);
     if (candidates.length > 1) throw new Error('More than one matching draft release exists');
     release = candidates[0] || null;
   }
@@ -90,7 +103,7 @@ async function publish() {
   }
   const ready = [];
   for (const asset of prepared) {
-    let inventory = await api(`${base}/releases/${release.id}/assets`);
+    let inventory = await releaseAssets(release.id);
     let existing = inventory.find(item => item.name === asset.name);
     const matches = item => item && item.size === asset.size && item.state === 'uploaded' && item.digest === asset.digest;
     if (existing && !matches(existing) && !['stable.json', 'preview.json'].includes(asset.name)) throw new Error(`Immutable asset differs: ${asset.name}; increment the build and use a new filename`);
@@ -115,17 +128,18 @@ async function publish() {
     // No old download is removed until all replacement bytes are verified by GitHub.
     for (const { asset, uploaded } of ready) {
       if (uploaded.name === asset.name) continue;
-      const collision = (await api(`${base}/releases/${release.id}/assets`)).find(item => item.name === asset.name);
+      const collision = (await releaseAssets(release.id)).find(item => item.name === asset.name);
       if (collision) await api(`${base}/releases/assets/${collision.id}`, { method: 'DELETE' });
       await api(`${base}/releases/assets/${uploaded.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: asset.name }) });
     }
-    const final = await api(`${base}/releases/${release.id}/assets`);
+    const final = await releaseAssets(release.id);
     if (!prepared.every(asset => final.some(item => item.name === asset.name && item.digest === asset.digest && item.size === asset.size && item.state === 'uploaded'))) throw new Error('Final stable assets incomplete; keeping remaining old downloads');
     // Switch only the mutable feed pointer. Never delete an immutable download,
     // including retired platform packages still referenced by cached manifests.
   }
   if (release.draft || replaceStable) await api(`${base}/releases/${release.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tag_name: tag, target_commitish: commit, name: title, body, draft: argumentsList.includes('--draft'), make_latest: argumentsList.includes('--draft') || argumentsList.includes('--prerelease') ? 'false' : 'true' }) });
   release = await api(`${base}/releases/${release.id}`);
-  console.log(JSON.stringify({ stage: release.draft ? 'staged' : 'published', url: release.html_url, draft: release.draft, prerelease: release.prerelease, assets: release.assets.map(item => ({ name: item.name, size: item.size, digest: item.digest, url: item.browser_download_url })) }, null, 2));
+  const finalAssets = await releaseAssets(release.id);
+  console.log(JSON.stringify({ stage: release.draft ? 'staged' : 'published', url: release.html_url, draft: release.draft, prerelease: release.prerelease, assets: finalAssets.map(item => ({ name: item.name, size: item.size, digest: item.digest, url: item.browser_download_url })) }, null, 2));
 }
 publish().catch(error => { console.error(error.message); process.exitCode = 1; });

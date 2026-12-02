@@ -20,7 +20,7 @@ PC：个人主页的播放器设置 → 选项 → 应用更新。手机：播�
 
 下载进度只在下载/检查期间读取，没有常驻高频后台轮询。失败、超时、取消或校验失败会明确提示，可重新尝试。发行时应在签名更新清单的 `notes` 中填写真实的新功能、改进和修复；未提供说明的版本只显示说明缺失提示，不自动编造亮点。
 
-- Windows：验证签名清单，优先比较公开版本，同版本再比较内部 build；不接受版本回退。流式下载 NSIS 安装包，校验 SHA256 和大小，安装前再次校验文件。当前明确使用 `signed-manifest` 安装信任策略；配置代码签名发行方后额外强制校验 Authenticode。使用 `--updated` 调用安装器，保留应用数据。开发模式禁止覆盖安装。
+- Windows：验证签名清单，优先比较公开版本，同版本再比较内部 build；不接受版本回退。流式下载 NSIS 安装包，校验 SHA256 和大小，安装前再次校验文件。正式发行链要求安装包具有 `Valid` 的 Authenticode 签名，发行方必须与 `windowsPublisher` 完整 Subject 一致；证据生成和 stable / preview 元数据发布均在未签名或发行方不符时失败。使用 `--updated` 调用安装器，保留应用数据。开发模式禁止覆盖安装。
 - Android：使用独立后台工作线程，保持音乐解析队列可用；核对 SHA256、大小、包名、versionCode、versionName 和签名证书。用户授权“安装未知应用”后由系统确认安装，不会静默安装。
 - iOS：检查新版后打开签名清单指定的 TestFlight / App Store 页面。iOS 应用不能自行覆盖安装二进制；自动安装由 Apple 的发行渠道提供。系统控制的自动更新需用户在 TestFlight 或 App Store 设置中开启。
 
@@ -31,7 +31,7 @@ PC：个人主页的播放器设置 → 选项 → 应用更新。手机：播�
 1. **发布清单签名**：RSA 3072 / SHA256，三端使用系统密码库验证。公钥随程序发布，私钥仅保存在开发者签名目录或 GitHub Actions Secrets。下载地址、版本、包大小与 SHA256 都在签名覆盖范围内。
 2. **安装包签名**：Windows Authenticode 需要受信任代码签名证书；Android 使用永久发行 keystore；iOS 需要 Apple Distribution 证书、匹配的描述文件和开发者团队。
 
-发布清单签名验证开发者发布的下载地址与安装包哈希，不能赋予 Windows 受信任发布者身份，也不能替代 Apple 安装要求。当前 Windows 可以安装已通过签名清单及哈希校验的未签名安装器，系统仍可能提示未知发布者。任何清单签名或文件校验失败都停止安装；配置 Authenticode 要求后也不会自动回退到清单信任方式。
+发布清单签名验证开发者发布的下载地址与安装包哈希，不能赋予 Windows 受信任发布者身份，也不能替代 Apple 安装要求。历史客户端的 `signed-manifest` 信任行为保持不变，但新的 Windows 正式安装包只有在 Authenticode 和发行方均验证通过后才能生成生产身份证据并写入 stable / preview。任何清单签名或文件校验失败都停止安装；配置 Authenticode 要求后也不会自动回退到清单信任方式。
 
 ### 本机 Android 发行密钥
 
@@ -49,11 +49,11 @@ PC：个人主页的播放器设置 → 选项 → 应用更新。手机：播�
 
 `package.json` 的 `zenixBuild` 是随程序打包的 Windows 内部构建号，签名清单中的 Windows build 必须对应此值。每次同版本修补递增，公开 version 保持不变。
 
-`config/distribution.json` 的 `windowsUpdateTrust` 当前为 `signed-manifest`：安装器可以未提供 Authenticode，但必须来自本仓库 Release，且通过现有发布私钥签署的清单、大小和 SHA256 校验。安装仍需要用户确认。
+Windows 正式发行路径现在必须在 Windows 构建机上执行 `Get-AuthenticodeSignature`，要求 `Status = Valid`，且签名证书 Subject 与 `config/distribution.json` 的 `windowsPublisher` 完全一致。`.github/workflows/windows-stable-build.yml` 缺少证书、发行方或有效签名时会在构建、上传和清单发布前失败。`npm run package:win` 只用于本机测试，不属于可发布候选；任何上传、stable / preview 清单或生产身份证据都只能来自 `npm run package:win:signed` 生成的签名包。
 
-后续获得证书时，设置 `windowsPublisher` 为证书完整 Subject，并将 `windowsUpdateTrust` 设置为 `authenticode`；配置 `CSC_LINK` 和 `CSC_KEY_PASSWORD` 后运行 `npm run package:win:signed`。该命令要求强制代码签名，并在生成后核对安装包的有效签名与发行方。只要配置了发行方，客户端也会强制检查 Authenticode。
+获得证书后，设置 `windowsPublisher` 为证书完整 Subject，并将 `windowsUpdateTrust` 设置为 `authenticode`；配置 `CSC_LINK` 和 `CSC_KEY_PASSWORD` 后运行 `npm run package:win:signed`。该命令要求强制代码签名，并在生成后核对安装包的有效签名与发行方。生产身份回执同时记录签名状态、发行方、证书指纹和到期时间；未签名、签名无效或发行方不符时不会写出 `productionIdentityGatePassed: true`。
 
-当前尚未提供受信任 Windows 证书，不能声称已完成 Authenticode 正式签名。云签名服务需按服务商接入，当前流水线采用 PFX/P12 证书。
+当前仓库配置尚未提供受信任 Windows 证书，因此新的 Windows 正式发布会被门禁拒绝，不能声称已完成 Authenticode 正式签名。云签名服务需按服务商接入，当前流水线采用 PFX/P12 证书。
 
 ### iOS
 
@@ -97,7 +97,7 @@ PC：个人主页的播放器设置 → 选项 → 应用更新。手机：播�
 
 签署前现在核对两个已有通道的原签名、源码版本及实际 APK / EXE 中的身份与更新入口。需要 Android SDK / JDK 和已安装的锁定 npm 依赖；只读取包，不运行安装器。清单必须同时保留 Windows / Android，实际文件不能超过旧客户端的 256 KiB 读取上限；更高 build 也不能降低目标通道的公开版本。同构建号只允许完全相同工件，新的身份至少 35 且不能落后已发行构建。
 
-仅更新 Android 时使用 `npm run release:manifest -- release-description.json --retain-windows`；仅更新 Windows 时使用 `--retain-android`。保留平台必须仍在描述中提供当前 stable 的原版本、原 build、原 URL 和原文件；脚本重新检查实际包及摘要，不允许把不同旧包签成保留工件。该命令仅生成本地清单，不授予上传或正式发布权限。以上 r35 是下一版描述示例，本轮未生成该包。
+仅更新 Android 时使用 `npm run release:manifest -- release-description.json --retain-windows`；仅更新 Windows 时使用 `--retain-android`。保留平台必须仍在描述中提供当前 stable 的原版本、原 build、原 URL 和原文件；脚本重新检查实际包及摘要，不允许把不同旧包签成保留工件。维护元数据按清单中每个平台的实际 build 命名和核验，Android-only 发布复用旧 Windows 工件及按该 Windows build 命名的既有生产身份证据，不会强制 Android 与 Windows build 相同。旧清单归档使用同时包含两端 build 的 `stable-wWINDOWS-aANDROID.json` / `preview-wWINDOWS-aANDROID.json`，校验和文件同样记录两端实际 build，避免连续 Android 构建只按保留的 Windows build 发生同名冲突。该命令仅生成本地清单，不授予上传或正式发布权限。以上 r35 是下一版描述示例，本轮未生成该包。
 
 `.github/workflows/signed-release.yml` 实现手动按 tag 构建签名 Windows / Android、生成签名清单、上传 Release 并更新 main 中的通道文件。它没有定时触发。需要以下 Secrets / Variables：
 

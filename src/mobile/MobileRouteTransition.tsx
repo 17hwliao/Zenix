@@ -2,6 +2,9 @@ import { useEffect, useRef } from 'react';
 
 export type MobileRoutePhase = 'idle' | 'cover' | 'reveal';
 
+export const MOBILE_ROUTE_COVER_MS = 220;
+export const MOBILE_ROUTE_REVEAL_MS = 260;
+
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 
 /**
@@ -37,7 +40,7 @@ export default function MobileRouteTransition({ phase }: { phase: MobileRoutePha
     const accent = styles.getPropertyValue('--primary-500').trim() || '#ff2b4f';
     const background = styles.getPropertyValue('--zx-bg').trim() || '#03050a';
     const started = performance.now();
-    const duration = phase === 'cover' ? 190 : 230;
+    const duration = phase === 'cover' ? MOBILE_ROUTE_COVER_MS : MOBILE_ROUTE_REVEAL_MS;
     let frame = 0;
     let stopped = false;
 
@@ -107,6 +110,9 @@ export default function MobileRouteTransition({ phase }: { phase: MobileRoutePha
       className="mobile-route-transition"
       data-phase={phase}
       aria-hidden="true"
+      onPointerDown={event => {
+        if (phase !== 'idle') event.preventDefault();
+      }}
     />
   );
 }

@@ -8,13 +8,13 @@ app.whenReady().then(async()=>{
   if(process.env.CI){win.setSkipTaskbar(true);win.setOpacity(0);}
   win.webContents.setAudioMuted(true);peer.webContents.setAudioMuted(true);
   const js=code=>win.webContents.executeJavaScript(code,true).catch(error=>{throw Error(code+'\n'+error.message);}),other=code=>peer.webContents.executeJavaScript(code,true);
-  const wait=async code=>{for(let n=0;n<500;n++){if(await js(code))return;await sleep(35);}throw Error('Style wait: '+code);};
+  const wait=async(code,attempts=500)=>{for(let n=0;n<attempts;n++){if(await js(code))return;await sleep(35);}throw Error('Style wait: '+code);};
   const click=async selector=>{await js(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.focus();e.click();})()`);await sleep(70);};
   const output=path.resolve('release/style-migration');await fs.mkdir(output,{recursive:true});
   const capture=async name=>{await sleep(450);await fs.writeFile(path.join(output,name+'.png'),(await win.webContents.capturePage()).toPNG());};
   await win.loadURL(process.env.ZENIX_TEST_UI_URL);
   if(process.env.CI){win.show();await wait('document.visibilityState==="visible"');}
-  await wait('document.querySelector(".zx-blog-turntable-sprite")?.dataset.spriteReady==="true"');
+  await wait('document.querySelector(".zx-blog-turntable-sprite")?.dataset.spriteReady==="true"',1200);
   const turntable = await js(`(() => {
     const area = document.querySelector('.zx-blog-turntable');
     const sprite = area.querySelector('.zx-blog-turntable-sprite');

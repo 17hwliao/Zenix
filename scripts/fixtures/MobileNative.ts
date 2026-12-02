@@ -1,12 +1,16 @@
-import type {MobileSnapshot,MobileUpdate} from '../../src/mobile/native';
-export type {MobileSnapshot,MobileUpdate,MobileSearchPage} from '../../src/mobile/native';
+import type {MobilePlaybackProgress,MobileSnapshot,MobileUpdate} from '../../src/mobile/native';
+export type {MobilePlaybackProgress,MobileSnapshot,MobileUpdate,MobileSearchPage} from '../../src/mobile/native';
 export const isNativeMobile=true,isAndroid=true,isIOS=false,mobilePlatform='Android',supportsOverlay=false;
 const songs=Array.from({length:5},(_,i)=>({id:`fixture-${i}`,title:i===1?'很长的歌曲标题，用于验证手机布局和滑动手势':'Fixture '+i,artist:'测试歌手',source:'local' as const,path:'',audioUrl:'',duration:120}));
 const source=(id:string)=>({id,kind:'zenix' as const,enabled:true,status:'ready' as const,manifest:{id,name:id,version:'1',schemaVersion:1 as const,capabilities:['search','resolvePlayback'] as ('search'|'resolvePlayback')[],qualities:['high'],settings:[],network:{apiHosts:[],mediaHosts:[],artworkHosts:[]}},origin:{kind:'file' as const,label:'fixture'},installedAt:1,sha256:'fixture',lastError:''});
-export const initialSnapshot:MobileSnapshot={playback:{track:songs[0],playing:false,playWhenReady:true,cacheStatus:'complete',position:0,duration:120,volume:.75,muted:false,shuffle:false,repeat:'all',queue:songs,queueIndex:0},personal:{liked:[],favorites:[],history:[],playlists:[{id:'list-fixture',name:'测试歌单',tracks:songs}]},sources:[source('Source A'),source('Source B')],cache:{usedBytes:123456,limitMiB:512,enabled:true},appearance:{completed:true,background:null},profile:{name:'Fixture',bio:'隔离界面测试'}};
-let state=structuredClone(initialSnapshot),linkedPending:any=null,remoteFixture:any={phase:'idle'};const listeners=new Set<(state:MobileUpdate)=>void>();const calls:{action:string;payload:Record<string,any>}[]=[];
-(window as any).fixture={calls,get state(){return state;},search:undefined,setSnapshot(patch:Partial<MobileSnapshot>){state={...state,...patch};for(const listener of listeners)listener(state);}};
+const historicalQueue=songs.map((song,index)=>index===2?{...song,playlistId:'list-fixture'}:song);
+export const initialSnapshot:MobileSnapshot={playback:{track:songs[0],playing:false,playWhenReady:true,cacheStatus:'complete',position:0,duration:120,volume:.75,muted:false,shuffle:false,repeat:'all',queue:historicalQueue,queueIndex:0},personal:{liked:[],favorites:[],history:[],playlists:[{id:'list-fixture',name:'测试歌单',tracks:songs}]},sources:[source('Source A'),source('Source B')],cache:{usedBytes:123456,limitMiB:512,enabled:true},appearance:{completed:true,background:null},profile:{name:'Fixture',bio:'隔离界面测试'}};
+let state=structuredClone(initialSnapshot),linkedPending:any=null,remoteFixture:any={phase:'idle'};const listeners=new Set<(state:MobileUpdate)=>void>(),progressListeners=new Set<(progress:MobilePlaybackProgress)=>void>();const calls:{action:string;payload:Record<string,any>}[]=[];
+const recordingIdentity=(track:any)=>{const actual=track?.playbackRecording||track;return `${actual?.source||'custom'}\0${actual?.providerId||''}\0${actual?.remoteId||actual?.id||''}`;};
+const publishProgress=(patch:Partial<MobilePlaybackProgress>={})=>{const {track,position,duration,playing,sourceActivity,playWhenReady,queueIndex,quality,cacheStatus,selectionRevision}=state.playback;const progress={trackId:track?.id,selectionRevision,recordingIdentity:track?recordingIdentity(track):undefined,position,duration,playing,buffering:sourceActivity?.phase==='buffering',playWhenReady:Boolean(playWhenReady),queueIndex,quality,cacheStatus,...patch};for(const listener of progressListeners)listener(progress);};
+(window as any).fixture={calls,seekRejections:[] as any[],get state(){return state;},search:undefined,setSnapshot(patch:Partial<MobileSnapshot>,publish=true){state={...state,...patch};for(const listener of listeners)listener(state);if(publish)publishProgress();},setProgress(patch:Partial<MobilePlaybackProgress>){publishProgress(patch);}};
 export async function observe(callback:(state:MobileUpdate)=>void){listeners.add(callback);return{remove:async()=>{listeners.delete(callback);}};}
+export async function observePlaybackProgress(callback:(progress:MobilePlaybackProgress)=>void){progressListeners.add(callback);return{remove:async()=>{progressListeners.delete(callback);}};}
 export async function command<T>(action:string,payload:Record<string,any>={}):Promise<T>{calls.push({action,payload});let value:any=state;
   if(action==='remote'){
     if(payload.operation==='connect')remoteFixture={phase:'waiting',address:payload.address};
@@ -24,6 +28,15 @@ export async function command<T>(action:string,payload:Record<string,any>={}):Pr
   if(action==='sourceMove'){const sources=[...state.sources],at=sources.findIndex(source=>source.id===payload.id),next=at+payload.direction;[sources[at],sources[next]]=[sources[next],sources[at]];state={...state,sources};value=sources;}
   if(action==='exportSourceBundle')value=(window as any).fixture.exportResult||{saved:true,count:state.sources.length};
   if(action==='mode'){state={...state,playback:{...state.playback,...payload}};}
+  if(action==='seek'){
+    const expected=payload.expected,current=state.playback;
+    if(expected&&(expected.selectionRevision!==current.selectionRevision||expected.id!==current.track?.id||expected.recordingIdentity!==recordingIdentity(current.track))){
+      (window as any).fixture.seekRejections.push(payload);
+      throw Error('当前歌曲已变化，未修改新歌曲的进度');
+    }
+    state={...state,playback:{...current,position:payload.seconds}};
+    value=true;
+  }
   if(action==='toggle'){state={...state,playback:{...state.playback,playWhenReady:!state.playback.playWhenReady}};}
   if(action==='sourceDiagnostics'||action==='sourceDiagnosticsConfigure')value={smooth:payload.smooth===true,sources:{}};
   if(action==='features'){
@@ -34,10 +47,10 @@ export async function command<T>(action:string,payload:Record<string,any>={}):Pr
   }
   if(action==='search'){const handler=(window as any).fixture.search;if(handler)return await handler(payload);value={items:songs,nextCursor:''};}
   if(action==='sourceRemove')state={...state,sources:state.sources.filter(source=>source.id!==payload.id)};
-  if(action==='artwork'){((window as any).fixture.artReads??=[]).push({panelTop:document.querySelector('.mobile-full-player')?.getBoundingClientRect().top});value={};}
+  if(action==='artwork'){((window as any).fixture.artReads??=[]).push({panelTop:document.querySelector('.mobile-full-player')?.getBoundingClientRect().top});const artwork=(window as any).fixture.artwork;value=artwork?await artwork(payload.track):{};}
   if(action==='lyrics')value=null;
   if(action==='play')state={...state,playback:{...state.playback,queue:payload.tracks,track:payload.tracks[payload.index],queueIndex:payload.index,playWhenReady:true}};
-  for(const listener of listeners)listener(state);if(action==='removeQueue'||action==='play'||action==='toggle')value={playback:state.playback,cache:state.cache};return value;
+  for(const listener of listeners)listener(state);publishProgress();if(action==='removeQueue'||action==='play'||action==='toggle')value=true;return value;
 }
 export const readLyrics=async()=>{
   const fixture=(window as any).fixture;

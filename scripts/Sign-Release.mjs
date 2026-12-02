@@ -10,9 +10,13 @@ if (!input) throw new Error('用法：node scripts/Sign-Release.mjs release-desc
 // in the stable feed. This never permits signing a different stale installer.
 const retainWindows = process.argv.slice(3).includes('--retain-windows');
 const retainAndroid = process.argv.slice(3).includes('--retain-android');
+const windowsIdentityIndex = process.argv.indexOf('--windows-identity');
+const windowsIdentityFile = windowsIdentityIndex < 0 ? null : process.argv[windowsIdentityIndex + 1];
+const windowsIdentity = windowsIdentityFile ? JSON.parse(readFileSync(windowsIdentityFile, 'utf8')) : null;
 const description = JSON.parse(readFileSync(input, 'utf8'));
 if (!['stable', 'preview'].includes(description.channel)) throw new Error('channel 必须为 stable 或 preview');
 const config = JSON.parse(readFileSync(new URL('../config/distribution.json', import.meta.url), 'utf8'));
+const windowsPublisher = String(process.env.WINDOWS_PUBLISHER || config.windowsPublisher || '').trim();
 const application = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const gradle = readFileSync(new URL('../android/app/build.gradle', import.meta.url), 'utf8');
 const key = readFileSync(process.env.ZENIX_RELEASE_PRIVATE_KEY || path.join(homedir(), '.zenix/signing/release-key.pem'));
@@ -34,7 +38,21 @@ for (const [platform, artifact] of Object.entries(description.artifacts || {})) 
     for await (const chunk of createReadStream(artifact.file)) { hash.update(chunk); size += chunk.length; }
     copy.sha256 = hash.digest('hex'); copy.size = size;
     if (platform === 'android') await contract.verifyAndroidFile(artifact.file, copy, config);
-    if (platform === 'windows') await contract.verifyWindowsFile(artifact.file, copy, config);
+    if (platform === 'windows') {
+      if (retained) {
+        await contract.verifyWindowsFile(artifact.file, copy, config, { requireAuthenticode: false });
+      } else if (windowsIdentity) {
+        await contract.verifyWindowsFile(artifact.file, copy, config, { requireAuthenticode: false });
+        contract.assertWindowsIdentityEvidence(
+          windowsIdentity,
+          copy,
+          windowsPublisher,
+          process.env.GITHUB_RUN_ID,
+        );
+      } else {
+        await contract.verifyWindowsFile(artifact.file, copy, config, { requireAuthenticode: true });
+      }
+    }
   } else {
     const url = new URL(artifact.url);
     if (url.protocol !== 'https:' || !['testflight.apple.com', 'apps.apple.com'].includes(url.hostname) || url.username || url.password) throw new Error('iOS 更新必须指向 TestFlight 或 App Store');
@@ -43,6 +61,7 @@ for (const [platform, artifact] of Object.entries(description.artifacts || {})) 
   artifacts[platform] = copy;
 }
 const document = { schemaVersion: 1, channel: description.channel, issuedAt: new Date().toISOString(), notes: description.notes || '', artifacts };
+contract.assertStableReleaseNotes(document);
 contract.assertForward(document, previous);
 const bytes = Buffer.from(JSON.stringify(document));
 const signature = sign('RSA-SHA256', bytes, key);

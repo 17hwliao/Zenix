@@ -14,10 +14,11 @@ app.whenReady().then(async()=>{
   await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
   window.webContents.on('console-message',event=>{if(event.level==='error')console.error(event.message);});
   const evaluate=async code=>{try{return await window.webContents.executeJavaScript(code,true);}catch(error){console.error('Fixture expression failed:',code);throw error;}};
-  const wait=async code=>{for(let i=0;i<160;i++){if(await evaluate(code))return;await sleep(50);}console.error(await evaluate('JSON.stringify({queue:window.fixture?.state.playback.queue.map(t=>t.id),calls:window.fixture?.calls.slice(-8),events:window.fixture?.events?.slice(-16),rows:[...document.querySelectorAll(".swipe-track-row")].map(e=>({text:e.textContent,rect:e.getBoundingClientRect().toJSON(),style:e.getAttribute("style")}))})'));throw Error('UI timeout: '+code);};
+  const wait=async code=>{for(let i=0;i<320;i++){if(await evaluate(code))return;await sleep(50);}console.error(await evaluate('JSON.stringify({playback:window.fixture?.state.playback.track?.id,selectionRevision:window.fixture?.state.playback.selectionRevision,mini:document.querySelector(".mobile-mini strong")?.textContent,queue:window.fixture?.state.playback.queue.map(t=>t.id),calls:window.fixture?.calls.slice(-8),events:window.fixture?.events?.slice(-16),rows:[...document.querySelectorAll(".swipe-track-row")].map(e=>({text:e.textContent,rect:e.getBoundingClientRect().toJSON(),style:e.getAttribute("style")})),layout:(()=>{const mini=document.querySelector(".mobile-mini"),rect=mini?.getBoundingClientRect(),point=rect?{x:Math.round(rect.x+rect.width/2),y:Math.round(rect.y+rect.height/2)}:null,hit=point?document.elementFromPoint(point.x,point.y):null,status=document.querySelector(".mobile-source-status")?.getBoundingClientRect();return{page:document.querySelector(".mobile-content")?.dataset.page,phase:document.querySelector(".mobile-route-transition")?.dataset.phase,full:Boolean(document.querySelector(".mobile-full-player")),search:Boolean(document.querySelector(".mobile-search")),miniInert:mini?.inert,miniHidden:mini?.getAttribute("aria-hidden"),miniRect:rect?.toJSON(),hit:String(hit?.className||hit?.tagName||""),statusRect:status?.toJSON()};})()})'));throw Error('UI timeout: '+code);};
   const click=async selector=>{await wait(`!!document.querySelector(${JSON.stringify(selector)})`);await evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);await sleep(100);};
   const bounds=selector=>evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return{x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};})()`);
   const pointer=async(selector,dx=0,dy=0,hold=0)=>{const point=await bounds(selector);window.webContents.sendInputEvent({type:'mouseMove',...point});window.webContents.sendInputEvent({type:'mouseDown',...point,button:'left',clickCount:1});if(hold)await sleep(hold);if(dx||dy){for(let step=1;step<=5;step++){window.webContents.sendInputEvent({type:'mouseMove',x:point.x+Math.round(dx*step/5),y:point.y+Math.round(dy*step/5),modifiers:['leftButtonDown']});await sleep(20);}}window.webContents.sendInputEvent({type:'mouseUp',x:point.x+dx,y:point.y+dy,button:'left',clickCount:1});await sleep(100);};
+  const doubleClick=async selector=>{await wait(`!!document.querySelector(${JSON.stringify(selector)})`);await evaluate(`(()=>{const node=document.querySelector(${JSON.stringify(selector)});node.click();node.click();})()`);await sleep(100);};
   const screenshot=async name=>{for(let i=0;i<14;i++){const phase=await evaluate('document.querySelector(".mobile-route-transition")?.dataset.phase');if(!phase||phase==='idle')break;await sleep(50);}await sleep(140);let bytes;try{bytes=(await window.webContents.capturePage()).toPNG();}catch(error){
     // Readback can fail in offscreen software Viz without a DOM/renderer failure.
     // Keep every behavioral assertion; use one actual CDP screenshot as fallback.
@@ -33,7 +34,82 @@ app.whenReady().then(async()=>{
   assert.equal(await evaluate('["primary","secondary","ghost","icon"].every(variant=>document.querySelector(`[data-mobile-button="${variant}"]`))'),true,'home renders the semantic mobile button variants');
   assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),true,'mobile home has no horizontal overflow');
   assert.equal(await evaluate('(()=>{const dock=document.querySelector(".mobile-nav").getBoundingClientRect(),mini=document.querySelector(".mobile-mini").getBoundingClientRect();return mini.bottom<=dock.top+1;})()'),true,'mini player does not overlap the bottom dock');
-  for(const width of [360,390,430]){
+  // A catalog started from settings must not inherit the playlist the user visited earlier.
+  await click('.home-collections button:nth-child(4)');
+  await wait('!!document.querySelector(".mobile-sheet .list-row button:first-child")');
+  await click('.mobile-sheet .list-row button:first-child');
+  await wait('document.querySelector(".mobile-content")?.dataset.page==="space"&&document.querySelector(".mobile-route-transition")?.dataset.phase==="idle"');
+  await doubleClick('.mini-info');
+  await wait('!!document.querySelector(".mobile-full-player")');
+  await click('.mobile-full-player .full-song .listening-row button:first-child');
+  await wait('!!document.querySelector(".mobile-sheet [data-mobile-setting=catalog], .mobile-sheet .listening-panel .listening-collection button")');
+  await click('.mobile-sheet .listening-panel .listening-collection button');
+  await wait('!!([...document.querySelectorAll(".mobile-sheet .listening-panel button")].find(button=>button.textContent.includes("播放全部")))');
+  await evaluate('[...document.querySelectorAll(".mobile-sheet .listening-panel button")].find(button=>button.textContent.includes("播放全部")).click()');
+  await wait('window.fixture.calls.some(call=>call.action==="play")');
+  assert.equal(await evaluate('window.fixture.calls.filter(call=>call.action==="play").at(-1).payload.tracks.every(track=>track.playlistId===undefined)'),true,'full-player catalog playback cannot inherit its previous playlist');
+  await click('.sheet-close');
+  await wait('!document.querySelector(".mobile-sheet")');
+  await click('.mobile-full-player>header>button:first-child');
+  await wait('!document.querySelector(".mobile-full-player")');
+  await evaluate('window.fixture.calls.length=0');
+  await click('.mobile-header [aria-label="设置"]');
+  await wait('document.querySelector(".mobile-content")?.dataset.page==="settings"&&document.querySelector(".mobile-route-transition")?.dataset.phase==="idle"');
+  await evaluate('document.querySelectorAll(".listening-settings-tabs>button")[5].click()');
+  await wait('!!document.querySelector("[data-mobile-setting=catalog] summary")');
+  await click('[data-mobile-setting="catalog"] summary');
+  await wait('!!document.querySelector("[data-mobile-setting=catalog] .listening-collection button")');
+  await click('[data-mobile-setting="catalog"] .listening-collection button');
+  await wait('!!([...document.querySelectorAll("[data-mobile-setting=catalog] button")].find(button=>button.textContent.includes("播放全部")))');
+  await evaluate('[...document.querySelectorAll("[data-mobile-setting=catalog] button")].find(button=>button.textContent.includes("播放全部")).click()');
+  await wait('window.fixture.calls.some(call=>call.action==="play")');
+  assert.equal(await evaluate('window.fixture.calls.filter(call=>call.action==="play").at(-1).payload.tracks.every(track=>track.playlistId===undefined)'),true,'settings catalog playback cannot inherit a previously visited playlist');
+  await evaluate('document.querySelectorAll(".listening-settings-tabs>button")[0].click()');
+  await click('.brand');
+  await wait('document.querySelector(".mobile-content")?.dataset.page==="home"&&document.querySelector(".mobile-route-transition")?.dataset.phase==="idle"');
+  await evaluate('window.fixture.calls.length=0');
+  await evaluate(`(()=>{const opener=document.querySelector('.mobile-header [aria-label="搜索歌曲"]');opener.focus();opener.click();})()`);
+  await wait('!!document.querySelector(".mobile-search[role=dialog]")');
+  assert.equal(await evaluate('[...document.querySelectorAll(".mobile-header,.mobile-page-host,.mobile-nav,.mobile-mini")].every(element=>element.inert)'),true,'an open mobile dialog inerts every background interaction surface');
+  assert.equal(await evaluate('document.querySelector(".mobile-search").contains(document.activeElement)'),true,'opening a mobile dialog moves focus inside it');
+  await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))`);
+  await wait('!document.querySelector(".mobile-search")');
+  await sleep(250);
+  const focusAfterDialog=await evaluate(`(()=>{const opener=document.querySelector('.mobile-header [aria-label="搜索歌曲"]');return{active:document.activeElement?.getAttribute("aria-label"),connected:opener.isConnected,inert:Boolean(opener.closest('[inert]')),headerInert:document.querySelector('.mobile-header').hasAttribute('inert')};})()`);
+  assert.deepEqual(focusAfterDialog,{active:'搜索歌曲',connected:true,inert:false,headerInert:false},'closing a mobile dialog restores its trigger focus');
+  await evaluate(`window.fixture.setProgress({trackId:'fixture-0',position:12,duration:120,playing:true,playWhenReady:true,buffering:false,queueIndex:0,quality:'high',cacheStatus:'partial'})`);
+  await wait('document.querySelector(".mobile-mini .cache-playback-badge")?.textContent.includes("部分缓存")');
+  await evaluate(`window.fixture.setProgress({trackId:'fixture-0',position:24,duration:120,playing:true,playWhenReady:true,buffering:false,queueIndex:0,quality:'high',cacheStatus:'complete'})`);
+  await wait('document.querySelector(".mobile-mini .cache-playback-badge")?.textContent.includes("完整缓存")');
+  await evaluate(`window.fixture.setSnapshot({playback:{...window.fixture.state.playback,track:{...window.fixture.state.playback.queue[2]},queueIndex:2,selectionRevision:3,position:0,duration:120,playing:true,playWhenReady:true,cacheStatus:'stream'}},false)`);
+  await sleep(100);
+  const switchedTrack=await evaluate(`({fixture:window.fixture.state.playback.track?.id,text:document.querySelector('.mobile-mini strong')?.textContent,hidden:document.hidden})`);
+  assert.equal(switchedTrack.fixture,'fixture-2',JSON.stringify(switchedTrack));
+  assert.equal(switchedTrack.text,'Fixture 2',JSON.stringify(switchedTrack));
+  await evaluate(`window.fixture.setProgress({trackId:'fixture-0',selectionRevision:2,position:99,duration:999,playing:true,playWhenReady:true,buffering:false,queueIndex:0,quality:'high',cacheStatus:'complete'})`);
+  await sleep(150);
+  assert.equal(await evaluate('document.querySelector(".mobile-mini .mobile-seek span")?.textContent'),'0:00','late progress from the previous track cannot replace the authoritative track clock');
+  await evaluate(`window.fixture.setProgress({trackId:'fixture-2',selectionRevision:2,position:88,duration:888,playing:true,playWhenReady:true,buffering:false,queueIndex:2,quality:'high',cacheStatus:'complete'})`);
+  await sleep(150);
+  assert.equal(await evaluate('document.querySelector(".mobile-mini .mobile-seek span")?.textContent'),'0:00','late progress from an older selection revision cannot replace the current clock');
+  await evaluate(`window.fixture.setSnapshot({playback:{...window.fixture.state.playback,track:{...window.fixture.state.playback.queue[0]},queueIndex:0,position:24,duration:120,cacheStatus:'complete',playing:true,playWhenReady:true}},false)`);
+  await wait('document.querySelector(".mobile-mini strong")?.textContent==="Fixture 0"');
+  await evaluate(`window.fixture.setSnapshot({playback:{...window.fixture.state.playback,selectionRevision:9}},false)`);
+  await wait('document.querySelector(".mobile-mini .mobile-seek input")?.dataset.selectionRevision==="9"&&document.querySelector(".mobile-mini .mobile-seek input")?.dataset.trackId==="fixture-0"');
+  const seekPoint=await bounds('.mobile-mini .mobile-seek input');
+  window.webContents.sendInputEvent({type:'mouseMove',...seekPoint});
+  window.webContents.sendInputEvent({type:'mouseDown',...seekPoint,button:'left',clickCount:1});
+  window.webContents.sendInputEvent({type:'mouseMove',x:seekPoint.x+28,y:seekPoint.y,modifiers:['leftButtonDown']});
+  await wait('document.querySelector(".mobile-mini .mobile-seek input")?.dataset.dragging==="true"');
+  await evaluate(`window.fixture.setSnapshot({playback:{...window.fixture.state.playback,track:{...window.fixture.state.playback.queue[1]},queueIndex:1,selectionRevision:10,position:0,duration:120}},false)`);
+  await wait('document.querySelector(".mobile-mini strong")?.textContent===window.fixture.state.playback.track.title');
+  window.webContents.sendInputEvent({type:'mouseUp',x:seekPoint.x+28,y:seekPoint.y,button:'left',clickCount:1});
+  await wait('window.fixture.seekRejections.length===1');
+  const lateSeek=await evaluate(`({position:window.fixture.state.playback.position,expected:window.fixture.seekRejections[0].expected})`);
+  assert.deepEqual(lateSeek,{position:0,expected:{id:'fixture-0',selectionRevision:9,recordingIdentity:'local\u0000\u0000fixture-0'}},'a drag that began on the previous track cannot seek the new track');
+  await evaluate(`window.fixture.setSnapshot({playback:{...window.fixture.state.playback,track:{...window.fixture.state.playback.queue[0]},queueIndex:0,selectionRevision:11,position:24,duration:120}},false)`);
+  await wait('document.querySelector(".mobile-mini strong")?.textContent==="Fixture 0"');
+  for(const width of [320,360,390,430]){
     window.setContentSize(width,820);await sleep(120);
     assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),true,'mobile home fits width '+width);
     const entryButtons=await evaluate(`[...document.querySelectorAll('.home-entry-actions>button')].map(button=>{const rect=button.getBoundingClientRect();return{left:rect.left,right:rect.right,width:rect.width,height:rect.height,scrollWidth:button.scrollWidth,clientWidth:button.clientWidth,scrollHeight:button.scrollHeight,clientHeight:button.clientHeight,whiteSpace:getComputedStyle(button).whiteSpace};})`);
@@ -51,6 +127,11 @@ app.whenReady().then(async()=>{
   await wait('document.querySelector(".mobile-route-transition")?.dataset.phase==="idle"');
   await click('.brand');
   await wait('document.querySelector(".mobile-content")?.dataset.page==="home"&&document.querySelector(".mobile-route-transition")?.dataset.phase==="idle"');
+  await evaluate(`(()=>{const nav=document.querySelectorAll('.mobile-nav>button');nav[2].click();nav[3].click();nav[2].click();})()`);
+  await wait('document.querySelector(".mobile-content")?.dataset.page==="sources"&&document.querySelector(".mobile-route-transition")?.dataset.phase==="idle"');
+  assert.equal(await evaluate('document.querySelector(".mobile-content").dataset.page'),'sources','rapid navigation back to the pending target clears the stale queued page');
+  await click('.brand');
+  await wait('document.querySelector(".mobile-content")?.dataset.page==="home"&&document.querySelector(".mobile-route-transition")?.dataset.phase==="idle"');
   const initialPlayback=await evaluate('window.fixture.state.playback');
   await evaluate(`window.dispatchEvent(new CustomEvent('zenix-assistant-control',{detail:{action:'pure-lyrics',args:{},accept(){}}}))`);
   await wait('!!document.querySelector(".mobile-full-player.is-pure-lyrics")');
@@ -65,6 +146,20 @@ app.whenReady().then(async()=>{
   await evaluate(`window.fixture.setSnapshot({playback:{...window.fixture.state.playback,sourceActivity:{phase:'resolving',startedAt:Date.now()-5000,message:'正在获取标准品质音频 · Source B（2/7）'}}})`);
   await wait('document.querySelector(".source-status-copy small")?.textContent.includes("等待当前阶段完成")');
   await wait('document.querySelector(".playback-details textarea")?.value.includes("等待：5 秒")');
+  window.setContentSize(320,741);await sleep(120);
+  const statusGeometry=await evaluate(`(()=>{const element=document.querySelector('.mobile-source-status'),rect=element.getBoundingClientRect();return{position:getComputedStyle(element).position,top:rect.top,bottom:rect.bottom,left:rect.left,right:rect.right,width:innerWidth,height:innerHeight};})()`);
+  assert.equal(statusGeometry.position,'fixed','source processing status remains in the viewport layer');
+  assert(statusGeometry.top>=0&&statusGeometry.bottom<=statusGeometry.height+1&&statusGeometry.left>=0&&statusGeometry.right<=statusGeometry.width+1,'source processing status stays fully visible at 320px: '+JSON.stringify(statusGeometry));
+  await click('.mobile-header [aria-label="搜索歌曲"]');await wait('!!document.querySelector(".mobile-search")');
+  assert.equal(await evaluate('!!document.querySelector(".mobile-source-status")'),false,'an open search dialog owns the only interactive status surface');
+  await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))`);await wait('!document.querySelector(".mobile-search")&&!!document.querySelector(".mobile-source-status")');
+  await doubleClick('.mini-info');await wait('!!document.querySelector(".mobile-full-player")');
+  const containedStatus=await evaluate(`(()=>{const element=document.querySelector('.mobile-full-player .mobile-source-status'),rect=element?.getBoundingClientRect();return{found:Boolean(element),position:element?getComputedStyle(element).position:null,top:rect?.top,bottom:rect?.bottom,height:innerHeight};})()`);
+  assert.equal(containedStatus.found,true,'full player keeps processing status inside its modal');
+  assert.equal(containedStatus.position,'relative','processing status leaves the fixed viewport layer inside full player');
+  assert(containedStatus.top>=0&&containedStatus.bottom<=containedStatus.height+1,'contained processing status remains visible: '+JSON.stringify(containedStatus));
+  await click('[aria-label="收起"]');await wait('!document.querySelector(".mobile-full-player")');
+  window.setContentSize(390,820);await sleep(120);
   const beforeStop=await evaluate('window.fixture.calls.filter(c=>c.action==="toggle").length');
   await click('.mobile-source-status .source-status-actions>button');
   assert.equal(await evaluate('window.fixture.calls.filter(c=>c.action==="toggle").length'),beforeStop+1,'stop cancels loading through the playback command');
@@ -84,6 +179,7 @@ app.whenReady().then(async()=>{
   await evaluate(`window.fixture.setSnapshot({playback:${JSON.stringify(initialPlayback)}});window.fixture.calls.length=0`);
   assert.equal(await evaluate('!!document.querySelector(".mobile-mini [aria-label=暂停]")'),true,'loading intent must show pause, not play');
   assert.match(await evaluate('document.querySelector(".cache-playback-badge").textContent'),/完整缓存/);await evaluate('window.fixture.events=[];["pointerdown","pointermove","pointerup","pointercancel"].forEach(type=>document.addEventListener(type,e=>{window.fixture.events.push({type,x:e.clientX,y:e.clientY,button:e.button,buttons:e.buttons,target:e.target.className});},true));');
+  await wait('document.querySelector(".mobile-route-transition")?.dataset.phase==="idle"');
   await pointer('.mini-info',0,0,550);await wait('!!document.querySelector(".song-quick-actions")');
   assert.equal(await evaluate('window.fixture.calls.filter(value=>value.action==="toggle"||value.action==="play").length'),0,'long press did not toggle loading playback');
   await screenshot('mobile-quick-save.png');
@@ -92,7 +188,7 @@ app.whenReady().then(async()=>{
   assert.equal(savedCollections.liked,1,JSON.stringify(savedCollections));assert.equal(savedCollections.favorites,1,JSON.stringify(savedCollections));
   await sleep(1100);await pointer('.mini-info',0,0,550);await wait('!!document.querySelector(".song-quick-actions")');await click('.song-quick-actions .pill');
   assert.equal(await evaluate('window.fixture.state.personal.liked.length'),1,'repeat quick-save must not toggle off');
-  await wait('!document.querySelector(".song-save-feedback")');await pointer('.mini-info');await pointer('.mini-info');await wait('!!document.querySelector(".mobile-full-player")');await sleep(300);await pointer('.full-song',0,0,550);await wait('!!document.querySelector(".song-quick-actions")');await click('.sheet-close');await click('[aria-label="收起"]');await sleep(400);await click('[aria-label="当前播放列表"]');await wait('document.querySelectorAll(".swipe-track-row").length===5');
+  await wait('!document.querySelector(".song-save-feedback")');await doubleClick('.mini-info');await wait('!!document.querySelector(".mobile-full-player")');await sleep(300);await pointer('.full-song',0,0,550);await wait('!!document.querySelector(".song-quick-actions")');await click('.sheet-close');await click('[aria-label="收起"]');await sleep(400);await click('[aria-label="当前播放列表"]');await wait('document.querySelectorAll(".swipe-track-row").length===5');
   for(const width of [320,360,390,430]){window.setContentSize(width,820);await sleep(100);assert.equal(await evaluate('[...document.querySelectorAll(".mobile-sheet,.swipe-track-row")].every(el=>el.scrollWidth<=el.clientWidth+2)'),true,'playlist geometry '+width);}
   window.setContentSize(390,820);await sleep(100);await screenshot('mobile-swipe-playlist.png');
   // Non-current rows: swiping queue must not touch the saved playlist or pause current resolution.
@@ -104,7 +200,7 @@ app.whenReady().then(async()=>{
   await evaluate(`(()=>{const e=document.querySelector('.swipe-track-row');const fire=(type,x,y)=>e.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:77,isPrimary:true,button:0,clientX:x,clientY:y}));fire('pointerdown',100,100);fire('pointermove',100,140);fire('pointercancel',100,140);})()`);await sleep(500);
   assert.equal(await evaluate('window.fixture.state.playback.queue.length'),3);
   await click('.sheet-close');await click('.home-collections button:nth-child(4)');await wait('!!document.querySelector(".mobile-sheet")');await evaluate('[...document.querySelectorAll(".mobile-sheet .list-row button")].find(el=>el.textContent.includes("测试歌单")).click()');
-  await wait('!!document.querySelector("[aria-label=管理歌单歌曲]")');await click('[aria-label="管理歌单歌曲"]');await wait('document.querySelectorAll(".swipe-track-row").length===5');
+  await wait('!!document.querySelector("[aria-label=管理歌单歌曲]")&&document.querySelector(".mobile-route-transition")?.dataset.phase==="idle"');await click('[aria-label="管理歌单歌曲"]');await wait('document.querySelectorAll(".swipe-track-row").length===5');
   await pointer('[data-swipe-track-id="fixture-1"] .swipe-track-row>button:first-child',-100);await wait('window.fixture.state.personal.playlists[0].tracks.length===4');
   assert.equal(await evaluate('window.fixture.state.playback.queue.length'),3,'saved playlist removal must not alter active queue');
   await wait('document.querySelectorAll(".swipe-track-row").length===4');await click('[aria-label="播放 Fixture 2"]');await sleep(400);assert.equal(await evaluate('!!document.querySelector(".zenix-mobile")&&!!document.querySelector(".space-viewport")'),true,'partial native play response must preserve sources and personal state');assert.equal(await evaluate('window.fixture.state.playback.track.id'),'fixture-2');
@@ -329,6 +425,28 @@ app.whenReady().then(async()=>{
   await evaluate(`document.querySelector('.full-song img.mobile-art').dispatchEvent(new Event('error'))`);await sleep(200);
   assert.equal(await evaluate('window.fixture.artReads.filter(row=>row.panelTop!==undefined).length'),1,'failed local image retries native once');
   await click('[aria-label="收起"]');await wait('!document.querySelector(".mobile-full-player")');
+  // A second cover identity must own a separate bridge request. Reusing the
+  // first in-flight promise would apply the old cover to the new song source.
+  await evaluate(`(()=>{
+    const track={...window.fixture.state.playback.track,id:'artwork-race',source:'custom',providerId:'Source A',remoteId:'artwork-race',coverUrl:undefined,coverHint:'https://fixture.invalid/cover-a.jpg'};
+    window.fixture.artRequests=[];
+    window.fixture.artwork=request=>new Promise(resolve=>window.fixture.artRequests.push({hint:request.coverHint,resolve}));
+    window.fixture.setSnapshot({playback:{...window.fixture.state.playback,track,queue:[track],queueIndex:0}});
+  })()`);
+  await wait(`window.fixture.artRequests.some(request=>request.hint.endsWith('/cover-a.jpg'))`);
+  await click('.is-focused [aria-label="打开完整播放器"]');
+  await wait('!!document.querySelector(".mobile-full-player")');
+  await sleep(350);
+  await evaluate(`window.fixture.setSnapshot({playback:{...window.fixture.state.playback,track:{...window.fixture.state.playback.track,coverHint:'https://fixture.invalid/cover-b.jpg'}}})`);
+  await wait(`window.fixture.artRequests.some(request=>request.hint.endsWith('/cover-b.jpg'))`);
+  await evaluate(`(()=>{const request=window.fixture.artRequests.find(row=>row.hint.endsWith('/cover-b.jpg'));request.resolve({url:'/scripts/fixtures/local-cover.svg'});})()`);
+  await wait(`document.querySelector('.mobile-full-player .full-song img.mobile-art')?.naturalWidth===64`);
+  assert.equal(await evaluate(`document.querySelector('.mobile-full-player .full-song img.mobile-art')?.getAttribute('src').includes('local-cover.svg')`),true,'the newest cover source owns the resolved artwork');
+  await evaluate(`(()=>{const request=window.fixture.artRequests.find(row=>row.hint.endsWith('/cover-a.jpg'));request.resolve({url:'/scripts/fixtures/missing-old-cover.svg'});})()`);
+  await sleep(100);
+  assert.equal(await evaluate(`document.querySelector('.mobile-full-player .full-song img.mobile-art')?.getAttribute('src').includes('local-cover.svg')`),true,'a late cover from the previous identity cannot replace the current artwork');
+  await click('[aria-label="收起"]');await wait('!document.querySelector(".mobile-full-player")');
+  await evaluate('delete window.fixture.artwork;window.fixture.artRequests=[]');
   process.stdout.write('DETAIL_TRANSITION '+JSON.stringify({openMs:opening.ms,closeMs:closing.ms,lyricLines:240,playbackTickMs:40})+'\n');
   // Search stays in the poster space; lists belong to queue/playlist management.
   await click('[aria-label="搜索歌曲"]');await wait('!!document.querySelector(".mobile-search")');
@@ -368,7 +486,7 @@ app.whenReady().then(async()=>{
   await click('.space-more');await wait('window.fixture.pending.length===5');
   assert.equal(await evaluate('window.fixture.pending[4].payload.id'),'slow','failed cursor is retained for retry');
   await submit('Second query');await wait('window.fixture.pending.length===7');
-  await evaluate(`window.fixture.pending[4].resolve({items:[{...window.fixture.state.playback.track,id:'stale-result'}],nextCursor:''});window.fixture.pending[5].resolve({items:[{...window.fixture.state.playback.track,id:'fresh-result'}],nextCursor:''});window.fixture.pending[6].resolve({items:[],nextCursor:''})`);
+  await evaluate(`window.fixture.pending[5].resolve({items:[{...window.fixture.state.playback.track,id:'fresh-result'}],nextCursor:''});window.fixture.pending[6].resolve({items:[],nextCursor:''});window.fixture.pending[4].resolve({items:[{...window.fixture.state.playback.track,id:'stale-result'}],nextCursor:''})`);
   await wait('document.querySelectorAll(".space-sticker").length===1');
   assert.equal(await evaluate('document.querySelector(".space-sticker").dataset.songId'),'fresh-result');
   assert.equal(await evaluate('window.fixture.calls.filter(item=>item.action==="search"&&item.payload.id==="lyrics").length'),0,'non-search providers are not queried');
@@ -412,7 +530,7 @@ app.whenReady().then(async()=>{
   if(!window.webContents.debugger.isAttached())window.webContents.debugger.attach('1.3');
   await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
   await wait('matchMedia("(prefers-reduced-motion: reduce)").matches');await sleep(100);
-  await pointer('.mini-info');await pointer('.mini-info');await wait('!!document.querySelector(".mobile-full-player")');
+  await doubleClick('.mini-info');await wait('!!document.querySelector(".mobile-full-player")');
   assert.ok(await evaluate('document.querySelector(".mobile-full-player").getBoundingClientRect().top<=1'));
   await click('[aria-label="收起"]');await wait('!document.querySelector(".mobile-full-player")&&!document.querySelector(".mobile-space.is-suspended")');
   await evaluate(`(()=>{const list=window.fixture.state.personal.playlists.find(l=>l.tracks.length);if(!list)throw Error('playlist fixture required');const queue=list.tracks.map(song=>({...song,playlistId:list.id}));window.fixture.setSnapshot({playback:{...window.fixture.state.playback,queue,queueIndex:0,track:queue[0],sourceActivity:undefined,error:undefined}});})()`);

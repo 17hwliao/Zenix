@@ -236,6 +236,27 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
   cursor: progress;
 }
 
+.zenix-mobile .mobile-button[aria-busy="true"] {
+  cursor: progress;
+}
+
+.zenix-mobile .mobile-button[aria-busy="true"]::before {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  content: "";
+  animation: mobile-button-spin .7s linear infinite;
+}
+
+@keyframes mobile-button-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
 /* Backdrop and top chrome */
 .zenix-mobile .mobile-backdrop {
   background: var(--zx-bg);
@@ -322,6 +343,11 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
   padding: 12px var(--zx-mobile-gutter) calc(
     var(--zx-mobile-dock-top) + 40px
   );
+  animation: none;
+}
+
+.zenix-mobile .mobile-page-host > .mobile-content:focus {
+  outline: none;
 }
 
 /* Home: editorial heading and uneven Bento hierarchy. */
@@ -599,10 +625,10 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
 }
 
 .zenix-mobile .home-recent h2 > button {
-  width: 40px;
-  min-width: 40px;
-  height: 40px;
-  min-height: 40px;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
   padding: 0;
   border: 1px solid var(--zx-mobile-line);
   border-radius: 50%;
@@ -769,9 +795,9 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
 .zenix-mobile .toggle {
   width: 46px;
   min-width: 46px;
-  height: 28px;
-  min-height: 28px;
-  padding: 3px;
+  height: 44px;
+  min-height: 44px;
+  padding: 11px 3px;
   border: 1px solid var(--zx-mobile-line-strong);
   border-radius: 999px;
   background: var(--zx-bg);
@@ -812,9 +838,7 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
 
 /* Search and source filtering */
 .zenix-mobile .mobile-overlay {
-  background: color-mix(in srgb, #000 58%, transparent);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
+  background: color-mix(in srgb, #000 68%, transparent);
 }
 
 .zenix-mobile .mobile-search {
@@ -829,8 +853,8 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
   box-shadow:
     0 24px 80px #0009,
     0 0 0 1px color-mix(in srgb, var(--zx-mobile-accent) 10%, transparent);
-  backdrop-filter: blur(22px) saturate(125%);
-  -webkit-backdrop-filter: blur(22px) saturate(125%);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .zenix-mobile .mobile-search form {
@@ -875,7 +899,7 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
 }
 
 .zenix-mobile .source-chips > button {
-  min-height: 38px;
+  min-height: 44px;
   padding: 7px 12px;
   border: 1px solid var(--zx-mobile-line);
   border-radius: 999px;
@@ -1251,8 +1275,10 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
 }
 
 .zenix-mobile .sticker-toolbar button {
-  min-width: 36px;
-  min-height: 36px;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
   border-radius: calc(var(--zx-radius-sm) - 1px);
 }
 
@@ -1264,7 +1290,7 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
 }
 
 .zenix-mobile .mobile-space-presentation-toolbar .zenix-space-zones button {
-  min-height: 40px;
+  min-height: 44px;
   border-color: var(--zx-mobile-line);
   border-radius: var(--zx-radius-sm);
   background: var(--zx-mobile-fill);
@@ -1370,7 +1396,7 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
 
 .zenix-mobile .queue-open,
 .zenix-mobile .floating-lyric-toggle {
-  min-height: 40px;
+  min-height: 44px;
   border: 1px solid var(--zx-mobile-line);
   border-radius: var(--zx-radius-sm);
   color: var(--zx-text-secondary);
@@ -1459,8 +1485,8 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
 }
 
 .zenix-mobile .mobile-mini > button:not(.mini-info) {
-  width: 40px;
-  min-width: 40px;
+  width: 44px;
+  min-width: 44px;
   height: 44px;
   min-height: 44px;
   padding: 0;
@@ -1502,7 +1528,7 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
 }
 
 .zenix-mobile .mobile-roaming > button {
-  min-height: 36px;
+  min-height: 44px;
   border-radius: var(--zx-radius-sm);
   color: var(--zx-text);
   background: var(--zx-mobile-fill-raised);
@@ -1510,6 +1536,7 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
 
 .zenix-mobile .mobile-source-status,
 .zenix-mobile .mobile-toast {
+  position: fixed;
   right: var(--zx-mobile-gutter);
   bottom: calc(var(--zx-mobile-dock-top) + 10px);
   left: var(--zx-mobile-gutter);
@@ -1520,8 +1547,17 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
   box-shadow: 0 18px 60px #0009;
 }
 
+.zenix-mobile .mobile-full-player .mobile-source-status {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  max-height: min(28dvh, 220px);
+  margin: 6px 0 8px;
+  z-index: auto;
+}
+
 .zenix-mobile .mobile-source-status .source-status-actions > button {
-  min-height: 40px;
+  min-height: 44px;
   border: 1px solid var(--zx-mobile-line);
   border-radius: var(--zx-radius-sm);
   background: var(--zx-mobile-fill-raised);
@@ -1584,8 +1620,25 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
   background: var(--zx-bg);
 }
 
-.zenix-mobile .keyboard-open .mobile-content {
+html.keyboard-open .zenix-mobile .mobile-content {
   padding-bottom: 28px;
+}
+
+/* Keep the persistent mobile chrome on composited opaque surfaces. Blurred,
+ * overlapping fixed layers are expensive in Android WebView and can make
+ * sticker gestures miss frames. The overlay keeps equivalent hierarchy with
+ * a denser scrim instead of a second live backdrop sample.
+ */
+.zenix-mobile :where(
+  .mobile-header,
+  .mobile-nav,
+  .mobile-mini,
+  .mobile-overlay,
+  .mobile-search,
+  .mobile-sheet
+) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 @media (max-width: 379px) {

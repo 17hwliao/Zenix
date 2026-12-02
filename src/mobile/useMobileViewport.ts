@@ -5,19 +5,31 @@ export function useMobileViewport() {
   useEffect(() => {
     const viewport = window.visualViewport;
     let baseline = window.innerHeight, nativeOpen = false, nativeHeight = Infinity, frame = 0;
+    let pendingHeight = -1, pendingOpen = false, writtenHeight = -1, writtenOpen = false;
     const editable = () => document.activeElement instanceof HTMLElement && document.activeElement.matches('input:not([type=range]):not([type=color]),textarea,[contenteditable=true]');
     const update = () => {
       const height = Math.min(viewport?.height || window.innerHeight, nativeOpen ? nativeHeight : Infinity);
       const open = nativeOpen || (editable() && height < baseline - 100);
       if (!open && !editable()) baseline = window.innerHeight;
-      document.documentElement.style.setProperty('--visible-height', `${height}px`);
-      document.documentElement.classList.toggle('keyboard-open', open);
-      cancelAnimationFrame(frame);
-      if (open) frame = requestAnimationFrame(() => {
+      pendingHeight = height;
+      pendingOpen = open;
+      if (frame === 0) frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (pendingHeight !== writtenHeight) {
+          writtenHeight = pendingHeight;
+          document.documentElement.style.setProperty('--visible-height', `${pendingHeight}px`);
+        }
+        if (pendingOpen !== writtenOpen) {
+          writtenOpen = pendingOpen;
+          document.documentElement.classList.toggle('keyboard-open', pendingOpen);
+        }
+        if (!pendingOpen) return;
         const element = document.activeElement;
         if (!(element instanceof HTMLElement) || !editable()) return;
         const rect = element.getBoundingClientRect(), top = viewport?.offsetTop || 0;
-        if (rect.bottom > top + height - 24 || rect.top < top + 16) element.scrollIntoView({ block: 'center', behavior: 'auto' });
+        if (rect.bottom > top + pendingHeight - 24 || rect.top < top + 16) {
+          element.scrollIntoView({ block: 'center', behavior: 'auto' });
+        }
       });
     };
     const native = (event: Event) => {
@@ -39,6 +51,7 @@ export function useMobileViewport() {
       viewport?.removeEventListener('resize', update); viewport?.removeEventListener('scroll', update);
       document.removeEventListener('focusin', update); document.removeEventListener('focusout', update);
       document.documentElement.classList.remove('keyboard-open');
+      document.documentElement.style.removeProperty('--visible-height');
     };
   }, []);
 }

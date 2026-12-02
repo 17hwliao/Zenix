@@ -15,6 +15,7 @@ import { isNativeMobile, readLyrics, type MobileSnapshot } from './native';
 import { useSongGesture } from './useSongGesture';
 import { projectStickerLayout, type StickerGeometry } from './stickerMotion';
 import { StickerCameraGesture } from './stickerCamera';
+import { useMobilePlaybackProgress } from './playbackProgress';
 import {useSpaceSettings,writeSpace,rules,type SpaceBookmark} from '../features/space/state';
 import '../features/space/space.css';
 import {useSpacePresentation} from '../features/space/presentation';
@@ -101,6 +102,24 @@ export default memo(function StickerSpace({ assistantView, songs:providedSongs, 
   const stickerElements = useRef(new Map<string, HTMLElement>()), stickerAnimations = useRef(new Map<string, Animation>());
   const layoutGeometry = useRef(new Map<string, StickerGeometry>()), transitionGeometry = useRef(layoutGeometry.current);
   const geometry = useMemo(() => new Map(songs.map((song,index) => { const rect=rects[index];return [song.id,{left:rect.x*pitch,top:rect.y*pitch,width:rect.columns*pitch-STICKER_GAP,height:rect.rows*pitch-STICKER_GAP}]; })), [songs,rects,pitch]);
+  const currentTrackIndex=useMemo(()=>player.track?songs.findIndex(song=>containsTrack(song,player.track!.id)):-1,[songs,player.track?.id]);
+  const visibleIndexes=useMemo(()=>{
+    if(!songs.length)return [];
+    const overscan=240,scale=camera.scale;
+    const lowX=Math.min(camera.x,camera.toX??camera.x),highX=Math.max(camera.x,camera.toX??camera.x);
+    const lowY=Math.min(camera.y,camera.toY??camera.y),highY=Math.max(camera.y,camera.toY??camera.y);
+    const visible=(left:number,top:number,width:number,height:number)=>
+      left*scale+lowX<size.width+overscan&&(left+width)*scale+highX>-overscan
+      &&top*scale+lowY<size.height+overscan&&(top+height)*scale+highY>-overscan;
+    const indexes:number[]=[];
+    for(let index=0;index<songs.length;index++){
+      const item=geometry.get(songs[index].id);
+      if(!item)continue;
+      const previous=transitionGeometry.current.get(songs[index].id);
+      if(index===selected||visible(item.left,item.top,item.width,item.height)||previous&&visible(previous.left,previous.top,previous.width,previous.height))indexes.push(index);
+    }
+    return indexes;
+  },[camera,geometry,player.track?.id,selected,size.height,size.width,songs]);
   const registerSticker = useCallback((id: string, element: HTMLElement | null) => {
     if(element)stickerElements.current.set(id,element);
     else{stickerElements.current.delete(id);stickerAnimations.current.get(id)?.cancel();stickerAnimations.current.delete(id);}
@@ -159,15 +178,19 @@ export default memo(function StickerSpace({ assistantView, songs:providedSongs, 
   }, [signature, focusRequest, size.width, size.height, suspended,restoreVersion]);
   useEffect(() => () => stop(), []);
   useEffect(()=>{const request=(event:Event)=>{if(suspended)return;if(presentation.mode!=='sticker'&&(event as CustomEvent).detail.purpose!=='selection'){window.dispatchEvent(new CustomEvent('zenix-space-response',{detail:{token:(event as CustomEvent).detail.token,error:'请切换到贴纸拼贴后保存空间位置。'}}));return;}window.dispatchEvent(new CustomEvent('zenix-space-response',{detail:{token:(event as CustomEvent).detail.token,snapshot:{camera:showStickers?cameraValue():{x:0,y:0,scale:1},selectedId:songs[selected]?.id||'',tracks:songs.map(rules.reference)}}}));};const restore=(event:Event)=>{if(suspended)return;presentationFocus.current=undefined;presentation.change({mode:'sticker'});const bookmark=(event as CustomEvent<SpaceBookmark>).detail;const known=new Map(baseSongs.map(song=>[song.id,song]));setRestored(bookmark.tracks.filter(song=>song.source!=='local'||known.has(song.id)).map(song=>known.get(song.id)||song));setZone('');pendingRestore.current=bookmark;setRestoreVersion(v=>v+1);};window.addEventListener('zenix-space-request',request);window.addEventListener('zenix-space-restore',restore);return()=>{window.removeEventListener('zenix-space-request',request);window.removeEventListener('zenix-space-restore',restore);};},[songs,selected,baseSongs,suspended,presentation.mode,presentation.change]);
-  const displayedChoice=(song:Track)=>{
+  const playableProviderIds=useMemo(()=>new Set((state.sources||[]).filter(source=>source.enabled&&source.manifest.capabilities.includes('resolvePlayback')).map(source=>source.id)),[state.sources]);
+  const displayedChoice=useCallback((song:Track)=>{
     const candidate=song.searchAlternatives?.find(item=>item.id===chosenVariants[song.id])
-      ||song.searchAlternatives?.find(item=>state.sources.some(source=>source.id===item.providerId&&source.enabled&&source.manifest.capabilities.includes('resolvePlayback')))
+      ||song.searchAlternatives?.find(item=>{
+        const providerId=item.providerId;
+        return Boolean(providerId&&playableProviderIds.has(providerId));
+      })
       ||song;
     return chosenVariants[song.id]?{...candidate,preferredPlaybackProviderId:candidate.providerId}:candidate;
-  };
+  },[chosenVariants,playableProviderIds]);
   const playDisplayed=(song:Track)=>{
     const choice=displayedChoice(song);
-    const current=choice.id===player.track?.id||containsTrack(song,player.track?.id)&&!chosenVariants[song.id];
+    const current=choice.id===player.track?.id||Boolean(player.track&&containsTrack(song,player.track.id))&&!chosenVariants[song.id];
     play(current?player.track||choice:choice);
   };
   const presentationProps={
@@ -207,20 +230,13 @@ export default memo(function StickerSpace({ assistantView, songs:providedSongs, 
       // the viewport takes over is a handoff, not cancellation of the camera.
       if(event.target===event.currentTarget&&gesture.current.has(event.pointerId)&&!event.currentTarget.hasPointerCapture(event.pointerId))cancelGesture();
     }} onClickCapture={event=>{if(dragged.current&&event.detail!==0){event.preventDefault();event.stopPropagation();}}}>
-      <motion.div className="space-plane" style={{ x, y, scale,transformOrigin:'0 0' }}>{showStickers&&songs.map((song, index) => {
-        const candidateChoice = song.searchAlternatives?.find(item => item.id === chosenVariants[song.id]) || song.searchAlternatives?.find(candidate=>state.sources.some(source=>source.id===candidate.providerId&&source.enabled&&source.manifest.capabilities.includes('resolvePlayback'))) || song;
-        const choice = chosenVariants[song.id] ? {...candidateChoice, preferredPlaybackProviderId:candidateChoice.providerId} : candidateChoice;
-        const rect = rects[index], current = containsTrack(song, player.track?.id), focused = index === selected;
+      <motion.div className="space-plane" style={{ x, y, scale,transformOrigin:'0 0' }}>{showStickers&&visibleIndexes.map(index => {
+        const song=songs[index],choice=displayedChoice(song);
+        const rect = rects[index], current = index === currentTrackIndex, focused = index === selected;
         const choiceCurrent = choice.id === player.track?.id || current && !chosenVariants[song.id];
-        // Layout still includes the complete finite playlist, while React,
-        // motion subscriptions and decoded covers exist only near the viewport.
-        const inView = (left:number,top:number,width:number,height:number) => left*camera.scale+Math.min(camera.x,camera.toX??camera.x)<size.width+240 && (left+width)*camera.scale+Math.max(camera.x,camera.toX??camera.x)>-240 && top*camera.scale+Math.min(camera.y,camera.toY??camera.y)<size.height+240 && (top+height)*camera.scale+Math.max(camera.y,camera.toY??camera.y)>-240;
-        const from=camera.toX===undefined?undefined:transitionGeometry.current.get(song.id);
-        const visible = focused || inView(rect.x*pitch,rect.y*pitch,rect.columns*pitch,rect.rows*pitch) || Boolean(from&&inView(from.left,from.top,from.width,from.height));
-        if (!visible) return null;
         return <MosaicSticker key={song.id} id={song.id} register={registerSticker} className={`space-sticker ${focused ? 'is-focused is-expanded' : ''} ${current ? 'is-current' : ''}`} left={rect.x*pitch} top={rect.y*pitch} width={rect.columns*pitch-STICKER_GAP} height={rect.rows*pitch-STICKER_GAP}>
           <SongPoster song={song} index={index} current={current} defer={camera.toX!==undefined} gesturing={moving} focus={()=>focus(index)} longPress={longPress}/>
-          {focused && current && <FocusedLyrics track={player.track || song} position={player.position} seek={seek} suspended={suspended} reduced={Boolean(reduced)} />}
+          {focused && current && <FocusedLyrics track={player.track || song} seek={seek} suspended={suspended} reduced={Boolean(reduced)} />}
           <AnimatePresence initial={false}>{focused && <motion.div className="sticker-toolbar" initial={{ opacity: 0, y: reduced ? 0 : 11 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: reduced ? 0 : 4 }} transition={{ duration: reduced ? 0 : .3, delay: focused && !reduced ? .19 : 0 }}>
             {actions(choice)}
             <TrackVersions track={song} selected={choice} sources={state.sources} select={candidate=>setChosenVariants(previous=>({...previous,[song.id]:candidate.id}))} load={loadSourceDiagnostics}/>
@@ -244,8 +260,10 @@ function SongPoster({song,index,current,focus,longPress,defer,gesturing}:{song:T
   return <button className="space-poster" {...gesture.handlers} onClick={focus} aria-label={`聚焦查看 ${song.title}`}><Art track={song} defer={defer}/><span className="sticker-index">{current?'正在播放 · ':''}{String(index+1).padStart(2,'0')}</span><span className="space-song"><strong>{song.title}</strong><small>{song.artist}</small></span></button>;
 }
 
-function FocusedLyrics({ track, position, seek, suspended, reduced }: { track: Track; position: number; seek: (seconds: number) => void; suspended: boolean; reduced: boolean }) {
+function FocusedLyrics({ track, position: fallbackPosition = 0, seek, suspended, reduced }: { track: Track; position?: number; seek: (seconds: number) => void; suspended: boolean; reduced: boolean }) {
   const [lines, setLines] = useState<LyricLine[]>([]), [preview, setPreview] = useState<number | null>(null);
+  const progress = useMobilePlaybackProgress();
+  const position = progress.trackId === track.id ? progress.position : fallbackPosition;
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), touch = useRef<number | null>(null);
   const active = activeLyricIndex(lines, position), center = preview ?? Math.max(0, active);
   useEffect(()=>setLines([]),[track.id]);

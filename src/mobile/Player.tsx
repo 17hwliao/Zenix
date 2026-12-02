@@ -1,29 +1,32 @@
 import BrowseLinks from '../ui/BrowseLinks';
 import LyricControls from '../ui/LyricControls';
 import {useLyricDisplay} from '../core/listening';
-import { memo, useCallback, useMemo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useCallback, useMemo, useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { motion, useIsPresent, useReducedMotion } from 'framer-motion';
 import { Captions, ChevronDown, Disc3, ListMusic, LoaderCircle, Pause, Play, Repeat, Shuffle, SkipBack, SkipForward } from 'lucide-react';
 import { activeLyricIndex, parseLyrics } from '../core/lyrics';
-import type { LyricLine, Track } from '../core/types';
+import type { LyricLine, PlayerState, Track } from '../core/types';
 import { isNativeMobile, isAndroid, command, supportsOverlay, readLyrics, type MobileSnapshot } from './native';
 import { useSongGesture } from './useSongGesture';
 import {useSpaceSettings} from '../features/space/state';
 import {lyricWindow, themeVariables} from '../features/themes/model';
 import {useActiveTheme} from '../features/themes/storage';
 import {useSmoothedPlaybackPosition} from './useSmoothedPlaybackPosition';
+import {mobileSeekExpected,useMobilePlaybackProgress,type MobileSeekExpected} from './playbackProgress';
 import '../features/themes/themes.css';
 
 export const fileUrl = (url?: string) => url && (url.startsWith('/') || url.startsWith('content:')) ? Capacitor.convertFileSrc(url) : url;
 const clock = (seconds: number) => `${Math.floor(Math.max(0, seconds) / 60)}:${Math.floor(Math.max(0, seconds) % 60).toString().padStart(2, '0')}`;
 const artworkPending = new Map<string, Promise<{ url?: string }>>();
+const artworkKey = (track: Track) => [track.id, track.providerId || '', track.remoteId || '', track.coverHint || ''].join('\0');
 function artwork(track: Track) {
-  let task = artworkPending.get(track.id);
+  const key = artworkKey(track);
+  let task = artworkPending.get(key);
   if (!task) {
     if (artworkPending.size >= 32) return Promise.reject(new Error('封面加载队列已满'));
-    task = command<{ url?: string }>('artwork', { track }).finally(() => artworkPending.delete(track.id));
-    artworkPending.set(track.id, task);
+    task = command<{ url?: string }>('artwork', { track }).finally(() => artworkPending.delete(key));
+    artworkPending.set(key, task);
   }
   return task;
 }
@@ -50,12 +53,40 @@ export const Art = memo(function Art({ track, defer = false }: { track?: Track; 
   }, [needsNative, track?.id, track?.coverUrl, track?.coverHint, defer, failed]);
   return url && !failed ? <img ref={node => { element.current = node; }} className="mobile-art" src={fileUrl(url)} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} draggable={false} /> : <div ref={node => { element.current = node; }} className="mobile-art art-fallback"><Disc3 /><span>{track?.title?.slice(0, 1) || 'Z'}</span></div>;
 }, (previous, next) => previous.defer === next.defer && previous.track?.source === next.track?.source && previous.track?.id === next.track?.id && previous.track?.coverUrl === next.track?.coverUrl && previous.track?.coverHint === next.track?.coverHint && previous.track?.title === next.track?.title);
-export function Seek({ position, duration, onSeek, compact = false, playing = false }: { position: number; duration: number; onSeek: (seconds: number) => void; compact?: boolean; playing?: boolean }) {
-  const smooth = useSmoothedPlaybackPosition(position, duration, playing);
-  const [drag, setDrag] = useState<number | null>(null); const value = drag ?? smooth;
-  return <div className={`mobile-seek ${compact ? 'compact' : ''}`}><span>{clock(value)}</span><input aria-label="歌曲进度" type="range" min="0" max={Math.max(1, duration)} step="0.1" value={Math.min(value, Math.max(1, duration))} style={{ '--progress': `${Math.min(100, value / Math.max(1, duration) * 100)}%` } as CSSProperties} onChange={event => setDrag(Number(event.target.value))} onPointerUp={event => { onSeek(Number(event.currentTarget.value)); setDrag(null); }} onPointerCancel={() => setDrag(null)} onKeyUp={event => { if (event.key.startsWith('Arrow')) { onSeek(Number(event.currentTarget.value)); setDrag(null); } }} /><span>{clock(duration)}</span></div>;
+export function Seek({ position, duration, onSeek, compact = false, playing, track, selectionRevision }: { position?: number; duration?: number; onSeek: (seconds: number, expected?: MobileSeekExpected) => void; compact?: boolean; playing?: boolean; track?: Track; selectionRevision?: number }) {
+  const progress = useMobilePlaybackProgress();
+  const useLiveProgress = Boolean(progress.trackId);
+  const actualPosition = useLiveProgress ? progress.position : position ?? progress.position;
+  const actualDuration = useLiveProgress ? progress.duration : duration ?? progress.duration;
+  const actualPlaying = useLiveProgress ? progress.playing : playing ?? progress.playing;
+  const smooth = useSmoothedPlaybackPosition(actualPosition, actualDuration, actualPlaying);
+  const [drag, setDrag] = useState<number | null>(null), dragOwner = useRef<MobileSeekExpected | undefined>(undefined); const value = drag ?? smooth;
+  const expected = progress.trackId && progress.selectionRevision !== undefined && progress.recordingIdentity
+    ? { id: progress.trackId, selectionRevision: progress.selectionRevision, recordingIdentity: progress.recordingIdentity }
+    : mobileSeekExpected(track, selectionRevision);
+  const beginDrag = () => { dragOwner.current = expected; };
+  const finishDrag = (seconds: number) => {
+    onSeek(seconds, dragOwner.current || expected);
+    dragOwner.current = undefined;
+    setDrag(null);
+  };
+  return <div className={`mobile-seek ${compact ? 'compact' : ''}`}><span>{clock(value)}</span><input aria-label="歌曲进度" data-track-id={track?.id} data-selection-revision={selectionRevision} data-dragging={drag !== null ? 'true' : undefined} type="range" min="0" max={Math.max(1, actualDuration)} step="0.1" value={Math.min(value, Math.max(1, actualDuration))} style={{ '--progress': `${Math.min(100, value / Math.max(1, actualDuration) * 100)}%` } as CSSProperties} onPointerDown={beginDrag} onChange={event => { if (!dragOwner.current) beginDrag(); setDrag(Number(event.target.value)); }} onPointerUp={event => finishDrag(Number(event.currentTarget.value))} onPointerCancel={() => { dragOwner.current = undefined; setDrag(null); }} onBlur={() => { dragOwner.current = undefined; setDrag(null); }} onKeyUp={event => { if (event.key.startsWith('Arrow') || ['Home','End','PageUp','PageDown'].includes(event.key)) finishDrag(Number(event.currentTarget.value)); }} /><span>{clock(actualDuration)}</span></div>;
 }
-export function FullPlayer({ assistantView, state, act, actions, close, queue, longPress }: { assistantView?:{pure?:boolean;revision:number}; state: MobileSnapshot; act: (action: string, payload?: Record<string, unknown>) => Promise<unknown>; actions: ReactNode; close: () => void; queue: () => void; longPress?: (song:Track)=>void }) {
+export function PlaybackCacheBadge({ trackId, fallback, compact = false }: { trackId?: string; fallback?: PlayerState['cacheStatus']; compact?: boolean }) {
+  const progress = useMobilePlaybackProgress();
+  const status = progress.trackId === trackId ? progress.cacheStatus : fallback;
+  if (!status) return null;
+  const labels: Record<NonNullable<PlayerState['cacheStatus']>, string> = {
+    complete: '完整缓存 · 可离线',
+    partial: compact ? '部分缓存' : '部分缓存 · 其余片段需联网',
+    stream: '流式音频',
+    none: '播放时自动缓存',
+    disabled: '缓存已关闭',
+    local: '本地音频',
+  };
+  return <small className="cache-playback-badge">{labels[status]}</small>;
+}
+export function FullPlayer({ assistantView, state, act, actions, close, queue, longPress, dialogRef, modalInert = false, playbackStatus }: { assistantView?:{pure?:boolean;revision:number}; state: MobileSnapshot; act: (action: string, payload?: Record<string, unknown>) => Promise<unknown>; actions: ReactNode; close: () => void; queue: () => void; longPress?: (song:Track)=>void; dialogRef?: RefObject<HTMLElement | null>; modalInert?: boolean; playbackStatus?: ReactNode }) {
   const [pureLyrics,setPureLyrics]=useState(Boolean(assistantView?.pure));
   useEffect(()=>{if(assistantView)setPureLyrics(Boolean(assistantView.pure));},[assistantView]);
   const spaceSettings=useSpaceSettings();
@@ -68,7 +99,9 @@ export function FullPlayer({ assistantView, state, act, actions, close, queue, l
   const [lyricDisplay,changeLyricDisplay]=useLyricDisplay(track,state.profile?.lyricSize||26);
   const playbackWanted=player.playWhenReady??player.playing;
   const actRef=useRef(act);actRef.current=act;
-  const seek=useCallback((seconds:number)=>{void actRef.current('seek',{seconds});},[]);
+  const seek=useCallback((seconds:number,expected=mobileSeekExpected(track,player.selectionRevision))=>{
+    void actRef.current('seek',{seconds,...(expected?{expected}:{} )});
+  },[track,player.selectionRevision]);
   const songGesture=useSongGesture(track&&longPress?()=>longPress(track):undefined);
   const [lines, setLines] = useState<LyricLine[]>([]), [loading, setLoading] = useState(false);
   const shownLines=useMemo(()=>lines.map(line=>({...line,time:Math.max(0,line.time+lyricDisplay.offset),translation:lyricDisplay.translation?line.translation:undefined})),[lines,lyricDisplay.offset,lyricDisplay.translation]);
@@ -87,9 +120,11 @@ export function FullPlayer({ assistantView, state, act, actions, close, queue, l
     return()=>{cancelled=true;};
   },[track?.id,entered,present]);
   if (!track) return null;
-  return <motion.section className={`mobile-full-player${pureLyrics?' is-pure-lyrics':''}`} data-lyric-theme={theme.id} style={{willChange:'transform',...themeVariables(theme)}} initial="closed" animate="open" exit="closed" variants={panelVariants} onAnimationComplete={name=>{if(name==='open'&&present)setEntered(true);}}>{entered && <div className="full-player-art"><Art track={track} /></div>}<header><button aria-label="收起" onClick={close}><ChevronDown /></button><span>ZENIX · NOW PLAYING</span><div className="full-player-tools"><button aria-label={pureLyrics?"退出歌词纯净模式":"歌词纯净模式"} aria-pressed={pureLyrics} onClick={()=>setPureLyrics(value=>!value)}><Captions/></button><button aria-label="播放列表" onClick={queue}><ListMusic /></button></div></header><div className="full-song" aria-hidden={pureLyrics} {...songGesture.handlers}><Art track={track} defer={!entered} /><h1>{track.title}</h1><BrowseLinks track={track}/>{player.cacheStatus&&<small className="cache-playback-badge">{{complete:'完整缓存 · 可离线',partial:'部分缓存 · 其余片段需联网',stream:'流式音频',none:'播放时自动缓存',disabled:'缓存已关闭',local:'本地音频'}[player.cacheStatus]}</small>}</div><LyricControls value={lyricDisplay} change={changeLyricDisplay}/><Lyrics lines={shownLines} active={activeLyricIndex(shownLines,player.position)} loading={!entered || loading} size={lyricDisplay.fontSize} display={lyricDisplay} color={state.profile?.lyricColor || '#c5e9ff'} pure={pureLyrics} reducedMotion={reducedMotion} onSeek={seek} /><div className="full-controls">{supportsOverlay && <button className="floating-lyric-toggle glass" aria-pressed={state.overlay?.enabled || false} onClick={async () => { if (!state.overlay?.enabled) await act('notifications'); await act('overlayEnable', { enabled: !state.overlay?.enabled }); }}><Captions />{state.overlay?.enabled ? '关闭悬浮歌词' : '悬浮歌词'}</button>}{actions}<Seek position={player.position} duration={player.duration} playing={player.playing} onSeek={seconds => void act('seek', { seconds })} /><div className="transport"><button className={player.shuffle ? 'selected' : ''} aria-label="随机播放" onClick={() => void act('mode', { shuffle: !player.shuffle })}><Shuffle /></button><button aria-label="上一首" onClick={() => void act('previous')}><SkipBack fill="currentColor" /></button><button className="primary-play" aria-label={playbackWanted ? '暂停' : '播放'} onClick={() => void act('toggle')}>{playbackWanted ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}</button><button aria-label="下一首" onClick={() => void act('next')}><SkipForward fill="currentColor" /></button><button className={player.repeat !== 'off' ? 'selected' : ''} aria-label="循环模式" onClick={() => void act('mode', { repeat: player.repeat === 'all' ? 'one' : player.repeat === 'one' ? 'off' : 'all' })}><Repeat />{player.repeat === 'one' && <small>1</small>}</button></div><button className="queue-open" onClick={queue}><ListMusic />当前队列 · {player.queue.length} 首</button></div></motion.section>;
+return <motion.section ref={dialogRef} tabIndex={-1} className={`mobile-full-player${pureLyrics?' is-pure-lyrics':''}`} role="dialog" aria-modal="true" aria-label={`正在播放 ${track.title}`} inert={modalInert || undefined} data-lyric-theme={theme.id} style={{willChange:'transform',...themeVariables(theme)}} initial="closed" animate="open" exit="closed" variants={panelVariants} onAnimationComplete={name=>{if(name==='open'&&present)setEntered(true);}}>{entered && <div className="full-player-art"><Art track={track} /></div>}<header><button aria-label="收起" onClick={close}><ChevronDown /></button><span>ZENIX · NOW PLAYING</span><div className="full-player-tools"><button aria-label={pureLyrics?"退出歌词纯净模式":"歌词纯净模式"} aria-pressed={pureLyrics} onClick={()=>setPureLyrics(value=>!value)}><Captions/></button><button aria-label="播放列表" onClick={queue}><ListMusic /></button></div></header><div className="full-song" aria-hidden={pureLyrics} inert={pureLyrics || undefined} {...songGesture.handlers}><Art track={track} defer={!entered} /><h1>{track.title}</h1><BrowseLinks track={track}/><PlaybackCacheBadge trackId={track.id} fallback={player.cacheStatus}/></div><LyricControls value={lyricDisplay} change={changeLyricDisplay}/><Lyrics lines={shownLines} active={activeLyricIndex(shownLines,player.position)} loading={!entered || loading} size={lyricDisplay.fontSize} display={lyricDisplay} color={state.profile?.lyricColor || '#c5e9ff'} pure={pureLyrics} reducedMotion={reducedMotion} onSeek={seek} /><div className="full-controls">{playbackStatus}{supportsOverlay && <button className="floating-lyric-toggle glass" aria-pressed={state.overlay?.enabled || false} onClick={async () => { if (!state.overlay?.enabled) await act('notifications'); await act('overlayEnable', { enabled: !state.overlay?.enabled }); }}><Captions />{state.overlay?.enabled ? '关闭悬浮歌词' : '悬浮歌词'}</button>}{actions}<Seek position={player.position} duration={player.duration} playing={player.playing} track={track} selectionRevision={player.selectionRevision} onSeek={seek} /><div className="transport"><button className={player.shuffle ? 'selected' : ''} aria-label="随机播放" onClick={() => void act('mode', { shuffle: !player.shuffle })}><Shuffle /></button><button aria-label="上一首" onClick={() => void act('previous')}><SkipBack fill="currentColor" /></button><button className="primary-play" aria-label={playbackWanted ? '暂停' : '播放'} onClick={() => void act('toggle')}>{playbackWanted ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}</button><button aria-label="下一首" onClick={() => void act('next')}><SkipForward fill="currentColor" /></button><button className={player.repeat !== 'off' ? 'selected' : ''} aria-label="循环模式" onClick={() => void act('mode', { repeat: player.repeat === 'all' ? 'one' : player.repeat === 'one' ? 'off' : 'all' })}><Repeat />{player.repeat === 'one' && <small>1</small>}</button></div><button className="queue-open" onClick={queue}><ListMusic />当前队列 · {player.queue.length} 首</button></div></motion.section>;
 }
-const Lyrics = memo(function Lyrics({ lines, active, loading, onSeek, size, color, display, pure, reducedMotion }: { display?: {lineHeight:number;weight:number;focus:boolean;customLineHeight?:boolean;customWeight?:boolean}; lines: LyricLine[]; active: number; loading: boolean; onSeek: (seconds: number) => void; size: number; color: string; pure: boolean; reducedMotion: boolean }) {
+const Lyrics = memo(function Lyrics({ lines, active: fallbackActive, loading, onSeek, size, color, display, pure, reducedMotion }: { display?: {lineHeight:number;weight:number;focus:boolean;customLineHeight?:boolean;customWeight?:boolean}; lines: LyricLine[]; active: number; loading: boolean; onSeek: (seconds: number) => void; size: number; color: string; pure: boolean; reducedMotion: boolean }) {
+  const progress = useMobilePlaybackProgress();
+  const active = progress.trackId ? activeLyricIndex(lines, progress.position) : fallbackActive;
   const ref = useRef<HTMLDivElement>(null), manual = useRef(0), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const activeRef = useRef(active); activeRef.current = active;
   const visible = useMemo(() => pure
