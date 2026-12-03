@@ -3,7 +3,7 @@ import { rememberSearch } from '../core/listening';
 import { Search, X } from 'lucide-react';
 import CoverArt from './CoverArt';
 import { trackCoverUrl } from '../core/trackCover';
-import { formatTime } from './library';
+import { formatTime } from './formatTime';
 import type { TrackView } from './types';
 import type { AppearanceBackground, InstalledSource } from '../core/types';
 import type { MusicSearch } from './useMusicSearch';

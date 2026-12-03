@@ -3,7 +3,7 @@ import CoverArt from './CoverArt';
 import { trackCoverUrl } from '../core/trackCover';
 import TrackQuickActions from './TrackQuickActions';
 import { usePlayerBarGesture } from './usePlayerBarGesture';
-import { formatTime } from './library';
+import { formatTime } from './formatTime';
 import { usePlaybackPosition } from '../core/usePlaybackClock';
 import type { TrackView, RepeatMode } from './types';
 import type { PersonalState } from '../core/types';

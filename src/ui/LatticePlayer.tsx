@@ -19,7 +19,7 @@ import { trackCoverUrl } from '../core/trackCover';
 import CoverArt from './CoverArt';
 import TrackQuickActions from './TrackQuickActions';
 import { usePlayerBarGesture } from './usePlayerBarGesture';
-import { formatTime } from './library';
+import { formatTime } from './formatTime';
 import type { PersonalState } from '../core/types';
 import { STICKER_GAP, expandedStickerLayout, indexStickerRects, stickerSlotsForCount, type StickerRect } from './stickerMosaic';
 import type { LyricLineView, RepeatMode, TrackView } from './types';
