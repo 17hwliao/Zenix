@@ -99,8 +99,10 @@ class SourceManager {
         return { url, patterns: record.kind === 'lx' ? null : record.manifest.network.artworkHosts, options: policyOptions(record) };
       },
     });
-    this.catalogCache = new BoundedCache({ maxEntries: 12, ttl: 60000 }); this.catalogPending = new Map();
+    this.catalogCache = new BoundedCache({ maxEntries: 32, maxBytes: 4 * 1024 * 1024, ttl: 60000, sizeOf: value => Buffer.byteLength(JSON.stringify(value)) }); this.catalogPending = new Map();
     this.coverHints = this.artwork.hints; this.settings = {}; this.pendingImports = new BoundedCache({ maxEntries: 6, ttl: 10 * 60 * 1000 }); this.errors = new Map();
+    this.zlibActive = 0;
+    this.zlibBySource = new Map();
     ipcMain.on('source:registered', event => this.byContents.get(event.sender.id)?.onRegistered?.());
     ipcMain.on('source:lx-inited', (event, data) => {
       const runner = this.byContents.get(event.sender.id);
@@ -340,7 +342,7 @@ class SourceManager {
     } finally {
       signal?.removeEventListener('abort', cancel);
       runner?.release();
-      // Keep one warm idle script, without interrupting concurrent active requests.
+      // Keep one warm sandbox without interrupting active requests.
       for (const other of this.runners.values()) if (other !== runner && !other.starting && !other.leases && !other.pending.size) other.destroy();
     }
   }
@@ -396,21 +398,27 @@ class SourceManager {
     } catch (error) { return { error: boundedText(error instanceof Error ? error.message : String(error), 180) }; }
   }
   async lxZlib(contentsId, request) {
-    const runner = this.lxRunner(contentsId);
     if (!(request?.bytes instanceof Uint8Array) && !Array.isArray(request?.bytes) || request.bytes.length > 2 * 1024 * 1024) throw new Error('脚本压缩输入无效或过大');
     const input = Buffer.from(request.bytes);
     const operation = request?.action === 'inflate' ? zlib.inflate : request?.action === 'deflate' ? zlib.deflate : null;
     if (!operation) throw new Error('不支持的 脚本压缩操作');
-    const sourceId = runner.record.id;
-    this.zlibBySource ||= new Map();
-    if (this.zlibActive >= 2 || this.zlibBySource.has(sourceId)) throw new Error('脚本压缩并发过多');
-    this.zlibBySource.set(sourceId, true);
-    this.zlibActive = (this.zlibActive || 0) + 1;
+    const sourceId = this.lxZlibAcquire(contentsId);
     let output;
     try { output = await promisify(operation)(input, { maxOutputLength: 4 * 1024 * 1024 }); }
-    finally { this.zlibActive -= 1; this.zlibBySource.delete(sourceId); }
+    finally { this.lxZlibRelease(sourceId); }
     if (output.length > 4 * 1024 * 1024) throw new Error('脚本压缩结果过大');
     return new Uint8Array(output);
+  }
+  lxZlibAcquire(contentsId) {
+    const sourceId = this.lxRunner(contentsId).record.id;
+    if (this.zlibActive >= 2 || this.zlibBySource.has(sourceId)) throw new Error('脚本压缩并发过多');
+    this.zlibBySource.set(sourceId, true);
+    this.zlibActive += 1;
+    return sourceId;
+  }
+  lxZlibRelease(sourceId) {
+    if (!sourceId || !this.zlibBySource.delete(sourceId)) return;
+    this.zlibActive = Math.max(0, this.zlibActive - 1);
   }
   async lxHttp(contentsId, request) {
     const runner = this.lxRunner(contentsId);
@@ -466,7 +474,11 @@ class SourceManager {
     let result;
     if (record.kind === 'lx') {
       result = this.catalogCache.get(catalogKey);
-      if (!result && signal) result = await lxCatalog.search(platform, query, page, size, signal);
+      if (!result && signal) {
+        result = await lxCatalog.search(platform, query, page, size, signal);
+        signal.throwIfAborted();
+        if (result && Array.isArray(result.items)) this.catalogCache.set(catalogKey, result);
+      }
       if (!result) {
         let pending = this.catalogPending.get(catalogKey);
         if (!pending) {
@@ -512,7 +524,7 @@ class SourceManager {
     for (let index = 0; index < tiers.length; index += 1) { const result = await this.cached(track, tiers[index]); if (result) return { ...result, playbackQuality: tiers[index] }; }
     return null;
   }
-  async resolve(track, quality = 'high', cacheAsId = '', skipCache = false, signal,replacement=false) {
+  async resolve(track, quality = 'high', cacheAsId = '', skipCache = false, signal,replacement=false, preserveCache=false) {
     const id = track?.providerId, remoteId = track?.remoteId;
     if (!id || !remoteId) throw new Error('歌曲缺少来源 ID');
     const coverUrl = id.startsWith('lx.') ? this.makeCoverUrl(id, remoteId) : track.coverUrl;
@@ -526,7 +538,7 @@ class SourceManager {
     const cacheId = !replacement && typeof cacheAsId === 'string' && cacheAsId.startsWith('source:') ? cacheAsId : track.id;
     // A forced resolve follows a rejected cache/connection. Do not route its
     // fresh stream back into those same bytes, including aliases of the file.
-    if (skipCache && this.audioCache && !this.audioCache.readOnly) {
+    if (skipCache && !preserveCache && this.audioCache && !this.audioCache.readOnly) {
       const cached = await this.audioCache.find(cacheId, quality);
       if (cached && (!cached.recording || samePlaybackRecording(cached.recording, track))) await this.audioCache.discard(cacheId, quality);
       await this.audioCache.discard(recordingCacheId(track), quality);
@@ -542,7 +554,7 @@ class SourceManager {
     const token = randomUUID();
     const headers = this.mediaHeaders(result.headers);
     const recording = require('./audio-cache.cjs').safeRecording({ ...track, actualQuality: result.actualQuality || quality });
-    this.sessions.set(token, { id, remoteId, trackId: cacheId, quality, url: result.url, headers, recording,replacement, expiresAt: Number(result.expiresAt) || 0, refreshes: 0 });
+    this.sessions.set(token, { id, remoteId, trackId: cacheId, quality, url: result.url, headers, recording,replacement,bypassCache:skipCache&&preserveCache, inspectionOnly:preserveCache&&!cacheAsId, expiresAt: Number(result.expiresAt) || 0, refreshes: 0 });
     return { audioUrl: `yzqxy://stream/${token}`, actualQuality: boundedText(result.actualQuality || quality, 30), coverUrl, playbackProviderId: id, playbackRecording: recording, diagnosticAttemptId: this.diagnostics.record(id, started) };
     } catch (error) { this.diagnostics.record(id, started, error); throw error; }
   }
@@ -583,14 +595,20 @@ class SourceManager {
     await require('./runtime/audio-probe.cjs').checkResponse(response,signal);
   }
   async stream(request, token) {
-    const session = this.sessions.get(token); if (!session) return new Response('音频会话已过期', { status: 404 });
+    const reportFailure = status => {
+      if (request.method === 'GET' && !request.signal.aborted && /^[\da-f-]{36}$/i.test(token)) {
+        this.broadcast?.('sources:stream-failed', { token, status });
+      }
+    };
+    const rejectStream = status => { reportFailure(status); return new Response(null, { status }); };
+    const session = this.sessions.get(token); if (!session) return rejectStream(404);
     // The player retains this stream token across repeats and seeks. Cache may
     // have completed since it was resolved; check disk before refreshing URLs.
     const cached = await this.audioCache?.find(session.trackId, session.quality);
-    if (cached && (!session.recording || samePlaybackRecording(cached.recording, session.recording))) return require('./runtime/media-protocol.cjs').serveFile(cached.path, request, cached.contentType);
+    if (!session.bypassCache && cached && (!session.recording || samePlaybackRecording(cached.recording, session.recording))) return require('./runtime/media-protocol.cjs').serveFile(cached.path, request, cached.contentType);
     const isolatedId = session.recording ? recordingCacheId(session.recording) : null;
     const isolated = isolatedId ? await this.audioCache?.find(isolatedId, session.quality) : null;
-    if (isolated && samePlaybackRecording(isolated.recording, session.recording)) return require('./runtime/media-protocol.cjs').serveFile(isolated.path, request, isolated.contentType);
+    if (!session.bypassCache && isolated && samePlaybackRecording(isolated.recording, session.recording)) return require('./runtime/media-protocol.cjs').serveFile(isolated.path, request, isolated.contentType);
     this.networkPreferences?.require('audio');
     const record = this.record(session.id);
     if (!session.replacement&&session.expiresAt && Date.now() >= session.expiresAt - 15000) await this.refresh(session);
@@ -603,13 +621,14 @@ class SourceManager {
       finally { clearTimeout(timer); }
     };
     let response;
-    try { response = await fetchMedia(headers); } catch { return new Response(null, { status: 504 }); }
+    try { response = await fetchMedia(headers); } catch { return rejectStream(504); }
     if (!session.replacement&&[401, 403, 410].includes(response.status) && session.refreshes < 1) {
       await response.body?.cancel().catch(() => {});
       await this.refresh(session);
-      try { response = await fetchMedia({ ...session.headers, ...(headers.Range ? { Range: headers.Range } : {}) }); } catch { return new Response(null, { status: 504 }); }
+      try { response = await fetchMedia({ ...session.headers, ...(headers.Range ? { Range: headers.Range } : {}) }); } catch { return rejectStream(504); }
     }
-    if (/text\/html|application\/json/i.test(response.headers.get('content-type') || '')) { await response.body?.cancel().catch(() => {}); return new Response(null, { status: 502 }); }
+    if (/text\/html|application\/json/i.test(response.headers.get('content-type') || '')) { await response.body?.cancel().catch(() => {}); return rejectStream(502); }
+    if (!response.ok && response.status !== 416) reportFailure(response.status);
     const outgoing = new Headers();
     for (const key of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified']) {
       const value = response.headers.get(key); if (value) outgoing.set(key, value);
@@ -619,7 +638,7 @@ class SourceManager {
     const latestCached = cached || await this.audioCache?.find(session.trackId, session.quality);
     const activeCapture = this.audioCache?.jobs.get(this.audioCache.key(session.trackId, session.quality));
     const captureId = isolatedId && (latestCached && !samePlaybackRecording(latestCached.recording, session.recording) || activeCapture && !samePlaybackRecording(activeCapture.recording, session.recording)) ? isolatedId : session.trackId;
-    const body = [200, 206].includes(response.status)
+    const body = !session.inspectionOnly && [200, 206].includes(response.status)
       ? this.audioCache?.captureResponse(captureId, session.quality, response, signal => fetchAllowed(session.url, record.kind === 'lx' ? null : record.manifest.network.mediaHosts, { ...policyOptions(record), headers: session.headers, signal }), session.recording) || response.body
       : response.body;
     return new Response(body, { status: response.status, headers: outgoing });

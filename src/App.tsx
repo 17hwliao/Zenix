@@ -2,14 +2,15 @@ import {X} from 'lucide-react';
 import {useLyricDisplay} from './core/listening';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ZenixShell } from './ui';
-import ZenixIntro from './ui/ZenixIntro';
 import AppearanceOnboarding from './ui/AppearanceOnboarding';
+import ZenixIntro from './ui/ZenixIntro';
 import { library, loadLyrics, parseLyrics, player } from './core';
+import { activeLyricIndex } from './core/lyrics';
+import { appBus } from './core/appBus';
 import type { AppearanceState, LibrarySnapshot, LyricLine, PersonalState, PlayerState, Track } from './core';
 import { resolveCustomTrack } from './core/sourcePlayback';
 import { roaming } from './core/roaming';
 import type { RoamingStatus } from './core/types';
-import { PlaylistManager } from './playlists';
 import { ListeningTracker } from './core/listeningTracker';
 
 export default function App() {
@@ -26,7 +27,6 @@ export default function App() {
   const [libraryBusy, setLibraryBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [roamingStatus, setRoamingStatus] = useState<RoamingStatus>(roaming.snapshot);
-  const [playlistsOpen, setPlaylistsOpen] = useState(false);
   const [playerViewRequestKey, setPlayerViewRequestKey] = useState(0);
   const [lyricDisplay]=useLyricDisplay(playback.track);
   const lastHistoryEvent = useRef('');
@@ -42,10 +42,11 @@ export default function App() {
 
   useEffect(()=>{const show=(event:Event)=>setNotice(String((event as CustomEvent).detail));window.addEventListener('zenix-audio-notice',show);return()=>window.removeEventListener('zenix-audio-notice',show);},[]);
   useEffect(()=>window.yzqxy?.desktop?.onCommand(({action,value})=>{
-    if(action==='assistant'){window.dispatchEvent(new CustomEvent('zenix-open-workbench',{detail:{tab:'assistant'}}));return;}
+    if(action==='assistant-chat'){appBus.emit({type:'open-assistant-chat'});return;}
+    if(action==='assistant'||action==='karaoke'){appBus.emit({type:'open-workbench',tab:action});return;}
     if(action==='seek')player.seek(value||0);else if(action==='volume')player.setVolume(value||0);
     else if(action==='volume-up')player.setVolume(player.snapshot.volume+.05);else if(action==='volume-down')player.setVolume(player.snapshot.volume-.05);
-    else if(action==='search')window.dispatchEvent(new Event('zenix-open-search'));
+    else if(action==='search')appBus.emit({type:'open-search'});
     else if(action==='lyrics')void window.yzqxy?.desktopLyrics.toggle();
     else if(action==='play-pause')player.toggle();else if(action==='next')void player.next();else if(action==='previous')void player.previous();
   }),[]);
@@ -98,14 +99,33 @@ export default function App() {
     if (!desktopLyricsVisible) { lyricsDelivery.current = null; return; }
     const bridge = window.yzqxy?.desktopLyrics;
     if (!bridge) return;
-    const active = lyrics.reduce((index, line, i) => playback.position >= line.time+lyricDisplay.offset ? i : index, -1);
-    const previous = lyrics[active - 1];
-    const current = lyrics[active];
-    const following = lyrics[active + 1];
-    const full = lyricsDelivery.current?.lyrics !== lyrics || lyricsDelivery.current?.track !== playback.track || lyricsDelivery.current?.offset !== lyricDisplay.offset;
-    lyricsDelivery.current = { lyrics, track: playback.track,offset:lyricDisplay.offset };
-    void bridge.update({ previous: previous?.text || '', line: current?.text || (lyrics.length ? '即将开始' : playback.track?.title || ''), next: following?.text || (lyrics.length ? '' : playback.track ? '暂无同步歌词' : ''), title: playback.track?.title || '', trackId: playback.track?.id || '', playing: playback.playing, position: playback.position, duration: playback.duration, ...(full ? { track: playback.track ?? null, lines: lyrics.map(line => ({ time: Math.max(0,line.time+lyricDisplay.offset), text: line.text })) } : {}) });
-  }, [desktopLyricsVisible, lyrics, playback.position, playback.duration, playback.playing, playback.track?.id, playback.track?.title, lyricDisplay.offset]);
+    let lastKey = '';
+    const sync = (forceFull = false) => {
+      const snap = player.snapshot;
+      const active = activeLyricIndex(lyrics, snap.position, lyricDisplay.offset);
+      const full = forceFull || lyricsDelivery.current?.lyrics !== lyrics || lyricsDelivery.current?.track !== snap.track || lyricsDelivery.current?.offset !== lyricDisplay.offset;
+      const key = `${snap.track?.id}|${snap.playing}|${active}|${Math.floor(snap.position)}|${Math.round(snap.duration)}`;
+      if (!full && key === lastKey) return;
+      lastKey = key;
+      const previous = lyrics[active - 1];
+      const current = lyrics[active];
+      const following = lyrics[active + 1];
+      lyricsDelivery.current = { lyrics, track: snap.track, offset: lyricDisplay.offset };
+      void bridge.update({
+        previous: previous?.text || '',
+        line: current?.text || (lyrics.length ? '即将开始' : snap.track?.title || ''),
+        next: following?.text || (lyrics.length ? '' : snap.track ? '暂无同步歌词' : ''),
+        title: snap.track?.title || '',
+        trackId: snap.track?.id || '',
+        playing: snap.playing,
+        position: snap.position,
+        duration: snap.duration,
+        ...(full ? { track: snap.track ?? null, lines: lyrics.map(line => ({ time: Math.max(0, line.time + lyricDisplay.offset), text: line.text })) } : {}),
+      });
+    };
+    sync(true);
+    return player.subscribeClock(() => sync(false));
+  }, [desktopLyricsVisible, lyrics, playback.duration, playback.playing, playback.track?.id, playback.track?.title, lyricDisplay.offset]);
 
   const toggleDesktopLyrics = () => {
     const bridge = window.yzqxy?.desktopLyrics;
@@ -155,8 +175,11 @@ export default function App() {
       if (track.source === 'custom') return resolveCustomTrack(track, failedAttempts, report, signal);
       return track;
     });
+    const invalidatePreload = () => player.invalidatePreload();
+    const unsubscribeSources = window.yzqxy?.sources.onChanged(invalidatePreload);
+    window.addEventListener('zenix-playback-preferences', invalidatePreload);
     const unsubscribeLibrary = library.subscribe(setCollection);
-    const unsubscribePlayer = player.subscribe(setPlayback);
+    const unsubscribePlayer = player.subscribeMeta(setPlayback);
     const unsubscribeProgress = library.subscribeProgress(progress => setLibraryBusy(Boolean(progress)));
     let active = true;
     void library.init().then(snapshot => {
@@ -168,6 +191,8 @@ export default function App() {
       player.setTrackResolver(undefined);
       active = false;
       unsubscribeLibrary();
+      unsubscribeSources?.();
+      window.removeEventListener('zenix-playback-preferences', invalidatePreload);
       unsubscribePlayer();
       unsubscribeProgress();
     };
@@ -326,18 +351,12 @@ export default function App() {
       onImportFolder={importFolder}
       onAddFiles={addFiles}
       onImportPlaylist={importPlaylist}
-      onOpenPlaylists={() => setPlaylistsOpen(true)}
       onRefreshLibrary={refreshLibrary}
       onMinimize={window.yzqxy ? () => { void window.yzqxy?.window.minimize(); } : undefined}
       onMaximize={window.yzqxy ? () => { void window.yzqxy?.window.toggleFullscreen(); } : undefined}
       onClose={window.yzqxy ? () => { void window.yzqxy?.window.close(); } : undefined}
       onReplayIntro={() => setIntroVisible(true)}
     />
-    {playlistsOpen && <PlaylistManager onClose={() => setPlaylistsOpen(false)} onPlayTrack={(track, queue) => {
-      void playTrack(track, queue);
-      setPlaylistsOpen(false);
-      setPlayerViewRequestKey(value => value + 1);
-    }} />}
     {notice && <div className="yz-runtime-notice" role="alert"><span>{notice}</span><button type="button" aria-label="关闭提示" onClick={() => setNotice('')}><X size={18}/></button></div>}
     {appearanceLoaded && !introVisible && !appearance.completed && <AppearanceOnboarding busy={appearanceBusy} onChoose={chooseBackground} onSkip={completeAppearance} />}
     {introVisible && <ZenixIntro background={appearance.background} onFinish={finishIntro} />}

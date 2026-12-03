@@ -1,29 +1,122 @@
-const fs=require('node:fs/promises'),path=require('node:path');
-const {decodeProtected,encodeProtected}=require('./protected-json.cjs');
-const skinModel=require('../../src/features/assistant/skin-model.cjs');
-const {PetDrag}=require('./pet-drag.cjs');
-const {AssistantSpeech}=require('./assistant-speech.cjs');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const {AssistantSpeech} = require('./assistant-speech.cjs');
+
 class Assistant {
-  constructor({folder,dialog,getWindow,BrowserWindow,ipcMain,screen,execute}){Object.assign(this,{folder,dialog,getWindow,BrowserWindow,execute});this.writes=Promise.resolve();this.speech=new AssistantSpeech();this.petSpeechTokens=new Set();this.file=path.join(folder,'assistant-skin.json');this.window=null;this.skin=null;this.loadError='';this.playing=false;this.drag=new PetDrag({getWindow:()=>this.window,screen,isLocked:()=>this.petSettings.locked});this.petSettings={locked:false,reduced:false,motion:'full',fps:12,music:true,hidden:false};if(ipcMain){ipcMain.handle('assistant:pet-speech',async(event,args)=>{if(event.sender!==this.window?.webContents)throw Error('无权调用桌宠语音');if(args?.action==='speechCancel')return this.speech.cancel(args.token);if(args?.action==='speechStart'){await this.execute('voiceStart');return true;}if(!['speechRecognize','speechCapabilities'].includes(args?.action))throw Error('无效语音操作');const win=this.window;this.petSpeechTokens.add(args.token);try{const value=await this.speech.request(args);if(win!==this.window||win.isDestroyed())throw Error('已取消语音识别');if(args?.action!=='speechCapabilities')await this.execute('voice',value);return value;}finally{this.petSpeechTokens.delete(args.token);}});ipcMain.handle('assistant:pet-drag',(event,args)=>{if(event.sender!==this.window?.webContents)throw Error('无权调用桌宠拖动');return this.drag.handle(args);});ipcMain.handle('assistant:pet-action',async(event,args)=>{if(event.sender!==this.window?.webContents)throw Error('无权调用桌宠');if(args?.action==='show'){this.getWindow()?.show();await this.execute('show');return true;}if(!['play-pause','next','previous'].includes(args?.action))throw Error('无效桌宠操作');await this.execute(args.action);return true;});}}
-  async load(){try{if((await fs.stat(this.file)).size>26*1024*1024)throw Error('皮肤资料过大');const raw=(await decodeProtected(await fs.readFile(this.file,'utf8'))).value;this.skin=this.validateSaved(raw);}catch(error){if(error.code!=='ENOENT')this.loadError='已保留无法读取的皮肤文件，当前使用默认形象。';this.skin=null;}}
-  async save(value){if(Buffer.byteLength(JSON.stringify(value))>18*1024*1024)throw Error('皮肤保存内容超过18 MiB，请减少帧数或图片尺寸');const temporary=this.file+'.tmp';try{await fs.writeFile(temporary,await encodeProtected(value),'utf8');await fs.rename(temporary,this.file);}finally{await fs.unlink(temporary).catch(()=>{});}}
-  validateSaved(value){if(value==null)return null;if(typeof value.archive!=='string'||value.archive.length>12*1024*1024||!value.archive.startsWith('UEs'))throw Error('皮肤包无效');const files={};if(!value.images||Object.keys(value.images).length>96)throw Error('皮肤图片无效');for(const[name,base64]of Object.entries(value.images)){if(typeof base64!=='string'||base64.length>3*1024*1024)throw Error('皮肤图片过大');files[name]=new Uint8Array(Buffer.from(base64,'base64'));}const config=skinModel.clean(value.config,files);return {archive:value.archive,config,images:value.images};}
-  invoke(args){if(['speechSynthesize','speechSynthesisCancel'].includes(args?.action)){this.voice ||=new (require('./assistant-voice.cjs').AssistantVoice)();return args.action==='speechSynthesize'?this.voice.synthesize(args):Promise.resolve(this.voice.cancel(args));}if(['speechRecognize','speechCapabilities'].includes(args?.action))return this.speech.request(args);if(args?.action==='speechCancel')return Promise.resolve(this.speech.cancel(args.token));if(args?.action==='feedback'){this.window?.webContents.send('assistant:feedback',{state:String(args.state||'idle'),text:String(args.text||'').slice(0,300)});return Promise.resolve(true);}const operation=this.writes.then(()=>this.perform(args));this.writes=operation.catch(()=>{});return operation;}
-  async perform(args){switch(args.action){
-    case 'state':return {enabled:!!this.window&&!this.window.isDestroyed(),skin:this.skin?{archive:this.skin.archive}:null,error:this.loadError};
-    case 'skinSave':{if(this.loadError)throw Error(this.loadError);const next=this.validateSaved({archive:args.base64,config:args.config,images:args.images});await this.save(next);this.skin=next;await this.refreshPet();return true;}
-    case 'skinReset':await this.save(null);this.skin=null;this.loadError='';await this.refreshPet();return true;
-    case 'templateSave':{const bytes=Buffer.from(String(args.base64||''),'base64');if(bytes.length>8*1024*1024||bytes[0]!==80||bytes[1]!==75)throw Error('模板文件无效');const result=await this.dialog.showSaveDialog(this.getWindow(),{title:'保存皮肤创作模板',defaultPath:'Zenix-皮肤模板.zenixskin',filters:[{name:'Zenix皮肤',extensions:['zenixskin']}]});if(result.canceled)return {saved:false};await fs.writeFile(result.filePath,bytes);return {saved:true};}
-    case 'pet':if(args.enabled===false){this.closePet();return {enabled:false};}await this.open(args);return {enabled:true};
-    case 'configure':this.configure(args);return {enabled:!!this.window&&!this.window.isDestroyed()};
-    default:throw Error('未知助手操作');
-  }}
-  configure(args={}){const next={...this.petSettings};for(const key of ['locked','reduced','music','hidden'])if(typeof args[key]==='boolean')next[key]=args[key];if(['full','light','reduced'].includes(args.motion))next.motion=args.motion;if(Number.isFinite(args.fps))next.fps=Math.min(30,Math.max(1,args.fps));if(Number.isFinite(args.size))next.size=Math.min(220,Math.max(90,args.size));this.petSettings=next;if(next.locked||next.hidden)this.drag.cancel();if(!this.window||this.window.isDestroyed())return;if(next.size)this.window.setSize(Math.max(200,next.size+20),Math.ceil(next.size*4/3)+58);if(next.hidden)this.window.hide();else if(!this.window.isVisible())this.window.showInactive();this.sendOptions();}
-  update(value={}){let changed=false;if(typeof value.playing==='boolean'&&this.playing!==value.playing){this.playing=value.playing;changed=true;}if(['full','light','reduced'].includes(value.motion)&&this.petSettings.motion!==value.motion){this.petSettings.motion=value.motion;changed=true;}if(changed)this.sendOptions();}
-  sendOptions(){if(!this.window||this.window.isDestroyed())return;this.window.webContents.send('assistant:pet-options',{...this.petSettings,playing:this.playing});}
-  async open(args={}){this.configure(args);if(this.window&&!this.window.isDestroyed()){await this.refreshPet();if(!this.petSettings.hidden)this.window.show();return;}const size=Math.min(220,Math.max(90,Number(args.size)||150));const win=new this.BrowserWindow({width:Math.max(200,size+20),height:Math.ceil(size*4/3)+58,transparent:true,frame:false,resizable:false,alwaysOnTop:true,skipTaskbar:true,show:false,webPreferences:{preload:path.join(__dirname,'../assistant-preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,backgroundThrottling:true}});this.window=win;win.on('closed',()=>{for(const token of this.petSpeechTokens)this.speech.cancel(token);this.petSpeechTokens.clear();this.drag.cancel();if(this.window===win)this.window=null;});win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',event=>event.preventDefault());await win.loadFile(path.join(__dirname,'../assistant-pet.html'));if(win.isDestroyed())return;await this.refreshPet();if(!this.petSettings.hidden)win.showInactive();}
-  async refreshPet(){if(!this.window||this.window.isDestroyed())return;this.sendOptions();this.window.webContents.send('assistant:pet-skin',this.skin?{config:this.skin.config,images:this.skin.images}:null);}
-  closePet(){this.drag.cancel();if(this.window&&!this.window.isDestroyed())this.window.close();this.window=null;}
-  close(){this.voice?.close();this.speech.close();this.closePet();}
+  constructor({folder}) {
+    this.folder = folder;
+    this.writes = Promise.resolve();
+    this.speech = new AssistantSpeech();
+    this.figure = {schemaVersion: 2, id: 'zenbot', scale: 0.7, wandering: true};
+    this.settings = {locked: false, reduced: false, motion: 'full', hidden: false};
+    this.karaokeVoiceLocked = false;
+  }
+
+  async loadFigure() {
+    try {
+      const value = JSON.parse(await fs.readFile(path.join(this.folder, 'assistant-figure.v1.json'), 'utf8'));
+      if (!['xingyin', 'zenbot', 'whale'].includes(value.id) || !Number.isFinite(value.scale) || value.scale < 0.45 || value.scale > 1.25) throw Error('invalid');
+      this.figure = {
+        schemaVersion: 2,
+        id: value.id === 'whale' ? 'whale' : 'zenbot',
+        scale: value.scale,
+        wandering: value.schemaVersion === 2 ? value.wandering !== false : true,
+      };
+      if (value.schemaVersion !== 2 || value.id === 'xingyin') await this.saveFigure();
+    } catch (error) {
+      if (error.code !== 'ENOENT') this.figureError = '形象设置无法读取，已保留原文件';
+    }
+  }
+
+  saveFigure() {
+    const value = JSON.stringify(this.figure);
+    this.figureWrites ||= Promise.resolve();
+    const operation = this.figureWrites.then(async () => {
+      if (this.figureError) throw Error(this.figureError);
+      const file = path.join(this.folder, 'assistant-figure.v1.json');
+      const temporary = file + '.tmp';
+      await fs.mkdir(this.folder, {recursive: true});
+      await fs.writeFile(temporary, value, {mode: 0o600});
+      await fs.rename(temporary, file);
+    });
+    this.figureWrites = operation.catch(() => {});
+    return operation;
+  }
+
+  async load() {
+    await this.loadFigure();
+  }
+
+  invoke(args) {
+    if (args?.action === 'karaokeVoiceLock') {
+      this.karaokeVoiceLocked = args.active === true;
+      return Promise.resolve(true);
+    }
+    if (this.karaokeVoiceLocked && args?.action === 'speechRecognize') {
+      return Promise.reject(Error('离开 K 歌房间后即可使用语音'));
+    }
+    if (['speechSynthesize', 'speechSynthesisCancel'].includes(args?.action)) {
+      this.voice ||= new (require('./assistant-voice.cjs').AssistantVoice)();
+      return args.action === 'speechSynthesize' ? this.voice.synthesize(args) : Promise.resolve(this.voice.cancel(args));
+    }
+    if (['speechRecognize', 'speechCapabilities'].includes(args?.action)) return this.speech.request(args);
+    if (args?.action === 'speechCancel') return Promise.resolve(this.speech.cancel(args.token));
+    if (args?.action === 'feedback') {
+      this.feedbackState = String(args.state || 'idle');
+      return Promise.resolve(true);
+    }
+    const operation = this.writes.then(() => this.perform(args));
+    this.writes = operation.catch(() => {});
+    return operation;
+  }
+
+  async perform(args) {
+    switch (args?.action) {
+      case 'figure': {
+        if (!['zenbot', 'whale'].includes(args.figure) || !Number.isFinite(args.scale) || args.scale < 0.45 || args.scale > 1.25) {
+          throw Error('形象参数无效');
+        }
+        const previous = this.figure;
+        this.figure = {
+          schemaVersion: 2,
+          id: args.figure,
+          scale: args.scale,
+          wandering: typeof args.wandering === 'boolean' ? args.wandering : previous.wandering !== false,
+        };
+        try {
+          await this.saveFigure();
+        } catch (error) {
+          this.figure = previous;
+          throw error;
+        }
+        return this.figure;
+      }
+      case 'state':
+        return {enabled: false, skin: null, figure: this.figure, error: this.figureError || ''};
+      case 'pet':
+        return {enabled: false};
+      case 'configure': {
+        const next = {...this.settings};
+        for (const key of ['locked', 'reduced', 'hidden']) {
+          if (typeof args[key] === 'boolean') next[key] = args[key];
+        }
+        if (['full', 'light', 'reduced'].includes(args.motion)) next.motion = args.motion;
+        this.settings = next;
+        return {enabled: false};
+      }
+      default:
+        throw Error('未知助手操作');
+    }
+  }
+
+  update(value = {}) {
+    if (['full', 'light', 'reduced'].includes(value.motion)) this.settings.motion = value.motion;
+  }
+
+  close() {
+    this.voice?.close();
+    this.speech.close();
+  }
 }
-module.exports={Assistant};
+
+module.exports = {Assistant};

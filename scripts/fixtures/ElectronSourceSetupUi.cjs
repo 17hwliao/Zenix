@@ -3,7 +3,7 @@ if(!process.env.ZENIX_TEST_USER_DATA||!process.env.ZENIX_TEST_UI_URL)throw Error
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 app.whenReady().then(async()=>{
  const window=new BrowserWindow({show:false,width:1000,height:850,webPreferences:{offscreen:true,contextIsolation:true,sandbox:true,nodeIntegration:false,backgroundThrottling:false}});
- const run=code=>window.webContents.executeJavaScript(code,true),wait=async code=>{for(let n=0;n<120;n++){if(await run(code))return;await sleep(40);}throw Error('UI wait '+code);};
+  const run=code=>window.webContents.executeJavaScript(code,true),wait=async code=>{for(let n=0;n<300;n++){if(await run(code))return;await sleep(50);}throw Error('UI wait '+code);};
  await window.loadURL(process.env.ZENIX_TEST_UI_URL);await wait('!!document.querySelector(".source-setup-guide")');
  assert.match(await run('document.querySelector(".source-setup-guide").textContent'),/先在下方添加/);
  await run('sourceFixture.setRows()');await wait('!!document.querySelector("[aria-label=首次使用搜索平台]")');

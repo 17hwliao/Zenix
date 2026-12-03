@@ -10,6 +10,7 @@ const AUDIO_EXTENSIONS = new Set(['.mp3', '.flac', '.m4a', '.wav', '.ogg', '.opu
 const LYRIC_EXTENSIONS = ['.lrc', '.vtt', '.ttml', '.qrc', '.yrc', '.krc'];
 const COVER_NAMES = ['cover.png', 'cover.jpg', 'cover.jpeg', 'folder.png', 'folder.jpg', 'folder.jpeg'];
 const KRC_KEY = Buffer.from([0x40, 0x47, 0x61, 0x77, 0x5e, 0x32, 0x74, 0x47, 0x51, 0x36, 0x31, 0x2d, 0xce, 0xd2, 0x6e, 0x69]);
+const zhCollator = new Intl.Collator('zh-CN');
 
 function canonical(filePath) {
   const absolute = path.resolve(filePath);
@@ -71,6 +72,21 @@ class LocalLibrary {
     this.mutation = Promise.resolve();
     this.musicMetadata = null;
     this.loadError = '';
+    this.cachedSnapshot = null;
+    this.epoch = crypto.randomUUID();
+    this.revision = 0;
+  }
+
+  invalidateSnapshot() {
+    this.cachedSnapshot = null;
+  }
+
+  getTrack(id) {
+    if (!/^[a-f0-9]{64}$/.test(String(id || ''))) return null;
+    const record = this.records.get(id);
+    if (!record) return null;
+    const { embeddedLyrics, coverPath, coverMtimeMs, ...track } = record;
+    return track;
   }
 
   async load() {
@@ -99,37 +115,69 @@ class LocalLibrary {
       if (error.code !== 'ENOENT') { this.loadError = '本地曲库无法读取，已保留原文件并停止写入'; throw new Error(this.loadError); }
     }
     this.loaded = true;
+    this.invalidateSnapshot();
     return this.snapshot();
   }
 
   snapshot() {
     if (this.loadError) throw new Error(this.loadError);
-    const tracks = [...this.records.values()]
-      .map(({ embeddedLyrics, coverPath, coverMtimeMs, ...track }) => track)
-      .sort((a, b) => a.artist.localeCompare(b.artist, 'zh-CN') || a.album?.localeCompare(b.album || '', 'zh-CN') || a.title.localeCompare(b.title, 'zh-CN'));
-    const roots = this.roots.map((root) => ({
-      path: root,
-      name: path.basename(root) || root,
-      trackCount: tracks.filter((track) => inside(root, track.path)).length,
-    }));
-    return { tracks, roots, playlists: this.playlists.map((playlist) => ({ ...playlist, trackIds: [...playlist.trackIds] })), looseFiles: [...this.looseFiles] };
+    if (!this.cachedSnapshot) {
+      const tracks = [...this.records.values()]
+        .map(({ embeddedLyrics, coverPath, coverMtimeMs, ...track }) => track)
+        .sort((a, b) => zhCollator.compare(a.artist, b.artist) || zhCollator.compare(a.album || '', b.album || '') || zhCollator.compare(a.title, b.title));
+      const roots = this.roots.map((root) => ({
+        path: root,
+        name: path.basename(root) || root,
+        trackCount: tracks.filter((track) => inside(root, track.path)).length,
+      }));
+      this.cachedSnapshot = { tracks, roots };
+    }
+    return {
+      epoch: this.epoch,
+      revision: this.revision,
+      tracks: this.cachedSnapshot.tracks,
+      roots: this.cachedSnapshot.roots,
+      playlists: this.playlists.map((playlist) => ({ ...playlist, trackIds: [...playlist.trackIds] })),
+      looseFiles: [...this.looseFiles],
+    };
   }
 
-  async save() {
+  async save({ preserveTrackSnapshot = false, playlists = this.playlists } = {}) {
     if (this.loadError) throw new Error(this.loadError);
+    if (!preserveTrackSnapshot) this.invalidateSnapshot();
     const payload = JSON.stringify({
       version: 1,
       roots: this.roots,
       looseFiles: this.looseFiles,
-      playlists: this.playlists,
+      playlists,
       records: [...this.records.values()],
     });
     const temporary = `${this.dataFile}.${process.pid}.tmp`;
     await fsp.writeFile(temporary, payload, 'utf8');
     await fsp.rename(temporary, this.dataFile);
+    this.playlists = playlists;
+    const baseRevision = this.revision;
+    this.revision += 1;
     const snapshot = this.snapshot();
-    this.publish('library:changed', snapshot);
+    this.publish('library:changed', preserveTrackSnapshot
+      ? { kind: 'playlists', epoch: this.epoch, baseRevision, revision: this.revision, playlists: snapshot.playlists }
+      : snapshot);
     return snapshot;
+  }
+
+  async mutatePlaylists(mutation) {
+    let snapshot;
+    switch (mutation?.action) {
+      case 'create': snapshot = await this.createPlaylist(mutation.name); break;
+      case 'rename': snapshot = await this.renamePlaylist(mutation.id, mutation.name); break;
+      case 'delete': snapshot = await this.deletePlaylist(mutation.id); break;
+      case 'setTracks': snapshot = await this.setPlaylistTracks(mutation.id, mutation.trackIds); break;
+      default: throw new Error('未知歌单操作');
+    }
+    return {
+      kind: 'playlists', epoch: snapshot.epoch, baseRevision: snapshot.revision - 1,
+      revision: snapshot.revision, playlists: snapshot.playlists,
+    };
   }
 
   exclusive(operation) {
@@ -412,23 +460,24 @@ class LocalLibrary {
   async editPlaylist(operation) {
     return this.exclusive(async () => {
       await this.load();
-      operation();
-      return this.save();
+      const playlists = this.playlists.map(playlist => ({ ...playlist, trackIds: [...playlist.trackIds] }));
+      operation(playlists);
+      return this.save({ preserveTrackSnapshot: true, playlists });
     });
   }
 
   createPlaylist(name) {
-    return this.editPlaylist(() => {
+    return this.editPlaylist(playlists => {
       const trimmed = String(name || '').trim().slice(0, 100);
       if (!trimmed) throw new Error('歌单名称不能为空');
       const now = Date.now();
-      this.playlists.push({ id: crypto.randomUUID(), name: trimmed, trackIds: [], createdAt: now, updatedAt: now });
+      playlists.push({ id: crypto.randomUUID(), name: trimmed, trackIds: [], createdAt: now, updatedAt: now });
     });
   }
 
   renamePlaylist(id, name) {
-    return this.editPlaylist(() => {
-      const playlist = this.playlists.find((item) => item.id === id);
+    return this.editPlaylist(playlists => {
+      const playlist = playlists.find((item) => item.id === id);
       if (!playlist) throw new Error('歌单不存在');
       const trimmed = String(name || '').trim().slice(0, 100);
       if (!trimmed) throw new Error('歌单名称不能为空');
@@ -438,14 +487,16 @@ class LocalLibrary {
   }
 
   deletePlaylist(id) {
-    return this.editPlaylist(() => {
-      this.playlists = this.playlists.filter((item) => item.id !== id);
+    return this.editPlaylist(playlists => {
+      for (let index = playlists.length - 1; index >= 0; index--) {
+        if (playlists[index].id === id) playlists.splice(index, 1);
+      }
     });
   }
 
   setPlaylistTracks(id, trackIds) {
-    return this.editPlaylist(() => {
-      const playlist = this.playlists.find((item) => item.id === id);
+    return this.editPlaylist(playlists => {
+      const playlist = playlists.find((item) => item.id === id);
       if (!playlist) throw new Error('歌单不存在');
       playlist.trackIds = [...new Set(trackIds.filter((trackId) => this.records.has(trackId)))];
       playlist.updatedAt = Date.now();
@@ -471,8 +522,8 @@ class LocalLibrary {
         if (id) trackIds.push(id);
       }
       const now = Date.now();
-      this.playlists.push({ id: crypto.randomUUID(), name: fileTitle(filePath), trackIds, createdAt: now, updatedAt: now });
-      return this.save();
+      const playlists = [...this.playlists, { id: crypto.randomUUID(), name: fileTitle(filePath), trackIds, createdAt: now, updatedAt: now }];
+      return this.save({ preserveTrackSnapshot: true, playlists });
     });
   }
 

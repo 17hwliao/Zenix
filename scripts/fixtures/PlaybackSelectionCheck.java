@@ -61,6 +61,9 @@ public final class PlaybackSelectionCheck {
         PlaybackSelectionCheck paused=fixture("custom",true);paused.select(0,false);
         check(!paused.wanted&&paused.localStarts==0&&paused.resolutions==0,"paused selection does not resolve or play");
         check(!paused.player.hasMedia&&paused.player.clears==1,"paused selection clears old decoder metadata");
+        PlaybackSelectionCheck blocked=fixture("custom",true);blocked.queue=new JSONArray().put(Json.obj("id","blocked","title","Blocked","artist","Artist","source","local","availability","unavailable"));blocked.resumePosition=9_000;blocked.select(0,true);
+        check(!blocked.player.hasMedia&&blocked.player.clears==1&&blocked.player.stops==1,"unavailable queue item clears both old decoder state and media");
+        check(blocked.resumePosition==0&&!blocked.wanted&&blocked.localStarts==0&&blocked.resolutions==0,"unavailable queue item cannot expose a stale clock or start playback");
         PlaybackSelectionCheck unavailable=fixture("custom",false);unavailable.queue.put(Json.obj("id","second","source","custom")).put(Json.obj("id","third","source","custom"));unavailable.select(0);
         check(unavailable.skipUnavailableReplacement()&&unavailable.index==1,"automatic failure advances to next song");
         check(unavailable.skipUnavailableReplacement()&&unavailable.index==2,"second failure advances once");

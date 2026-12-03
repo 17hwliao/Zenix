@@ -6,13 +6,46 @@ const { cleanPayload, mergePersonal, mergeStats, restoreTrack } = require('../sr
 const { mergeSearchGroups, queueForSelection } = require('../src/core/searchGroups.cjs');
 const { redact } = require('../src/core/sourceDiagnostics.cjs');
 const { SourceDiagnostics } = require('../electron/runtime/source-diagnostics.cjs');
+
+test('production core startup and updates are independent of delayed optional model settings', { skip: process.platform !== 'win32' }, async t => {
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'zenix-startup-readiness-'));
+  t.after(() => fs.rm(folder, { recursive: true, force: true }));
+  const records = Array.from({ length: 20000 }, (_, index) => ({ id: require('node:crypto').createHash('sha256').update(String(index)).digest('hex'), title: `Generated ${index}`, artist: 'Fixture', path: path.join(folder, `${index}.mp3`), source: 'local' }));
+  await fs.writeFile(path.join(folder, 'library.json'), JSON.stringify({ version: 1, records }));
+  await fs.writeFile(path.join(folder, 'offline-tasks.json'), JSON.stringify({ schema: 1, tasks: [], policy: { audio: 'never', lyrics: 'never', artwork: 'never', preload: 'never' } }));
+  const env = { ...process.env, ZENIX_TEST_USER_DATA: folder };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const { stdout } = await promisify(execFile)(require('electron'), [path.join(__dirname, 'fixtures/ElectronStartupReadiness.cjs')], { env, windowsHide: true, timeout: 35000 });
+  assert.match(stdout, /STARTUP_READINESS_PASS/);
+  t.diagnostic(stdout.match(/STARTUP_IPC_METRICS (.+)/)?.[1] || 'IPC metrics missing');
+});
 const { PersonalStore } = require('../electron/personal.cjs');
-const { ListeningStore } = require('../electron/runtime/listening-store.cjs');
+const { ListeningStore, renameWithRetry } = require('../electron/runtime/listening-store.cjs');
 const { BackupManager } = require('../electron/runtime/backup-manager.cjs');
 const song = { id: 'source:a:1', providerId: 'a', remoteId: '1', title: '银河', artist: '测试歌手', album: '专辑', duration: 120, source: 'custom', audioUrl: 'https://private.example/audio?token=private-secret', path: 'C:/private/song.mp3', headers: { Authorization: 'private-secret' } };
 const personal = () => ({ liked: [], favorites: [], history: [], playlists: [] });
 const stats = () => ({ startedAt: 10, tracks: { aaaaaaaaaaaaaaaaaaaaaaaa: { title: song.title, artist: song.artist } }, days: { '2026-10-11': { date: '2026-10-11', seconds: 60, plays: 1, tracks: { aaaaaaaaaaaaaaaaaaaaaaaa: { seconds: 60, plays: 1 } } } } });
 async function temporary(t) { const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'zenix-reliability-')); t.after(() => fs.rm(folder, { recursive: true, force: true })); return folder; }
+
+test('listening stats retry only transient Windows rename locks before publishing new data', async t => {
+  const folder = await temporary(t), source = path.join(folder, 'listening-stats.json.tmp'), target = path.join(folder, 'listening-stats.json');
+  await fs.writeFile(source, '{"recorded":true}');
+  const originalRename = fs.rename;
+  let attempts = 0;
+  fs.rename = async (...args) => {
+    attempts += 1;
+    if (attempts < 3) {
+      const error = new Error('synthetic Windows sharing violation');
+      error.code = 'EPERM';
+      throw error;
+    }
+    return originalRename(...args);
+  };
+  t.after(() => { fs.rename = originalRename; });
+  await renameWithRetry(source, target);
+  assert.equal(attempts, 3);
+  assert.equal(await fs.readFile(target, 'utf8'), '{"recorded":true}');
+});
 
 test('actual-use diagnostics separate address resolution from audible playback; bounded and redacted', async t => {
   const folder = await temporary(t), diagnostics = new SourceDiagnostics(folder); await diagnostics.load();

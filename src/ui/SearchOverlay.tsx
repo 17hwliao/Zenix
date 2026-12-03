@@ -8,6 +8,7 @@ import type { TrackView } from './types';
 import type { AppearanceBackground, InstalledSource } from '../core/types';
 import type { MusicSearch } from './useMusicSearch';
 import PersonalBackdrop from './PersonalBackdrop';
+import {useDialogFocus} from './useDialogFocus';
 
 type Props = {
   query: string;
@@ -22,6 +23,7 @@ type Props = {
 
 export default function SearchOverlay({ query, onQueryChange, search, onPlayTrack, onShowResults, onClose, onOpenSources, background }: Props) {
   const { enabled, selected, setSelected, pages, keyword, localResults, playableTracks, sourcesError, loadMore } = search;
+  const dialog = useDialogFocus<HTMLDivElement>(true,onClose);
   const renderTracks = (tracks: TrackView[], source?: InstalledSource) => <div className="yz-search-result-list">{tracks.map((track, index) => <div className="yz-search-result-row" key={track.id}>
     <button className="yz-search-result-play" disabled={Boolean(source && !source.manifest.capabilities.includes('resolvePlayback'))} title={source && !source.manifest.capabilities.includes('resolvePlayback') ? '此源仅支持浏览' : '播放歌曲'} onClick={() => { onPlayTrack(track, playableTracks); onClose(); }}>
       <span className="yz-search-result-index">{String(index + 1).padStart(2, '0')}</span><CoverArt title={track.title} coverUrl={trackCoverUrl(track)} />
@@ -31,11 +33,11 @@ export default function SearchOverlay({ query, onQueryChange, search, onPlayTrac
   </div>)}</div>;
   return <>
     <button className="yz-search-dismiss" onClick={keyword ? onShowResults : onClose} aria-label={keyword ? '查看搜索结果贴纸' : '关闭搜索'} tabIndex={-1} />
-    <div className="yz-search-overlay" role="dialog" aria-label="搜索音乐">
+    <div ref={dialog} className="yz-search-overlay" role="dialog" aria-modal="true" aria-label="搜索音乐" tabIndex={-1}>
       <PersonalBackdrop background={background ?? null} scene="search" />
       <div className="yz-search-top">
         <form onSubmit={event => { event.preventDefault(); rememberSearch(query); if (keyword) onShowResults(); }} className="yz-search-large"><Search size={20} />
-          <input autoFocus value={query} onChange={event => onQueryChange(event.target.value)} placeholder="搜索音乐" aria-label="搜索音乐" />
+          <input autoFocus value={query} onChange={event => onQueryChange(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && event.nativeEvent.isComposing) event.preventDefault(); }} placeholder="搜索音乐" aria-label="搜索音乐" />
           <button type="submit" title="查看搜索结果" aria-label="搜索"><Search size={18} /></button>
         </form>
         <button className="yz-search-close" onClick={onClose} title="关闭搜索" aria-label="关闭搜索"><X size={20} /></button>
@@ -49,11 +51,12 @@ export default function SearchOverlay({ query, onQueryChange, search, onPlayTrac
       <div className="yz-search-results">
         {!keyword && <div className="yz-search-status">输入歌名、歌手或专辑开始搜索</div>}
         {sourcesError && <div className="yz-search-status" role="status">{sourcesError}</div>}
-        {keyword && enabled.length === 0 && selected !== 'local' && <div className="yz-search-status"><span>尚未添加音乐源</span><button onClick={onOpenSources}>添加音乐源</button></div>}
+        {keyword && !sourcesError && enabled.length === 0 && selected !== 'local' && <div className="yz-search-status"><span>尚未添加音乐源</span><button onClick={onOpenSources}>添加音乐源</button></div>}
         {keyword && selected !== 'local' && enabled.filter(source => selected === 'all' || selected === source.id).map(source => {
           const page = pages[source.id];
           return <section className="yz-search-source-group" key={source.id}><h3>{source.manifest.name}<small>{!page || page.loading ? '搜索中…' : page.items.length ? `${page.items.length} 首` : ''}</small></h3>
             {page?.items.length ? renderTracks(page.items, source) : <div className="yz-search-source-empty">{page?.error || (!page || page.loading ? '正在获取结果…' : '暂无结果')}{page?.error && <button onClick={onOpenSources}>检查音源与搜索平台</button>}</div>}
+            {page?.items.length && page.error ? <div className="yz-search-source-empty" role="alert">{page.error}</div> : null}
             {page?.nextCursor && <button className="yz-search-more" disabled={page.loading} onClick={() => loadMore(source)}>{page.loading ? '加载中…' : '加载更多'}</button>}
           </section>;
         })}

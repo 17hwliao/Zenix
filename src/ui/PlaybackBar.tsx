@@ -4,6 +4,7 @@ import { trackCoverUrl } from '../core/trackCover';
 import TrackQuickActions from './TrackQuickActions';
 import { usePlayerBarGesture } from './usePlayerBarGesture';
 import { formatTime } from './library';
+import { usePlaybackPosition } from '../core/usePlaybackClock';
 import type { TrackView, RepeatMode } from './types';
 import type { PersonalState } from '../core/types';
 const QUALITY_LABELS: Record<string, string> = { standard: '标准', high: '高音质', lossless: '无损', offline: '离线' };
@@ -42,8 +43,9 @@ export default function PlaybackBar(props: PlaybackBarProps) {
     onTogglePlay, onPrevious, onNext, onSeek, onVolumeChange, onToggleMute,
     onToggleShuffle, onCycleRepeat, onOpenPlayer, onExpandPlayer, onOpenQueue,
   } = props;
+  const livePosition = usePlaybackPosition(position);
   const total = duration || track.duration || 0;
-  const progress = total ? Math.min(100, Math.max(0, (position / total) * 100)) : 0;
+  const progress = total ? Math.min(100, Math.max(0, (livePosition / total) * 100)) : 0;
   const open = usePlayerBarGesture(onOpenPlayer, onExpandPlayer);
 
   return (
@@ -70,14 +72,14 @@ export default function PlaybackBar(props: PlaybackBarProps) {
         </div>
       </div>
       <div className="yz-playerbar-detail">
-        <span>{formatTime(position)}</span>
+        <span>{formatTime(livePosition)}</span>
         <input
           className="yz-range yz-seek"
           type="range"
           min="0"
           max={Math.max(total, 1)}
           step="0.1"
-          value={Math.min(position, Math.max(total, 1))}
+          value={Math.min(livePosition, Math.max(total, 1))}
           onChange={event => onSeek(Number(event.target.value))}
           aria-label="播放进度"
           style={{ '--range-fill': `${progress}%` } as React.CSSProperties}

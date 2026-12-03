@@ -15,6 +15,7 @@ final class ZenixRuntime {
     final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService snapshots=Executors.newSingleThreadExecutor();
     private long publishedRevision=-1;private boolean emitQueued,fullPending,emitAgain;
+    private String lastProgress="";
     private final java.util.List<java.util.function.Consumer<com.getcapacitor.JSObject>> snapshotReplies=new java.util.ArrayList<>();
     private final java.util.List<java.util.function.Consumer<Exception>> snapshotErrors=new java.util.ArrayList<>();
     private final Context context; volatile PlaybackService service; volatile LyricOverlayService overlay;
@@ -23,13 +24,13 @@ final class ZenixRuntime {
     private ZenixRuntime(Context context){this.context=context.getApplicationContext();store=new PrivateStore(context);sources=new MusicSources(context,store);companion=new CompanionTools(this.context,this);personalFeatures=new PersonalFeatures(store);offlineTasks=new OfflineTasks(this.context,this);assistant=new AssistantFeatures(this.context);work.execute(sources::pruneMetadata);}
     void attach(PlaybackService service){this.service=service;}
     void detach(PlaybackService service){if(this.service==service)this.service=null;}
-    void observe(ZenixNativePlugin plugin,boolean active){if(observer!=plugin||active&&!visible)publishedRevision=-1;observer=plugin;visible=active;main.removeCallbacks(tick);main.removeCallbacks(trimSources);if(active){emit();main.post(tick);}else main.postDelayed(trimSources,30000);}
-    void removeObserver(ZenixNativePlugin plugin){if(observer==plugin){observer=null;visible=false;main.removeCallbacks(tick);main.removeCallbacks(trimSources);main.postDelayed(trimSources,30000);}}
+    void observe(ZenixNativePlugin plugin,boolean active){if(observer!=plugin||active&&!visible){publishedRevision=-1;lastProgress="";}observer=plugin;visible=active;main.removeCallbacks(tick);main.removeCallbacks(trimSources);if(active){emit();main.post(tick);}else main.postDelayed(trimSources,30000);}
+    void removeObserver(ZenixNativePlugin plugin){if(observer==plugin){observer=null;visible=false;lastProgress="";main.removeCallbacks(tick);main.removeCallbacks(trimSources);main.postDelayed(trimSources,30000);}}
     // Decoders and foreground playback belong to PlaybackService. Retire only
     // idle script WebViews; the next source request recreates them on demand.
     private final Runnable trimSources=this::scheduleSourceTrim;
     private void scheduleSourceTrim(){work.execute(() -> {if(!visible)sources.trimIdle();});}
-    private final Runnable tick=new Runnable(){@Override public void run(){if(!visible||observer==null)return;if(service!=null)observer.publish(Json.obj("storageError",store.error(),"playback",service.progress(),"cache",service.cacheStats()));main.postDelayed(this,750);}};
+    private final Runnable tick=new Runnable(){@Override public void run(){if(!visible||observer==null)return;PlaybackService player=service;if(player!=null){JSONObject progress=player.progress();String signature=progress.toString();if(!signature.equals(lastProgress)){lastProgress=signature;observer.publishProgress(progress);}}main.postDelayed(this,750);}};
     void ensureService(){context.startService(new Intent(context,PlaybackService.class));}
     JSONObject overlayStatus(){if(overlay!=null)return overlay.status();JSONObject settings=store.object("overlay");if(settings==null)settings=Json.obj("locked",false,"compact",false,"fontSize",20,"color","#c5e9ff");Json.put(settings,"enabled",false);Json.put(settings,"permitted",LyricOverlayService.allowed(context));return settings;}
     JSONObject dynamicSnapshot(){JSONObject playback=service==null?Json.obj("playing",false,"position",0,"duration",0,"volume",.75,"muted",false,"shuffle",false,"repeat","all","queue",new JSONArray(),"queueIndex",-1):service.state();return Json.obj("storageError",store.error(),"roaming",service==null?Json.obj("active",false,"phase","idle","message","","discovered",0,"tracks",new JSONArray()):service.roamingState(),"overlay",overlayStatus(),"playback",playback,"cache",service==null?Json.obj("usedBytes",0,"enabled",true,"limitMiB",store.integer("cacheLimitMiB",512)):service.cacheStats());}

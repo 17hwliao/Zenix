@@ -17,9 +17,10 @@ class SourceRunner {
   acquire() { this.leases += 1; clearTimeout(this.idleTimer); }
   release() {
     this.leases = Math.max(0, this.leases - 1);
-    if (this.leases || this.pending.size) return;
+    if (this.destroyed || this.leases || this.pending.size) return;
     for (const controller of this.networkRequests) controller.abort();
     this.networkRequests.clear();
+    if (!this.window) return;
     clearTimeout(this.idleTimer);
     this.idleTimer = setTimeout(() => { if (!this.leases && !this.pending.size) this.destroy(); }, 20000);
     this.idleTimer.unref();
@@ -42,6 +43,7 @@ class SourceRunner {
     contents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     contents.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (_details, callback) => callback({ cancel: true }));
     contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    contents.once('render-process-gone', () => this.destroy());
     contents.on('will-navigate', event => event.preventDefault());
     this.window.on('closed', () => {
       clearTimeout(this.idleTimer);
@@ -90,8 +92,12 @@ class SourceRunner {
     this.destroyed = true;
     this.rejectReady?.(new Error("音乐源已取消"));
     clearTimeout(this.idleTimer);
+    this.idleTimer = null;
+    for (const pending of this.pending.values()) pending.reject(new Error("音乐源已取消"));
+    this.pending.clear();
     for (const controller of this.networkRequests) controller.abort(); this.networkRequests.clear();
     if (this.manager.runners.get(this.key) === this) this.manager.runners.delete(this.key);
+    if (this.window) this.manager.byContents.delete(this.window.webContents.id);
     if (this.window && !this.window.isDestroyed()) this.window.destroy();
   }
 }

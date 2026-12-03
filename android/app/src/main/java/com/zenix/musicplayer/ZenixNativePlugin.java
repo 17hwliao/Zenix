@@ -21,18 +21,35 @@ public class ZenixNativePlugin extends Plugin {
     private AppUpdates updates;
     private AssistantSpeech assistantVoice;
     private AssistantModel assistantModel;
+    private KaraokeAudio karaokeAudio;
+    private KaraokeAudio karaokeProbe;
     private final java.util.concurrent.ExecutorService assistantModelWork=new java.util.concurrent.ThreadPoolExecutor(2,2,0L,java.util.concurrent.TimeUnit.MILLISECONDS,new java.util.concurrent.ArrayBlockingQueue<>(8));
     private final RemoteClient remoteClient=new RemoteClient();
+    private final KaraokeSocket karaokeSocket=new KaraokeSocket();
     private final java.util.concurrent.ExecutorService replacementWork=java.util.concurrent.Executors.newSingleThreadExecutor();
     private java.util.concurrent.FutureTask<Void> replacementTask;private String replacementToken="";
     private final java.util.Set<String> cancelledReplacements=new java.util.LinkedHashSet<>();
     private final java.util.concurrent.ExecutorService remoteWork=new java.util.concurrent.ThreadPoolExecutor(1,1,0L,java.util.concurrent.TimeUnit.MILLISECONDS,new java.util.concurrent.ArrayBlockingQueue<>(4));
-    @Override public void load(){runtime=ZenixRuntime.get(getContext());assistantModel=new AssistantModel(getContext());runtime.ensureService();runtime.observe(this,true);}
+    @Override public void load(){
+        runtime=ZenixRuntime.get(getContext());
+        assistantModel=new AssistantModel(getContext());
+        assistantModel.attachments(new AssistantAttachments(getContext()));
+        assistantModel.observe(value -> notifyListeners("assistantModelDelta", new JSObject().put("requestId", value.optString("requestId")).put("revision", value.optString("revision")).put("text", value.optString("text"))));
+        karaokeAudio=new KaraokeAudio(getContext(),runtime,event->notifyListeners("karaokeAudioStatus",
+            new JSObject().put("round",event.optString("round")).put("state",event.optString("state"))
+                .put("message",event.optString("message")).put("positionMs",event.optLong("positionMs"))));
+        karaokeProbe=new KaraokeAudio(getContext(),runtime,event->{},true);
+        runtime.ensureService();
+        runtime.observe(this,true);
+    }
     @Override protected void handleOnResume(){runtime.observe(this,true);openAssistant(getActivity().getIntent());}
     @Override protected void handleOnPause(){runtime.observe(this,false);if(assistantVoice!=null){assistantVoice.cancel(null);assistantVoice.stopSpeaking();}}
-    @Override protected void handleOnDestroy(){if(assistantModel!=null)assistantModel.close();assistantModelWork.shutdownNow();if(assistantVoice!=null)assistantVoice.close();runtime.removeObserver(this);if(replacementTask!=null)replacementTask.cancel(true);runtime.sources.cancelReplacement();replacementWork.shutdownNow();remoteClient.close();remoteWork.shutdownNow();if(updates!=null){updates.cancel();updates.worker.shutdown();}}
+    @Override protected void handleOnStop(){if(karaokeAudio!=null)karaokeAudio.foreground(false);if(karaokeProbe!=null)karaokeProbe.foreground(false);}
+    @Override protected void handleOnStart(){if(karaokeAudio!=null)karaokeAudio.foreground(true);if(karaokeProbe!=null)karaokeProbe.foreground(true);}
+    @Override protected void handleOnDestroy(){if(karaokeAudio!=null)karaokeAudio.destroy();if(karaokeProbe!=null)karaokeProbe.destroy();karaokeSocket.destroy();if(assistantModel!=null)assistantModel.close();assistantModelWork.shutdownNow();if(assistantVoice!=null)assistantVoice.close();runtime.removeObserver(this);if(replacementTask!=null)replacementTask.cancel(true);runtime.sources.cancelReplacement();replacementWork.shutdownNow();remoteClient.close();remoteWork.shutdownNow();if(updates!=null){updates.cancel();updates.worker.shutdown();}}
     void publish(JSONObject state){try{notifyListeners("snapshot",new JSObject(state.toString()));}catch(Exception ignored){}}
     void publishPrepared(JSObject state){notifyListeners("snapshot",state);}
+    void publishProgress(JSONObject progress){try{notifyListeners("playbackProgress",new JSObject(progress.toString()));}catch(Exception ignored){}}
     private void result(PluginCall call,Object value){JSObject response=new JSObject();response.put("value",value==null?JSONObject.NULL:value);call.resolve(response);}
     private void openAssistant(Intent intent){if(intent!=null&&intent.getBooleanExtra("zenix.openAssistant",false)){intent.removeExtra("zenix.openAssistant");notifyListeners("assistantOpen",new JSObject(),true);}}
     @Override protected void handleOnNewIntent(Intent intent){openAssistant(intent);}
@@ -42,6 +59,38 @@ public class ZenixNativePlugin extends Plugin {
     @ActivityCallback private void featureTextSaved(PluginCall call,ActivityResult returned){if(call==null)return;Intent data=returned.getData();if(returned.getResultCode()!=Activity.RESULT_OK||data==null||data.getData()==null){result(call,Json.obj("saved",false));return;}runtime.work.execute(()->{try{String text=call.getObject("payload",new JSObject()).optString("text");byte[] bytes=text.getBytes(StandardCharsets.UTF_8);if(bytes.length>12*1024*1024)throw new IOException("导出内容超过12 MiB");try(OutputStream output=getContext().getContentResolver().openOutputStream(data.getData(),"wt")){if(output==null)throw new IOException("无法保存文件");output.write(bytes);}result(call,Json.obj("saved",true));}catch(Exception error){call.reject(Json.message(error));}});}
     @PluginMethod public void invoke(PluginCall call){
         String action=call.getString("action","");JSONObject args=call.getObject("payload",new JSObject());
+        if(action.equals("backReady")){
+            if(getActivity() instanceof MainActivity)((MainActivity)getActivity()).setWebBackReady(args.optBoolean("ready",false));
+            result(call,true);return;
+        }
+        if(action.equals("karaokeProbe")){
+            runtime.main.post(()->{
+                String operation=args.optString("operation"), round=args.optString("round");
+                if(!round.matches("solo-probe:[a-fA-F0-9-]{36}")||(!operation.equals("probe")&&!operation.equals("stop"))){call.reject("练唱验证请求无效");return;}
+                JSONObject probe=Json.copy(args);
+                Json.put(probe,"operation",operation.equals("probe")?"play":"stop");
+                karaokeProbe.invoke(probe,error->{
+                    if(error==null)result(call,operation.equals("probe")?Json.obj("durationMs",karaokeProbe.decodedDurationMs()):true);
+                    else call.reject(Json.message(error));
+                });
+            });
+            return;
+        }
+        if(action.equals("karaokeAudio")){
+            runtime.main.post(()->{
+                if(args.optString("operation").equals("status")){
+                    try{result(call,karaokeAudio.status(args));}catch(Exception error){call.reject(Json.message(error));}
+                    return;
+                }
+                karaokeAudio.invoke(args,error->{if(error==null)result(call,true);else call.reject(Json.message(error));});
+            });
+            return;
+        }
+        if(action.equals("karaokeNetwork")){
+            try{result(call,karaokeSocket.invoke(args,event->notifyListeners("karaokeNetwork",event)));}
+            catch(Exception error){call.reject(Json.message(error));}
+            return;
+        }
         if(action.equals("assistantModel")){
             if(args.optString("action").equals("cancel")){
                 try{result(call,assistantModel.invoke(args));}catch(Exception error){call.reject(Json.message(error));}
@@ -64,9 +113,9 @@ public class ZenixNativePlugin extends Plugin {
         }
         if(action.equals("remote")){try{remoteWork.execute(()->{try{result(call,remoteClient.invoke(args));}catch(Exception error){call.reject(Json.message(error));}});}catch(java.util.concurrent.RejectedExecutionException error){call.reject("遥控正在处理请求，请稍后重试");}return;}
         if(action.equals("collaboration")){try{remoteWork.execute(()->{try{JSONObject request=Json.copy(args);String operation=args.optString("action");Json.put(request,"operation",java.util.Set.of("connect","status","disconnect").contains(operation)?operation:"collaboration");result(call,remoteClient.invoke(request));}catch(Exception error){call.reject(Json.message(error));}});}catch(java.util.concurrent.RejectedExecutionException error){call.reject("连接正在处理请求，请稍后重试");}return;}
-        if(action.equals("handoffPrepare")){runtime.main.post(()->{try{if(runtime.service==null)throw new Exception("播放器正在启动");runtime.service.prepareHandoff(args);result(call,runtime.dynamicSnapshot());runtime.emit();}catch(Exception error){call.reject(Json.message(error));}});return;}
+        if(action.equals("handoffPrepare")){runtime.main.post(()->{try{if(runtime.service==null)throw new Exception("播放器正在启动");runtime.service.prepareHandoff(args);result(call,true);}catch(Exception error){call.reject(Json.message(error));}});return;}
         if(action.equals("playbackFeature")){runtime.main.post(()->{try{PlaybackService player=runtime.service;if(player==null)throw new Exception("播放器正在启动，请稍后重试");result(call,player.playbackFeature(args));runtime.emit();}catch(Exception error){call.reject(Json.message(error));}});return;}
-        if(action.equals("cacheClear")){runtime.main.post(()->{PlaybackService service=runtime.service;if(service==null||service.state().optBoolean("playWhenReady")){call.reject("请先暂停播放再清理缓存");return;}runtime.work.execute(()->{try{runtime.offlineTasks.pauseForCacheClear().get();runtime.main.post(()->{try{service.clearCache(error->{runtime.offlineTasks.endCacheClear();if(error!=null)call.reject(Json.message(error));else result(call,runtime.dynamicSnapshot());});}catch(Exception error){runtime.offlineTasks.endCacheClear();call.reject(Json.message(error));}});}catch(Exception error){runtime.offlineTasks.endCacheClear();call.reject(Json.message(error));}});});return;}
+        if(action.equals("cacheClear")){runtime.main.post(()->{PlaybackService service=runtime.service;if(service==null||service.state().optBoolean("playWhenReady")){call.reject("请先暂停播放再清理缓存");return;}runtime.work.execute(()->{try{runtime.offlineTasks.pauseForCacheClear().get();runtime.main.post(()->{try{service.clearCache(error->{runtime.offlineTasks.endCacheClear();if(error!=null)call.reject(Json.message(error));else result(call,true);});}catch(Exception error){runtime.offlineTasks.endCacheClear();call.reject(Json.message(error));}});}catch(Exception error){runtime.offlineTasks.endCacheClear();call.reject(Json.message(error));}});});return;}
         if(action.equals("exportSourceBundle")) {
             Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("application/octet-stream");intent.putExtra(Intent.EXTRA_TITLE,"Zenix-音乐源.zenixsources");startActivityForResult(call,intent,"sourceBundleSaved");return;
         }
@@ -121,8 +170,8 @@ public class ZenixNativePlugin extends Plugin {
         if(java.util.Set.of("replacementPolicyRefresh","play","toggle","seek","next","previous","mode","volume","removeQueue","queueEdit","lyricsConfigure","audioConfigure","cacheConfigure","cacheClear","snapshot","roamingStart","roamingStop","roamingRetry","roamingPlay").contains(action)) {
             getActivity().runOnUiThread(() -> {try {
                 PlaybackService player=runtime.service;if(player==null){runtime.ensureService();call.reject("播放器正在启动，请稍后重试");return;}
-                switch(action){case "replacementPolicyRefresh":player.refreshReplacementPolicy(args);break;case "roamingStart":case "roamingStop":case "roamingRetry":case "roamingPlay":player.roamingCommand(action,args);break;case "play":player.setQueue(args.getJSONArray("tracks"),args.optInt("index",0));break;case "toggle":player.toggle();break;case "seek":player.seek(args.optDouble("seconds"),args.optJSONObject("expected"));break;case "next":player.advance(1);break;case "previous":player.advance(-1);break;case "mode":player.mode(args);break;case "volume":player.volume(args.optDouble("value"));break;case "queueEdit":player.editQueue(args);break;case "lyricsConfigure":player.configureLyrics(args);break;case "audioConfigure":player.configureAudio(args);break;case "removeQueue":player.remove(args.getString("id"));break;case "cacheConfigure":player.configureCache(args);break;case "cacheClear":player.clearCache(error->{if(error!=null)call.reject(Json.message(error));else result(call,runtime.dynamicSnapshot());});return;case "snapshot":runtime.snapshot(value->result(call,value),error->call.reject(Json.message(error)));return;}
-                result(call,runtime.dynamicSnapshot());runtime.emit();
+                switch(action){case "replacementPolicyRefresh":player.refreshReplacementPolicy(args);break;case "roamingStart":case "roamingStop":case "roamingRetry":case "roamingPlay":player.roamingCommand(action,args);break;case "play":player.setQueue(args.getJSONArray("tracks"),args.optInt("index",0));break;case "toggle":player.toggle();break;case "seek":player.seek(args.optDouble("seconds"),args.optJSONObject("expected"));break;case "next":player.advance(1);break;case "previous":player.advance(-1);break;case "mode":player.mode(args);break;case "volume":player.volume(args.optDouble("value"));break;case "queueEdit":player.editQueue(args);break;case "lyricsConfigure":player.configureLyrics(args);break;case "audioConfigure":player.configureAudio(args);break;case "removeQueue":player.remove(args.getString("id"));break;case "cacheConfigure":player.configureCache(args);break;case "cacheClear":player.clearCache(error->{if(error!=null)call.reject(Json.message(error));else result(call,true);});return;case "snapshot":runtime.snapshot(value->result(call,value),error->call.reject(Json.message(error)));return;}
+                result(call,true);
             }catch(Exception e){call.reject(Json.message(e));}});return;
         }
         java.util.concurrent.ExecutorService worker=java.util.Set.of("search","artwork","lyrics","importUrl","install").contains(action)?runtime.sourceWork:runtime.work;
@@ -131,7 +180,7 @@ public class ZenixNativePlugin extends Plugin {
             switch(action){
                 case "sourceDiagnostics":value=runtime.sources.diagnostics.state();break;
                 case "sourceDiagnosticsConfigure":value=runtime.sources.diagnostics.configure(args.optBoolean("smooth"));break;
-                case "search":value=runtime.sources.search(args.getString("id"),args.getString("keyword").trim().substring(0,Math.min(120,args.getString("keyword").trim().length())),args.optString("cursor"));break;
+                case "search":value=runtime.sources.searchForUi(args.getString("id"),args.getString("keyword").trim().substring(0,Math.min(120,args.getString("keyword").trim().length())),args.optString("cursor"));break;
                 case "artwork":value=runtime.sources.artwork(args.getJSONObject("track"));String artUrl=((JSONObject)value).optString("url"),artId=args.getJSONObject("track").optString("id");if(!artUrl.isEmpty()){runtime.store.artwork(artId,artUrl);runtime.main.post(()->{if(runtime.service!=null)runtime.service.artwork(artId,artUrl);});}break;
                 case "lyrics":value=runtime.sources.lyrics(args.getJSONObject("track"));break;
                 case "sourceDigest":String digestText=args.getString("text");if(digestText.getBytes(StandardCharsets.UTF_8).length>512*1024)throw new Exception("脚本不能超过 512 KiB");value=MusicSources.sha(digestText);break;
@@ -149,8 +198,11 @@ public class ZenixNativePlugin extends Plugin {
                 case "licenses":StringBuilder text=new StringBuilder();for(String path:java.util.List.of("THIRD_PARTY_NOTICES.md","LICENSE","licenses/capacitor/LICENSE","licenses/androidx-media/LICENSE","licenses/undici/LICENSE","licenses/okhttp/LICENSE.txt","licenses/okio/LICENSE.txt")){text.append("\n\n").append(path).append("\n\n");text.append(new String(SourceHttp.bounded(getContext().getAssets().open("zenix/legal/"+path),256*1024),StandardCharsets.UTF_8));}value=text.toString();break;
                 default:throw new Exception("未知 Android 操作");
             }
-            result(call,value);runtime.emit();
+            result(call,value);if(presentationMutation(action))runtime.emit();
         }catch(Exception e){call.reject(Json.message(e));}});}catch(java.util.concurrent.RejectedExecutionException error){call.reject("音乐资料加载较多，请稍后重试");}
+    }
+    private static boolean presentationMutation(String action){
+        return java.util.Set.of("install","sourceEnable","sourceRemove","sourceConfigure","sourceMove","personal","profile","clearBackground","completeWelcome","artwork").contains(action);
     }
     @ActivityCallback private void backupFile(PluginCall call,ActivityResult returned){if(call==null)return;Intent data=returned.getData();if(returned.getResultCode()!=Activity.RESULT_OK||data==null||data.getData()==null){result(call,null);return;}runtime.work.execute(()->{try{JSONObject args=call.getObject("payload",new JSObject());if(args.optString("operation").equals("backupCreate")){String text=runtime.companion.backup.create(args);try(OutputStream output=getContext().getContentResolver().openOutputStream(data.getData(),"wt")){if(output==null)throw new IOException("无法打开备份文件");byte[] bytes=text.getBytes(StandardCharsets.UTF_8);output.write(bytes);}result(call,Json.obj("saved",true,"bytes",text.getBytes(StandardCharsets.UTF_8).length));}else{String text=new String(SourceHttp.bounded(getContext().getContentResolver().openInputStream(data.getData()),BackupFormat.MAX_BYTES),StandardCharsets.UTF_8);result(call,runtime.companion.backup.preview(text));}}catch(Exception e){call.reject(Json.message(e));}});}
     @PermissionCallback private void notificationResult(PluginCall call){result(call,getPermissionState("notifications")==PermissionState.GRANTED);}

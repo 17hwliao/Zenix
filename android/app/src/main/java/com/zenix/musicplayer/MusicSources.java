@@ -1,6 +1,8 @@
 package com.zenix.musicplayer;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.util.Base64;
 import org.json.*;
 import java.io.*;
@@ -20,12 +22,17 @@ final class MusicSources implements AutoCloseable {
     private final SourceEngineLane<ScriptEngine> offlineLane=new SourceEngineLane<>(),offlineCatalog=new SourceEngineLane<>();
     private final ThreadLocal<Boolean> offlining=ThreadLocal.withInitial(()->false);
     private final ThreadLocal<Boolean> inspecting=ThreadLocal.withInitial(()->false);
+    private final ThreadLocal<KaraokeResolution> karaokeResolution=new ThreadLocal<>();
     private final java.util.concurrent.atomic.AtomicReference<okhttp3.Call> inspectionProbe=new java.util.concurrent.atomic.AtomicReference<>(),playbackProbe=new java.util.concurrent.atomic.AtomicReference<>();
     private final PlaybackSourcePlan sourcePlan=new PlaybackSourcePlan(android.os.SystemClock::elapsedRealtime);
     private final Map<String,JSONObject> previews=new HashMap<>();
     private final Map<String,JSONObject> matched=new LinkedHashMap<>();
+    private final SearchResultCache searchCache;
+    private final Map<String,java.util.concurrent.FutureTask<JSONObject>> searchFlights=new HashMap<>();
+    private final Map<String,Long> searchEpochs=new HashMap<>();
+    private final Map<String,String> artworkValidation=new java.util.concurrent.ConcurrentHashMap<>();
     private static final Set<String> PLATFORMS=Set.of("kw","kg","wy","tx","mg");
-    MusicSources(Context context,PrivateStore store) { this.context=context.getApplicationContext();SourceHttp.configure(this.context);this.store=store;diagnostics=new SourceDiagnostics(context,store);directory=new File(context.getFilesDir(),"sources");directory.mkdirs(); }
+    MusicSources(Context context,PrivateStore store) { this.context=context.getApplicationContext();SourceHttp.configure(this.context);this.store=store;diagnostics=new SourceDiagnostics(context,store);directory=new File(context.getFilesDir(),"sources");directory.mkdirs();searchCache=new SearchResultCache(new File(this.context.getCacheDir(),"search-results")); }
     JSONArray list() { return store.array("sources"); }
     synchronized JSONObject shareBundle() throws Exception {
         return SourceShare.bundle(list(),source -> {
@@ -33,9 +40,12 @@ final class MusicSources implements AutoCloseable {
             return new JSONObject(new String(SourceHttp.bounded(new FileInputStream(new File(directory,id+".json")),2*1024*1024),StandardCharsets.UTF_8));
         });
     }
-    private Object catalogCall(String method,Object payload) throws Exception {return catalogCall(method,payload,false,20000);}
-    private Object catalogCall(String method,Object payload,boolean playback,long timeout) throws Exception {
-        return (offlining.get()?offlineCatalog:inspecting.get()?inspectionCatalog:playback?playbackCatalog:browseCatalog).call("catalog",()->new ScriptEngine(context,"",new JSONObject(),null,true,false,playback),engine->engine.call(method,payload,new JSONObject(),timeout));
+    private Object catalogCall(String method,Object payload) throws Exception {return catalogCall(method,payload,false,20000,"catalog");}
+    private Object catalogCall(String method,Object payload,boolean playback,long timeout) throws Exception {return catalogCall(method,payload,playback,timeout,"catalog");}
+    private Object catalogCall(String method,Object payload,boolean playback,long timeout,String laneId) throws Exception {
+        KaraokeResolution karaoke=karaokeResolution.get();
+        if(karaoke!=null)return karaoke.catalog.call("catalog",()->new ScriptEngine(context,"",new JSONObject(),null,true,false,playback),engine->engine.call(method,payload,new JSONObject(),timeout));
+        return (offlining.get()?offlineCatalog:inspecting.get()?inspectionCatalog:playback?playbackCatalog:browseCatalog).call(laneId,()->new ScriptEngine(context,"",new JSONObject(),null,true,false,playback),engine->engine.call(method,payload,new JSONObject(),timeout));
     }
     private ScriptEngine engine(JSONObject source) throws Exception {
         return engine(source,false);
@@ -47,12 +57,35 @@ final class MusicSources implements AutoCloseable {
             return new ScriptEngine(context,pack.getString("script"),metadata(pack.getString("script")),hosts,false,SourcePolicy.allowHttp(source),playback);
     }
     private Object invoke(JSONObject source,String method,Object payload,JSONObject settings) throws Exception {return invoke(source,method,payload,settings,false,20000);}
-    private Object invoke(JSONObject source,String method,Object payload,JSONObject settings,boolean playback,long timeout) throws Exception {return (offlining.get()?offlineLane:inspecting.get()?inspectionLane:playback?playbackLane:browseLane).call(source.getString("id"),()->engine(source,playback),engine->engine.call(method,payload,settings,timeout));}
+    private Object invoke(JSONObject source,String method,Object payload,JSONObject settings,boolean playback,long timeout) throws Exception {
+        KaraokeResolution karaoke=karaokeResolution.get();
+        SourceEngineLane<ScriptEngine> lane=karaoke!=null?karaoke.source:offlining.get()?offlineLane:inspecting.get()?inspectionLane:playback?playbackLane:browseLane;
+        return lane.call(source.getString("id"),()->engine(source,playback),engine->engine.call(method,payload,settings,timeout));
+    }
+    final class KaraokeResolution {
+        private final SourceEngineLane<ScriptEngine> source=new SourceEngineLane<>();
+        private final SourceEngineLane<ScriptEngine> catalog=new SourceEngineLane<>();
+        private final PlaybackSourcePlan plan=new PlaybackSourcePlan(android.os.SystemClock::elapsedRealtime);
+        private final Map<String,JSONObject> matched=new LinkedHashMap<>();
+        private boolean exactRecording;
+        JSONObject resolveTrack(JSONObject track,boolean exact,java.util.function.BooleanSupplier cancelled)throws Exception{
+            karaokeResolution.set(this);
+            exactRecording=exact;
+            try{
+                PlaylistReplacement.check(cancelled);
+                return resolve(track,new HashSet<>(),"high",(phase,message)->{},cancelled);
+            }finally{
+                karaokeResolution.remove();
+                cancel();
+            }
+        }
+        void cancel(){source.cancel();catalog.cancel();}
+    }
     JSONObject resolveOffline(JSONObject track,String quality,java.util.function.BooleanSupplier cancelled)throws Exception{offlining.set(true);try{PlaylistReplacement.check(cancelled);return resolve(track,new HashSet<>(),quality,(phase,message)->{},cancelled);}finally{offlining.remove();}}
     void cancelOffline(){offlineLane.cancel();offlineCatalog.cancel();}
     void cancelPlayback(){playbackLane.cancel();playbackCatalog.cancel();okhttp3.Call call=playbackProbe.getAndSet(null);if(call!=null)call.cancel();}
     void cancelReplacement(){inspectionLane.cancel();inspectionCatalog.cancel();okhttp3.Call call=inspectionProbe.getAndSet(null);if(call!=null)call.cancel();}
-    private void invalidate(String id){playbackLane.cancel(id);browseLane.cancel(id);offlineLane.cancel(id);}
+    private void invalidate(String id){playbackLane.cancel(id);browseLane.cancel(id);offlineLane.cancel(id);browseCatalog.cancel(id);synchronized(searchEpochs){searchEpochs.merge(id,1L,Long::sum);}synchronized(searchFlights){searchFlights.clear();}searchCache.clear();}
     synchronized JSONObject preview(String text,String origin,String originKind) throws Exception {
         if(text.length()>1024*1024)throw new Exception("音乐源文件不能超过 1 MiB");
         JSONObject manifest,pack;String kind;
@@ -112,12 +145,78 @@ final class MusicSources implements AutoCloseable {
         if(id.equals("lx.playlist:catalog"))return Json.obj("id",id,"kind","lx","enabled",true,"settings",new JSONObject(),"manifest",Json.obj("lxPlatforms",Json.obj("tx",new JSONObject(),"wy",new JSONObject(),"kw",new JSONObject())),"networkPolicy",Json.obj("allowHttp",false,"hosts",JSONObject.NULL));
         JSONArray sources=list();for(int i=0;i<sources.length();i++)if(sources.getJSONObject(i).optString("id").equals(id))return sources.getJSONObject(i);throw new Exception("请先配置音乐源");
     }
+    /** Identifies a track through the provider currently installed on this device. */
+    String currentRecordingKey(JSONObject song){
+        boolean lx=false;
+        if(song!=null&&!song.optString("providerId").isEmpty())try{lx=find(song.optString("providerId")).optString("kind").equals("lx");}catch(Exception ignored){}
+        return ReplacementRules.recordingKey(song,lx);
+    }
+    /**
+     * Persisted recording identity uses the immutable kind captured at write
+     * time. Legacy records without that field stay provider-scoped.
+     */
+    String persistedRecordingKey(JSONObject song){
+        if(song==null)return "\n";
+        String kind=song.optString("providerKind");
+        if(kind.equals("lx"))return ReplacementRules.recordingKey(song,true);
+        if(kind.equals("zenix"))return ReplacementRules.recordingKey(song,false);
+        return "legacy\0"+ReplacementRules.key(song);
+    }
     JSONObject search(String id,String keyword,String cursor) throws Exception {
-        return search(id,keyword,cursor,false,20000);
+        return search(id,keyword,cursor,false,20000,"catalog");
+    }
+    JSONObject searchForUi(String id,String keyword,String cursor) throws Exception {
+        JSONObject source=find(id);
+        String cacheKey=searchKey(source,keyword,cursor);
+        long now=System.currentTimeMillis();
+        JSONObject cached=searchCache.get(cacheKey,now);
+        if(cached!=null)return cached;
+        java.util.concurrent.FutureTask<JSONObject> task;
+        boolean owner=false;
+        synchronized(searchFlights){
+            task=searchFlights.get(cacheKey);
+            if(task==null){
+                long epoch=nextSearchEpoch(id);
+                long cacheGeneration=searchCache.generation();
+                cancelSearchEngine(id);
+                task=new java.util.concurrent.FutureTask<>(()->{
+                    if(!searchCurrent(id,epoch))throw new java.util.concurrent.CancellationException();
+                    JSONObject result=search(id,keyword,cursor,false,20000,id);
+                    if(!searchCurrent(id,epoch))throw new java.util.concurrent.CancellationException();
+                    searchCache.putIfCurrent(cacheKey,result,System.currentTimeMillis(),cacheGeneration);
+                    return result;
+                });
+                searchFlights.put(cacheKey,task);
+                owner=true;
+            }
+        }
+        try{
+            if(owner)task.run();
+            JSONObject result=task.get();
+            return new JSONObject(result.toString());
+        }catch(java.util.concurrent.ExecutionException error){
+            Throwable cause=error.getCause();
+            if(cause instanceof Exception)throw (Exception)cause;
+            throw new Exception(cause==null?"搜索失败":cause.getMessage(),cause);
+        }finally{
+            if(owner)synchronized(searchFlights){searchFlights.remove(cacheKey,task);}
+        }
+    }
+    private long nextSearchEpoch(String id){synchronized(searchEpochs){long next=searchEpochs.getOrDefault(id,0L)+1;searchEpochs.put(id,next);return next;}}
+    private boolean searchCurrent(String id,long epoch){synchronized(searchEpochs){return searchEpochs.getOrDefault(id,0L)==epoch;}}
+    private void cancelSearchEngine(String id){browseLane.cancel(id);browseCatalog.cancel(id);}
+    private String searchKey(JSONObject source,String keyword,String cursor)throws Exception {
+        String settings=source.optJSONObject("settings")==null?"":source.getJSONObject("settings").toString();
+        return source.optString("id")+"\0"+source.optString("sha256")+"\0"+
+            java.text.Normalizer.normalize(keyword.trim(),java.text.Normalizer.Form.NFKC)+
+            "\0"+(cursor==null?"":cursor)+"\0"+settings;
     }
     private JSONObject search(String id,String keyword,String cursor,boolean playback,long timeout) throws Exception {
+        return search(id,keyword,cursor,playback,timeout,"catalog");
+    }
+    private JSONObject search(String id,String keyword,String cursor,boolean playback,long timeout,String laneId) throws Exception {
         JSONObject source=find(id);if(!source.optBoolean("enabled"))throw new Exception("音乐源已停用");JSONObject settings=source.getJSONObject("settings"),result;
-        if(source.optString("kind").equals("lx")) { String platform=settings.optString("lxCatalog",source.getJSONObject("manifest").getJSONObject("lxPlatforms").keys().next()); result=(JSONObject)catalogCall("catalog:search",Json.array(platform,keyword,Math.max(1,parsePage(cursor)),25),playback,timeout); }
+        if(source.optString("kind").equals("lx")) { String platform=settings.optString("lxCatalog",source.getJSONObject("manifest").getJSONObject("lxPlatforms").keys().next()); result=(JSONObject)catalogCall("catalog:search",Json.array(platform,keyword,Math.max(1,parsePage(cursor)),25),playback,timeout,laneId); }
         else result=(JSONObject)invoke(source,"search",Json.obj("keyword",keyword,"cursor",cursor.isEmpty()?null:cursor,"pageSize",25),settings,playback,timeout);
         JSONArray rows=result.optJSONArray("items"),tracks=new JSONArray();if(rows!=null)for(int i=0;i<rows.length()&&i<100;i++){JSONObject song=rows.optJSONObject(i);if(song==null||song.optString("remoteId").isEmpty()||song.optString("title").isEmpty())continue;String remote=song.getString("remoteId");JSONObject track=Json.copy(song);Json.put(track,"id",id+":"+sha(remote).substring(0,24));Json.put(track,"providerId",id);Json.put(track,"source","custom");Json.put(track,"path","");Json.put(track,"audioUrl","");if(!track.has("duration"))Json.put(track,"duration",0);if(!track.has("artist"))Json.put(track,"artist","");
             String hint=track.optString("coverUrl");track.remove("coverUrl");track.remove("coverHint");
@@ -137,23 +236,110 @@ final class MusicSources implements AutoCloseable {
         if(url.equals("null")||url.isBlank())return new JSONObject();
         JSONObject response=SourceHttp.request(url,new JSONObject(),SourcePolicy.hosts(source,"artworkHosts"),null,SourcePolicy.allowHttp(source));
         if(response.optInt("status")!=200)throw new IOException("封面资源暂不可用");
-        byte[] data=Base64.decode(response.getString("data"),Base64.DEFAULT);String extension;
-        if(data.length>=8&&(data[0]&255)==137&&data[1]==80&&data[2]==78&&data[3]==71)extension="png";
-        else if(data.length>=3&&(data[0]&255)==255&&(data[1]&255)==216&&(data[2]&255)==255)extension="jpg";
-        else if(data.length>=6&&new String(data,0,6,StandardCharsets.US_ASCII).matches("GIF8[79]a"))extension="gif";
-        else if(data.length>=12&&new String(data,0,4,StandardCharsets.US_ASCII).equals("RIFF")&&new String(data,8,4,StandardCharsets.US_ASCII).equals("WEBP"))extension="webp";
+        byte[] data=Base64.decode(response.getString("data"),Base64.DEFAULT);
+        if(data.length>=8&&(data[0]&255)==137&&data[1]==80&&data[2]==78&&data[3]==71){}
+        else if(data.length>=3&&(data[0]&255)==255&&(data[1]&255)==216&&(data[2]&255)==255){}
+        else if(data.length>=6&&new String(data,0,6,StandardCharsets.US_ASCII).matches("GIF8[79]a")){}
+        else if(data.length>=12&&new String(data,0,4,StandardCharsets.US_ASCII).equals("RIFF")&&new String(data,8,4,StandardCharsets.US_ASCII).equals("WEBP")){}
         else throw new IOException("封面格式不受支持");
         synchronized(this){
         if(epoch!=metadataEpoch.get())return new JSONObject();
         cached=cachedArtwork(track);if(!cached.isEmpty())return Json.obj("url",cached);
         File folder=new File(context.getCacheDir(),"source-artwork");if(!folder.isDirectory()&&!folder.mkdirs())throw new IOException("无法保存封面缓存");
-        File target=new File(folder,sha(track.getString("id"))+"."+extension),temporary=File.createTempFile("cover-",".tmp",folder);
-        try{try(OutputStream output=new FileOutputStream(temporary)){output.write(data);}if(!temporary.renameTo(target))throw new IOException("无法保存封面缓存");}finally{temporary.delete();}
+        File target=new File(folder,thumbnailName(track));
+        writeArtworkAtomically(target,boundedArtwork(data));
         if(epoch!=metadataEpoch.get()){target.delete();return new JSONObject();}pruneMetadata();
         return target.isFile()?Json.obj("url",target.getAbsolutePath()):new JSONObject();
         }
     }
-    String cachedArtwork(JSONObject track){try{File folder=new File(context.getCacheDir(),"source-artwork");String hash=sha(track.optString("id"));for(String extension:List.of("jpg","png","webp","gif")){File file=new File(folder,hash+"."+extension);if(file.isFile()&&file.length()>0&&file.length()<=SourceHttp.MAX_BYTES)return file.getAbsolutePath();}}catch(Exception ignored){}return "";}
+    String cachedArtwork(JSONObject track){try{
+        File folder=new File(context.getCacheDir(),"source-artwork"),thumbnail=new File(folder,thumbnailName(track));
+        if(!thumbnail.isFile()&&new File(thumbnail.getPath()+".bak").isFile()){
+            try(InputStream ignored=new android.util.AtomicFile(thumbnail).openRead()){}
+            catch(Exception ignoredFailure){}
+        }
+        if(artworkFileReadableCached(thumbnail))return thumbnail.getAbsolutePath();
+        if(thumbnail.exists())deleteArtworkFiles(thumbnail);
+        String hash=sha(track.optString("id"));
+        for(String extension:List.of("jpg","png","webp","gif")){
+            File legacy=new File(folder,hash+"."+extension);
+            if(!legacy.isFile()||legacy.length()<=0||legacy.length()>SourceHttp.MAX_BYTES)continue;
+            String migrated=migrateLegacyArtwork(folder,legacy,thumbnail);
+            if(!migrated.isEmpty())return migrated;
+            if(artworkFileReadableCached(legacy))return legacy.getAbsolutePath();
+            deleteArtworkFiles(legacy);
+        }
+    }catch(Exception ignored){}return "";}
+    static String artworkSourceIdentity(JSONObject track){
+        String hint=track.optString("coverHint").trim(),cover=track.optString("coverUrl").trim();
+        if(hint.isEmpty()&&(cover.startsWith("http://")||cover.startsWith("https://")))hint=cover;
+        return track.optString("id")+"\0"+track.optString("providerId")+"\0"+track.optString("remoteId")+"\0"+hint;
+    }
+    private static String thumbnailName(JSONObject track)throws Exception{return sha(artworkSourceIdentity(track))+".thumb.webp";}
+    static boolean artworkCacheArtifact(String name){
+        String base=name.replaceFirst("\\.(?:new|bak|backup|tmp)$","");
+        return base.matches("[a-f0-9]{64}(?:\\.thumb)?\\.(?:json|jpg|png|webp|gif)");
+    }
+    static boolean artworkFileReadable(File file){
+        if(!file.isFile()||file.length()<=0||file.length()>2*1024*1024)return false;
+        BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;
+        BitmapFactory.decodeFile(file.getAbsolutePath(),bounds);
+        return bounds.outWidth>0&&bounds.outHeight>0;
+    }
+    private boolean artworkFileReadableCached(File file){
+        if(!file.isFile()||file.length()<=0||file.length()>2*1024*1024)return false;
+        String identity=file.length()+":"+file.lastModified(),key=file.getAbsolutePath();
+        if(identity.equals(artworkValidation.get(key)))return true;
+        boolean readable=artworkFileReadable(file);
+        if(readable)artworkValidation.put(key,identity);else artworkValidation.remove(key);
+        return readable;
+    }
+    private void deleteArtworkFiles(File file){
+        artworkValidation.remove(file.getAbsolutePath());
+        file.delete();
+        for(String suffix:List.of(".new",".bak",".backup",".tmp"))new File(file.getPath()+suffix).delete();
+    }
+    private synchronized String migrateLegacyArtwork(File folder,File legacy,File thumbnail){
+        if(artworkFileReadableCached(thumbnail))return thumbnail.getAbsolutePath();
+        try(InputStream input=new FileInputStream(legacy)){
+            byte[] original=SourceHttp.bounded(input,SourceHttp.MAX_BYTES);
+            writeArtworkAtomically(thumbnail,boundedArtwork(original));
+            if(artworkFileReadableCached(thumbnail)){legacy.delete();artworkValidation.remove(legacy.getAbsolutePath());return thumbnail.getAbsolutePath();}
+        }catch(Exception ignored){}
+        return "";
+    }
+    private static void writeArtworkAtomically(File target,byte[] bytes)throws IOException{
+        android.util.AtomicFile atomic=new android.util.AtomicFile(target);FileOutputStream output=atomic.startWrite();
+        try{output.write(bytes);atomic.finishWrite(output);}
+        catch(Exception error){atomic.failWrite(output);throw error instanceof IOException?(IOException)error:new IOException("无法保存封面缓存",error);}
+    }
+    static int boundedSampleSize(int width,int height,int maxEdge){
+        int sample=1,longEdge=Math.max(width,height);
+        while((longEdge+(sample-1))/sample>maxEdge*2)sample*=2;
+        return sample;
+    }
+    static int boundedEdge(int source,int longEdge,int maxEdge){return Math.max(1,Math.round(source*Math.min(1f,(float)maxEdge/longEdge)));}
+    private static byte[] boundedArtwork(byte[] original)throws IOException{
+        BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(original,0,original.length,bounds);
+        if(bounds.outWidth<=0||bounds.outHeight<=0)throw new IOException("封面图片无法解码");
+        int maxEdge=768,longEdge=Math.max(bounds.outWidth,bounds.outHeight);
+        BitmapFactory.Options options=new BitmapFactory.Options();options.inSampleSize=boundedSampleSize(bounds.outWidth,bounds.outHeight,maxEdge);options.inPreferredConfig=Bitmap.Config.ARGB_8888;
+        Bitmap decoded=BitmapFactory.decodeByteArray(original,0,original.length,options);
+        if(decoded==null)throw new IOException("封面图片无法解码");
+        Bitmap output=decoded;
+        try{
+            int decodedLong=Math.max(decoded.getWidth(),decoded.getHeight());
+            if(decodedLong>maxEdge){int width=boundedEdge(decoded.getWidth(),decodedLong,maxEdge),height=boundedEdge(decoded.getHeight(),decodedLong,maxEdge);output=Bitmap.createScaledBitmap(decoded,width,height,true);}
+            for(int quality:List.of(84,74,64)){
+                ByteArrayOutputStream encoded=new ByteArrayOutputStream(192*1024);
+                if(output.compress(Bitmap.CompressFormat.WEBP,quality,encoded)&&encoded.size()>0&&encoded.size()<=2*1024*1024)return encoded.toByteArray();
+            }
+            throw new IOException("封面缩略图编码失败");
+        }finally{
+            if(output!=decoded)output.recycle();
+            decoded.recycle();
+        }
+    }
     Object lyrics(JSONObject track) throws Exception {
         if(track.optString("source").equals("local"))return JSONObject.NULL;
         long epoch=metadataEpoch.get();
@@ -165,9 +351,9 @@ final class MusicSources implements AutoCloseable {
     }
     long metadataLimit(){return Math.max(8,Math.min(64,store.integer("cacheLimitMiB",512)/8))*1024L*1024L;}
     long metadataBytes(){return metadataBytes;}
-    private List<File> metadataFiles(){List<File> values=new ArrayList<>();for(String folder:List.of("lyrics","source-artwork")){File[] files=new File(context.getCacheDir(),folder).listFiles(file->file.isFile()&&file.getName().matches("[a-f0-9]{64}\\.(json|jpg|png|webp|gif)"));if(files!=null)Collections.addAll(values,files);}return values;}
-    synchronized void pruneMetadata(){List<File> files=metadataFiles();files.sort(Comparator.comparingLong(File::lastModified));long used=0;for(File file:files)used+=file.length();long limit=metadataLimit(),now=System.currentTimeMillis();for(File file:files)if(used>limit||now-file.lastModified()>30L*86400000L){long size=file.length();if(file.delete())used-=size;}metadataBytes=used;}
-    synchronized void clearMetadata(){metadataEpoch.incrementAndGet();for(File file:metadataFiles())file.delete();pruneMetadata();}
+    private List<File> metadataFiles(){List<File> values=new ArrayList<>();for(String folder:List.of("lyrics","source-artwork")){File[] files=new File(context.getCacheDir(),folder).listFiles(file->file.isFile()&&artworkCacheArtifact(file.getName()));if(files!=null)Collections.addAll(values,files);}return values;}
+    synchronized void pruneMetadata(){List<File> files=metadataFiles();files.sort(Comparator.comparingLong(File::lastModified));long used=0;for(File file:files)used+=file.length();long limit=metadataLimit(),now=System.currentTimeMillis();for(File file:files)if(used>limit||now-file.lastModified()>30L*86400000L){long size=file.length();if(file.delete()){used-=size;artworkValidation.remove(file.getAbsolutePath());}}metadataBytes=used;}
+    synchronized void clearMetadata(){metadataEpoch.incrementAndGet();for(File file:metadataFiles())file.delete();artworkValidation.clear();searchCache.clear();pruneMetadata();}
     JSONObject inspectReplacement(JSONObject args,java.util.function.BooleanSupplier cancel)throws Exception{
         return inspectReplacement(args,cancel,song->false);
     }
@@ -207,7 +393,7 @@ final class MusicSources implements AutoCloseable {
         JSONObject source=find(target.getString("providerId"));if(!source.optBoolean("enabled"))throw new Exception("替代音源已停用");boolean lx=source.optString("kind").equals("lx");JSONObject info=lx?readInfo(target):null;JSONArray qualities=lx?source.getJSONObject("manifest").getJSONObject("lxPlatforms").getJSONObject(info.getString("source")).getJSONArray("qualitys"):source.getJSONObject("manifest").getJSONArray("qualities");String chosen="",normalized="";
         for(String q:List.of("320k","128k","flac")){String tier=q.equals("320k")?"high":q.equals("128k")?"standard":"lossless";if(qualities.toString().contains(JSONObject.quote(lx?q:tier))){chosen=q;normalized=tier;break;}}if(chosen.isEmpty())throw new Exception("音源不支持此歌曲目录或品质");
         Object value=lx?invoke(source,"lx",Json.obj("source",info.getString("source"),"action","musicUrl","info",Json.obj("type",chosen,"musicInfo",info)),source.getJSONObject("settings"),true,0):invoke(source,"resolvePlayback",Json.obj("remoteId",target.getString("remoteId"),"quality",normalized),source.getJSONObject("settings"),true,0);
-        JSONObject result=value instanceof String?Json.obj("url",value):Json.copy((JSONObject)value);String url=result.optString("url");JSONArray hosts=SourcePolicy.hosts(source,"mediaHosts");SourceHttp.check(url,hosts,SourcePolicy.allowHttp(source));Json.put(result,"allowHttp",SourcePolicy.allowHttp(source));if(hosts!=null)Json.put(result,"mediaHosts",hosts);Json.put(result,"providerId",source.getString("id"));Json.put(result,"providerName",source.getJSONObject("manifest").optString("name"));Json.put(result,"quality",normalized);Json.put(result,"cacheKey",originalId+":"+normalized+":"+sha(source.getString("id")+"\n"+url));return result;
+        JSONObject result=value instanceof String?Json.obj("url",value):Json.copy((JSONObject)value);String url=result.optString("url");JSONArray hosts=SourcePolicy.hosts(source,"mediaHosts");SourceHttp.check(url,hosts,SourcePolicy.allowHttp(source));Json.put(result,"allowHttp",SourcePolicy.allowHttp(source));if(hosts!=null)Json.put(result,"mediaHosts",hosts);Json.put(result,"providerId",source.getString("id"));Json.put(result,"providerName",source.getJSONObject("manifest").optString("name"));Json.put(result,"quality",normalized);Json.put(result,"playbackRecording",playbackRecording(target,source));Json.put(result,"cacheKey",originalId+":"+normalized+":"+sha(source.getString("id")+"\n"+url));return result;
     }
     /** Three replacement SONGS; each song uses the same bounded source/quality plan as normal playback. */
     JSONObject replacementPlayable(JSONObject target,String originalId,String quality,Progress progress,java.util.function.BooleanSupplier cancel)throws Exception{
@@ -238,7 +424,10 @@ final class MusicSources implements AutoCloseable {
     static boolean audioPrefix(byte[] bytes,int count){String text=new String(bytes,0,count,java.nio.charset.StandardCharsets.UTF_8);return count>=4&&(text.startsWith("ID3")||text.startsWith("fLaC")||text.startsWith("OggS")||text.startsWith("#EXTM3U")||text.startsWith("RIFF")&&count>=12&&new String(bytes,8,4,java.nio.charset.StandardCharsets.US_ASCII).equals("WAVE")||count>=8&&new String(bytes,4,4,java.nio.charset.StandardCharsets.US_ASCII).equals("ftyp")||(bytes[0]&255)==255&&(bytes[1]&224)==224);}
     interface Progress { void update(String phase,String message); }
     JSONObject resolve(JSONObject track,Set<String> attempted,String quality,Progress progress,java.util.function.BooleanSupplier cancelled) throws Exception {
-        String family=family(track);List<JSONObject> installed=sourcePlan.order(list(),family,track.optString("providerId"));if(!store.readKeys("smoothPlayback").optBoolean("smoothPlayback")){installed=new ArrayList<>();JSONArray configured=list();for(int n=0;n<configured.length();n++){JSONObject item=configured.optJSONObject(n);if(item!=null&&item.optBoolean("enabled"))installed.add(item);}}else {JSONObject stats=diagnostics.state().optJSONObject("sources");if(stats!=null)installed.sort((a,b)->{int health=Boolean.compare(sourcePlan.cooling(a.optString("id")),sourcePlan.cooling(b.optString("id")));return health!=0?health:Long.compare(stats.optJSONObject(b.optString("id"))==null?0:stats.optJSONObject(b.optString("id")).optLong("lastPlayedAt"),stats.optJSONObject(a.optString("id"))==null?0:stats.optJSONObject(a.optString("id")).optLong("lastPlayedAt"));});}String preferred=track.optString("preferredPlaybackProviderId");if(!preferred.isEmpty()){JSONArray configured=list();for(int n=0;n<configured.length();n++){JSONObject item=configured.optJSONObject(n);if(item!=null&&item.optBoolean("enabled")&&item.optString("id").equals(preferred)&&installed.stream().noneMatch(value->value.optString("id").equals(preferred)))installed.add(item);}}installed.removeIf(item->{JSONObject manifest=item.optJSONObject("manifest");JSONArray capabilities=manifest==null?null:manifest.optJSONArray("capabilities");return capabilities!=null&&!capabilities.toString().contains(JSONObject.quote("resolvePlayback"));});if(!preferred.isEmpty())installed.sort((a,b)->Boolean.compare(!a.optString("id").equals(preferred),!b.optString("id").equals(preferred)));Exception last=null;JSONObject original=null;try{original=find(track.optString("providerId"));}catch(Exception ignored){}
+        KaraokeResolution karaoke=karaokeResolution.get();
+        PlaybackSourcePlan plan=karaoke==null?sourcePlan:karaoke.plan;
+        Map<String,JSONObject> matchesBySource=karaoke==null?matched:karaoke.matched;
+        String family=family(track);List<JSONObject> installed=plan.order(list(),family,track.optString("providerId"));if(!store.readKeys("smoothPlayback").optBoolean("smoothPlayback")){installed=new ArrayList<>();JSONArray configured=list();for(int n=0;n<configured.length();n++){JSONObject item=configured.optJSONObject(n);if(item!=null&&item.optBoolean("enabled"))installed.add(item);}}else {JSONObject stats=diagnostics.state().optJSONObject("sources");if(stats!=null)installed.sort((a,b)->{int health=Boolean.compare(plan.cooling(a.optString("id")),plan.cooling(b.optString("id")));return health!=0?health:Long.compare(stats.optJSONObject(b.optString("id"))==null?0:stats.optJSONObject(b.optString("id")).optLong("lastPlayedAt"),stats.optJSONObject(a.optString("id"))==null?0:stats.optJSONObject(a.optString("id")).optLong("lastPlayedAt"));});}String preferred=track.optString("preferredPlaybackProviderId");if(!preferred.isEmpty()){JSONArray configured=list();for(int n=0;n<configured.length();n++){JSONObject item=configured.optJSONObject(n);if(item!=null&&item.optBoolean("enabled")&&item.optString("id").equals(preferred)&&installed.stream().noneMatch(value->value.optString("id").equals(preferred)))installed.add(item);}}installed.removeIf(item->{JSONObject manifest=item.optJSONObject("manifest");JSONArray capabilities=manifest==null?null:manifest.optJSONArray("capabilities");return capabilities!=null&&!capabilities.toString().contains(JSONObject.quote("resolvePlayback"));});if(!preferred.isEmpty())installed.sort((a,b)->Boolean.compare(!a.optString("id").equals(preferred),!b.optString("id").equals(preferred)));Exception last=null;JSONObject original=null;try{original=find(track.optString("providerId"));}catch(Exception ignored){}
         if(original!=null&&original.optString("kind").equals("lx")){String platform=readInfo(track).optString("source");installed.sort((a,b)->Boolean.compare(!directPlatform(a,platform),!directPlatform(b,platform)));}
         for(int i=0;i<installed.size();i++) {
             if(cancelled.getAsBoolean())throw new java.util.concurrent.CancellationException();
@@ -249,12 +438,13 @@ final class MusicSources implements AutoCloseable {
                 boolean same=source.optString("kind").equals("lx")&&original!=null&&original.optString("kind").equals("lx");
                 if(same) { JSONObject info=readInfo(track);same=source.getJSONObject("manifest").getJSONObject("lxPlatforms").has(info.optString("source")); }
                 if(!id.equals(track.optString("providerId"))&&!same) {
+                    if(karaoke!=null&&karaoke.exactRecording)continue;
                     candidate=null;
-                    String matchKey=track.optString("id")+":"+id; synchronized(matched){candidate=matched.get(matchKey);}
+                    String matchKey=track.optString("id")+":"+id; synchronized(matchesBySource){candidate=matchesBySource.get(matchKey);}
                     if(candidate==null){if(attempted.contains(id+":match"))continue;attempted.add(id+":match");
                     JSONArray matches=search(id,track.optString("title")+" "+track.optString("artist"),"",true,0).getJSONArray("items");
                     for(int j=0;j<matches.length();j++){JSONObject match=matches.getJSONObject(j);if(sameRecordingMetadata(track,match)){candidate=match;break;}}
-                    if(candidate!=null)synchronized(matched){if(matched.size()>=32)matched.remove(matched.keySet().iterator().next());matched.put(matchKey,candidate);}}
+                    if(candidate!=null)synchronized(matchesBySource){if(matchesBySource.size()>=32)matchesBySource.remove(matchesBySource.keySet().iterator().next());matchesBySource.put(matchKey,candidate);}}
                     if(candidate==null)continue;
                 }
                 String[] qualities=quality.equals("lossless")?new String[]{"flac","320k","128k"}:new String[]{"320k","128k","flac"};
@@ -277,7 +467,7 @@ final class MusicSources implements AutoCloseable {
                             }catch(Exception failure){
                                 if(cancelled.getAsBoolean()||Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
                                 if(retry!=0||!PlaybackSourcePlan.retryTransient(failure))throw failure;
-                                diagnostics.record(id,diagnosticStarted,failure);
+                                if(karaoke==null)diagnostics.record(id,diagnosticStarted,failure);
                                 progress.update("retrying","连接暂时失败，重试一次"+label);
                                 diagnosticStarted=android.os.SystemClock.elapsedRealtime();
                                 if(cancelled.getAsBoolean())throw new java.util.concurrent.CancellationException();
@@ -286,13 +476,13 @@ final class MusicSources implements AutoCloseable {
                         JSONObject result=value instanceof JSONObject?(JSONObject)value:Json.obj("url",value);String url=result.optString("url");JSONArray mediaHosts=SourcePolicy.hosts(source,"mediaHosts");SourceHttp.check(url,mediaHosts,SourcePolicy.allowHttp(source));
                         if(cancelled.getAsBoolean()||Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
                         Json.put(result,"allowHttp",SourcePolicy.allowHttp(source));if(mediaHosts!=null)Json.put(result,"mediaHosts",mediaHosts);
-                        Json.put(result,"providerName",source.getJSONObject("manifest").optString("name","音乐源"));Json.put(result,"diagnosticAttemptId",diagnostics.record(id,diagnosticStarted,null));progress.update("connecting","地址已取得，正在连接音频"+label);
+                        Json.put(result,"providerName",source.getJSONObject("manifest").optString("name","音乐源"));if(karaoke==null)Json.put(result,"diagnosticAttemptId",diagnostics.record(id,diagnosticStarted,null));progress.update("connecting","地址已取得，正在连接音频"+label);
                         // Different providers/URLs can encode different byte streams.
                         // Never concatenate an old provider's cached prefix with a fallback.
-                        Json.put(result,"playbackRecording",Json.obj("id",candidate.optString("id"),"title",candidate.optString("title"),"artist",candidate.optString("artist"),"album",candidate.optString("album"),"source","custom","providerId",id,"remoteId",candidate.optString("remoteId"),"duration",candidate.optDouble("duration")));Json.put(result,"quality",normalized);Json.put(result,"providerId",id);Json.put(result,"cacheKey",track.getString("id")+":"+normalized+":"+sha(id+"\n"+url));return result;
-                    }catch(Exception e){if(cancelled.getAsBoolean()||Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();diagnostics.record(id,diagnosticStarted,e);last=e;if(PlaybackSourcePlan.transportFailure(e)){sourcePlan.failure(id);break;}progress.update("retrying","当前品质不可用，尝试下一档"+label);}
+                        Json.put(result,"playbackRecording",playbackRecording(candidate,source));Json.put(result,"quality",normalized);Json.put(result,"providerId",id);Json.put(result,"cacheKey",track.getString("id")+":"+normalized+":"+sha(id+"\n"+url));return result;
+                    }catch(Exception e){if(cancelled.getAsBoolean()||Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();if(karaoke==null)diagnostics.record(id,diagnosticStarted,e);last=e;if(PlaybackSourcePlan.transportFailure(e)){plan.failure(id);break;}progress.update("retrying","当前品质不可用，尝试下一档"+label);}
                 }
-            }catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){if(cancelled.getAsBoolean()||Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();last=e;if(PlaybackSourcePlan.transportFailure(e))sourcePlan.failure(id);}
+            }catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){if(cancelled.getAsBoolean()||Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();last=e;if(PlaybackSourcePlan.transportFailure(e))plan.failure(id);}
         }
         throw new Exception(last==null?"没有可用音乐源，请在个人空间中配置":"全部资源暂不可用，请检查网络或更换音乐源。"+Json.message(last));
     }
@@ -313,6 +503,7 @@ final class MusicSources implements AutoCloseable {
     }
     private static JSONObject readInfo(JSONObject track) throws JSONException { return new JSONObject(new String(Base64.decode(track.getString("remoteId"),Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING),StandardCharsets.UTF_8)); }
     static String sha(String text) throws Exception { StringBuilder b=new StringBuilder();for(byte value:MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)))b.append(String.format("%02x",value&255));return b.toString(); }
+    private static JSONObject playbackRecording(JSONObject candidate,JSONObject source){return Json.obj("id",candidate.optString("id"),"title",candidate.optString("title"),"artist",candidate.optString("artist"),"album",candidate.optString("album"),"source","custom","providerId",source.optString("id"),"providerKind",source.optString("kind"),"remoteId",candidate.optString("remoteId"),"duration",candidate.optDouble("duration"));}
     private static JSONObject metadata(String script) { JSONObject info=new JSONObject();for(String field:List.of("name","author","description","version","homepage")){Matcher m=Pattern.compile("^\\s*\\*\\s*@"+field+"\\s+(.+)$",Pattern.MULTILINE|Pattern.CASE_INSENSITIVE).matcher(script);Json.put(info,field,m.find()?m.group(1).trim():field.equals("name")?"自定义音乐源":field.equals("version")?"1":"");}Json.put(info,"rawScript",script);return info; }
     void trimIdle(){playbackLane.trimIdle();playbackCatalog.trimIdle();browseLane.trimIdle();browseCatalog.trimIdle();offlineLane.trimIdle();offlineCatalog.trimIdle();}
     @Override public void close() {diagnostics.close();cancelReplacement();cancelPlayback();cancelOffline();playbackLane.cancel();playbackCatalog.cancel();browseLane.cancel();browseCatalog.cancel();}

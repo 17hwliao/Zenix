@@ -11,6 +11,8 @@ jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 30
+    outputs:
+      windowsPublisher: ${{ steps.signing_identity.outputs.windowsPublisher }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,12 +30,92 @@ jobs:
           java-version: 21
       - name: Regression gate before installer build or upload
         run: npm test
-      - run: npm run package:win
+      - name: Recover any partially staged revision without rebuilding
+        id: staged_assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ inputs.revision }}
+        run: |
+          if ($env:GITHUB_REPOSITORY -ne '17hwliao/Zenix' -or $env:REVISION -notmatch '^[1-9][0-9]*$') { throw 'Unexpected destination or revision' }
+          $package = Get-Content package.json -Raw | ConvertFrom-Json
+          $version = $package.version
+          if ([int]$env:REVISION -ne $package.zenixBuild) { throw 'Revision must match the installer internal build' }
+          $tag = "v$version"
+          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $release.draft -or $release.prerelease) { throw 'Existing stable release required' }
+          $assets = @()
+          for ($page = 1; ; $page++) {
+            $batch = @(gh api "repos/$env:GITHUB_REPOSITORY/releases/$($release.id)/assets?per_page=100&page=$page" | ConvertFrom-Json)
+            if ($LASTEXITCODE -ne 0) { throw 'Unable to enumerate release assets' }
+            $assets += $batch
+            if ($batch.Count -lt 100) { break }
+          }
+          $name = "Zenix-Setup-$version-r$($env:REVISION)-x64.exe"
+          $identityName = "staged-windows-identity-r$($env:REVISION).json"
+          $installer = $assets | Where-Object name -eq $name
+          $identity = $assets | Where-Object name -eq $identityName
+          if ($identity -and -not $installer) { throw 'Identity evidence exists without its immutable installer' }
+          foreach ($asset in @($installer, $identity)) {
+            if ($asset -and ($asset.state -ne 'uploaded' -or $asset.digest -notmatch '^sha256:[a-f0-9]{64}$' -or $asset.size -le 0)) { throw "Existing staged asset is incomplete: $($asset.name)" }
+          }
+          New-Item -ItemType Directory -Force release/existing-assets | Out-Null
+          if ($installer) {
+            gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern $name --dir release/existing-assets --clobber
+            if ($LASTEXITCODE -ne 0) { throw 'Unable to recover the staged installer' }
+            Move-Item -Force -LiteralPath "release/existing-assets/$name" -Destination "release/$name"
+          }
+          if ($identity) {
+            gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern $identityName --dir release/existing-assets --clobber
+            if ($LASTEXITCODE -ne 0) { throw 'Unable to recover staged identity evidence' }
+            Move-Item -Force -LiteralPath "release/existing-assets/$identityName" -Destination 'release/windows-production-identity.json'
+          }
+          "installerExists=$([bool]$installer)".ToLowerInvariant() | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "evidenceExists=$([bool]$identity)".ToLowerInvariant() | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+      - name: Require production publisher and prepare signing identity
+        id: signing_identity
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+          WINDOWS_PUBLISHER: ${{ vars.WINDOWS_PUBLISHER }}
+          INSTALLER_EXISTS: ${{ steps.staged_assets.outputs.installerExists }}
+        run: |
+          if (!$env:WINDOWS_PUBLISHER) { throw 'Windows publisher is required for a release package' }
+          if ($env:INSTALLER_EXISTS -ne 'true') {
+            if (!$env:WINDOWS_CERTIFICATE_BASE64) { throw 'Windows certificate is required when building a release package' }
+            $certificatePath = Join-Path $env:RUNNER_TEMP 'zenix-windows.p12'
+            [IO.File]::WriteAllBytes($certificatePath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_BASE64))
+            "CSC_LINK=$certificatePath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+          "windowsPublisher=$env:WINDOWS_PUBLISHER" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $config = Get-Content -Raw config/distribution.json | ConvertFrom-Json
+          $config.windowsPublisher = $env:WINDOWS_PUBLISHER
+          $config | ConvertTo-Json -Depth 8 | Set-Content config/distribution.json -Encoding utf8NoBOM
+      - name: Build only a signed release installer
+        if: steps.staged_assets.outputs.installerExists != 'true'
+        env:
+          CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: npm run package:win:signed
+      - name: Recheck installer Authenticode before staging
+        id: local_identity
+        shell: pwsh
+        run: |
+          $package = Get-Content package.json -Raw | ConvertFrom-Json
+          $config = Get-Content config/distribution.json -Raw | ConvertFrom-Json
+          $installer = Join-Path (Resolve-Path release) "Zenix-Setup-$($package.version)-r$($package.zenixBuild)-x64.exe"
+          $signature = Get-AuthenticodeSignature -LiteralPath $installer
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -ne $config.windowsPublisher) { throw 'Installer Authenticode signature or publisher is not production-valid' }
+      - name: Record cross-job production identity evidence
+        if: steps.staged_assets.outputs.evidenceExists != 'true'
+        env:
+          WINDOWS_PUBLISHER: ${{ steps.signing_identity.outputs.windowsPublisher }}
+        run: node scripts/Write-WindowsIdentityEvidence.cjs
       - name: Stage verified installer on existing stable release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           REVISION: ${{ inputs.revision }}
+          EVIDENCE_EXISTS: ${{ steps.staged_assets.outputs.evidenceExists }}
         run: |
           if ($env:GITHUB_REPOSITORY -ne '17hwliao/Zenix' -or $env:REVISION -notmatch '^[1-9][0-9]*$') { throw 'Unexpected destination or revision' }
           $package = Get-Content package.json -Raw | ConvertFrom-Json
@@ -44,15 +126,63 @@ jobs:
           $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $release.draft -or $release.prerelease) { throw 'Existing stable release required' }
           $name = "Zenix-Setup-$version-r$($env:REVISION)-x64.exe"
-          if ($release.assets.name -contains $name) { throw 'Revision asset already exists; do not overwrite it here' }
+          $identityName = "staged-windows-identity-r$($env:REVISION).json"
           New-Item -ItemType Directory -Force release/cloud-staged | Out-Null
-          Copy-Item -LiteralPath "release/Zenix-Setup-$version-x64.exe" -Destination "release/cloud-staged/$name"
+          Copy-Item -LiteralPath "release/Zenix-Setup-$version-r$($env:REVISION)-x64.exe" -Destination "release/cloud-staged/$name"
           $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath "release/cloud-staged/$name").Hash.ToLowerInvariant()
           "$digest  $name" | Set-Content -Encoding utf8NoBOM release/cloud-staged/windows-SHA256.txt
-          gh release upload $tag "release/cloud-staged/$name" --repo $env:GITHUB_REPOSITORY
-          if ($LASTEXITCODE -ne 0) { throw 'Release staging upload failed' }
-          $uploaded = (gh api "repos/$env:GITHUB_REPOSITORY/releases/$($release.id)/assets" | ConvertFrom-Json) | Where-Object name -eq $name
-          if ($uploaded.state -ne 'uploaded' -or $uploaded.size -ne (Get-Item -LiteralPath "release/cloud-staged/$name").Length -or $uploaded.digest -ne "sha256:$digest") { throw 'Uploaded installer digest or size mismatch' }
+          $identity = Get-Content release/windows-production-identity.json -Raw | ConvertFrom-Json
+          $identityUrl = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/$name"
+          if ($env:EVIDENCE_EXISTS -eq 'true') {
+            if ($identity.artifact.name -ne $name -or $identity.artifact.url -ne $identityUrl -or $identity.artifact.sha256 -ne $digest -or -not $identity.productionIdentityGatePassed -or $identity.authenticode.status -ne 'Valid') {
+              throw 'Recovered identity evidence does not describe the existing installer'
+            }
+          } else {
+            $identity.artifact.name = $name
+            $identity.artifact.url = $identityUrl
+            $identity | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8NoBOM "release/cloud-staged/$identityName"
+          }
+          if ($env:EVIDENCE_EXISTS -eq 'true') {
+            Copy-Item -LiteralPath release/windows-production-identity.json -Destination "release/cloud-staged/$identityName"
+          }
+          $proofDigest = (Get-FileHash -Algorithm SHA256 -LiteralPath "release/cloud-staged/$identityName").Hash.ToLowerInvariant()
+          $assets = @()
+          for ($page = 1; ; $page++) {
+            $batch = @(gh api "repos/$env:GITHUB_REPOSITORY/releases/$($release.id)/assets?per_page=100&page=$page" | ConvertFrom-Json)
+            if ($LASTEXITCODE -ne 0) { throw 'Unable to enumerate release assets' }
+            $assets += $batch
+            if ($batch.Count -lt 100) { break }
+          }
+          $expected = @(
+            @{ Name = $name; Size = (Get-Item -LiteralPath "release/cloud-staged/$name").Length; Digest = "sha256:$digest" },
+            @{ Name = $identityName; Size = (Get-Item -LiteralPath "release/cloud-staged/$identityName").Length; Digest = "sha256:$proofDigest" }
+          )
+          foreach ($item in $expected) {
+            $existing = $assets | Where-Object name -eq $item.Name
+            if ($existing -and ($existing.state -ne 'uploaded' -or $existing.size -ne $item.Size -or $existing.digest -ne $item.Digest)) {
+              throw "Existing release asset differs from staged bytes: $($item.Name)"
+            }
+          }
+          $missing = @()
+          foreach ($item in $expected) {
+            if (-not ($assets | Where-Object name -eq $item.Name)) {
+              $missing += Join-Path (Resolve-Path release/cloud-staged) $item.Name
+            }
+          }
+          if ($missing.Count) {
+            gh release upload $tag @missing --repo $env:GITHUB_REPOSITORY
+            if ($LASTEXITCODE -ne 0) { throw 'Release staging upload failed' }
+          }
+          $assets = @()
+          for ($page = 1; ; $page++) {
+            $batch = @(gh api "repos/$env:GITHUB_REPOSITORY/releases/$($release.id)/assets?per_page=100&page=$page" | ConvertFrom-Json)
+            if ($LASTEXITCODE -ne 0) { throw 'Unable to verify uploaded release assets' }
+            $assets += $batch
+            if ($batch.Count -lt 100) { break }
+          }
+          $uploaded = $assets | Where-Object name -eq $name
+          $uploadedIdentity = $assets | Where-Object name -eq $identityName
+          if ($uploaded.state -ne 'uploaded' -or $uploaded.size -ne (Get-Item -LiteralPath "release/cloud-staged/$name").Length -or $uploaded.digest -ne "sha256:$digest" -or $uploadedIdentity.state -ne 'uploaded' -or $uploadedIdentity.size -ne (Get-Item -LiteralPath "release/cloud-staged/$identityName").Length -or $uploadedIdentity.digest -ne "sha256:$proofDigest") { throw 'Uploaded installer identity, digest or size mismatch' }
           Write-Output "Staged $name SHA256 $digest"
       - uses: actions/upload-artifact@v4
         with:

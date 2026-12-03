@@ -13,6 +13,7 @@ files:
   - config/distribution.json
   - dist/**/*
   - electron/**/*.cjs
+  - electron/runtime/karaoke-chart-worker.py
   - electron/runtime/assistant-speech.ps1
   - src/core/backupFormat.cjs
   - src/core/sourceDiagnostics.cjs
@@ -21,12 +22,11 @@ files:
   - src/features/**/*.cjs
   - electron/desktop-lyrics.html
   - electron/lyrics-lock.html
+  - electron/ui-surfaces.css
   - electron/music-widget.html
   - electron/remote-control.html
-  - electron/assistant-pet.html
   - assets/zenix-icon.ico
   - assets/zenix-icon.png
-  - assets/assistant/zenix-muse*.png
   - LICENSE
   - THIRD_PARTY_NOTICES.md
   - '!**/*.map'
@@ -51,6 +51,8 @@ extraResources:
     to: LICENSE
   - from: THIRD_PARTY_NOTICES.md
     to: THIRD_PARTY_NOTICES.md
+asarUnpack:
+  - electron/runtime/karaoke-chart-worker.py
 win:
   icon: assets/zenix-icon.ico
   target:

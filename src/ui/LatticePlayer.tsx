@@ -1,12 +1,13 @@
 import {useSpaceSettings,commitSpace,rules,type SpaceBookmark} from '../features/space/state';
 import '../features/space/space.css';
 import {useSpacePresentation} from '../features/space/presentation';
-import OrbitSongSpace from '../features/space/OrbitSongSpace';
 import SimpleSongList from '../features/space/SimpleSongList';
+import SpaceDisplayOnboarding from '../features/space/SpaceDisplayOnboarding';
 import type {Track} from '../core/types';
-import {BrowseLinks} from './CatalogBrowser';
+import BrowseLinks from './BrowseLinks';
 import LyricControls from './LyricControls';
-import {useLyricDisplay} from '../core/listening';
+import {useLyricDisplay,type LyricDisplay} from '../core/listening';
+import {useActiveLyricIndex,usePlaybackPosition} from '../core/usePlaybackClock';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react';
 import TrackVersions from './TrackVersions';
 import type { InstalledSource } from '../core/types';
@@ -20,8 +21,11 @@ import TrackQuickActions from './TrackQuickActions';
 import { usePlayerBarGesture } from './usePlayerBarGesture';
 import { formatTime } from './library';
 import type { PersonalState } from '../core/types';
-import { STICKER_GAP, expandedStickerLayout, stickerSlotsForCount, type StickerRect } from './stickerMosaic';
+import { STICKER_GAP, expandedStickerLayout, indexStickerRects, stickerSlotsForCount, type StickerRect } from './stickerMosaic';
 import type { LyricLineView, RepeatMode, TrackView } from './types';
+import {lyricWindow, themeVariables} from '../features/themes/model';
+import {useActiveTheme} from '../features/themes/storage';
+import '../features/themes/themes.css';
 
 type LatticePlayerProps = {
   assistantView?: {pure?:boolean;zone?:string;revision:number};
@@ -64,6 +68,101 @@ type LatticePlayerProps = {
   onToggleDesktopLyrics?: () => void;
 };
 
+function LatticeLyrics({lyrics,fallbackPosition,display,pure,immersive,focused,motion,viewportHeight,trackId,onSeek}:{
+  lyrics:LyricLineView[];
+  fallbackPosition:number;
+  display:LyricDisplay;
+  pure:boolean;
+  immersive:boolean;
+  focused:boolean;
+  motion:'full'|'light'|'reduced';
+  viewportHeight:number;
+  trackId:string;
+  onSeek:(seconds:number)=>void;
+}) {
+  const containerRef=useRef<HTMLDivElement>(null);
+  const lineRefs=useRef<(HTMLButtonElement|null)[]>([]);
+  const resetTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const previewRef=useRef<number|null>(null);
+  const [preview,setPreview]=useState<number|null>(null);
+  const activeLine=useActiveLyricIndex(lyrics,fallbackPosition,display.offset);
+  const highlighted=preview??activeLine;
+  const visible=pure
+    ? lyricWindow(lyrics,highlighted,2)
+    : lyrics.map((line,index)=>({line,sourceIndex:index,distance:Math.abs(index-highlighted)}));
+
+  useEffect(() => {
+    const container=containerRef.current;
+    const line=lineRefs.current[preview??activeLine];
+    if (!container||!line||!focused) return;
+    const lineTop=line.getBoundingClientRect().top-container.getBoundingClientRect().top+container.scrollTop;
+    container.scrollTo({
+      top:Math.max(0,lineTop-(pure&&immersive?container.clientHeight/2-line.clientHeight/2:22)),
+      behavior:motion==='reduced'?'auto':'smooth',
+    });
+  },[activeLine,preview,focused,trackId,immersive,pure,viewportHeight,motion]);
+
+  useEffect(() => {
+    const container=containerRef.current;
+    if (!container||!lyrics.length||!focused) return;
+    const browse=(event:WheelEvent) => {
+      if (event.ctrlKey||event.metaKey||!event.deltaY) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const step=Math.max(1,Math.min(3,Math.round(Math.abs(event.deltaY)/100)));
+      const index=Math.max(0,Math.min(lyrics.length-1,(previewRef.current??Math.max(0,activeLine))+Math.sign(event.deltaY)*step));
+      previewRef.current=index;
+      setPreview(index);
+      if (resetTimer.current) clearTimeout(resetTimer.current);
+      resetTimer.current=setTimeout(() => { previewRef.current=null;setPreview(null); },3000);
+    };
+    container.addEventListener('wheel',browse,{passive:false});
+    return () => container.removeEventListener('wheel',browse);
+  },[activeLine,focused,lyrics.length]);
+
+  useEffect(() => {
+    previewRef.current=null;
+    setPreview(null);
+    if (resetTimer.current) clearTimeout(resetTimer.current);
+    return () => { if (resetTimer.current) clearTimeout(resetTimer.current); };
+  },[trackId]);
+
+  return <div className={`yz-lattice-lyrics${display.focus?' listening-lyric-focus':''}${pure?' is-theme-window':''}`} data-custom-size={display.customSize} data-custom-height={display.customLineHeight} data-custom-weight={display.customWeight} style={{fontSize:display.customSize&&!pure?display.fontSize:undefined,lineHeight:display.customLineHeight&&!pure?display.lineHeight:undefined,fontWeight:display.customWeight&&!pure?display.weight:undefined}} ref={containerRef}>
+    {lyrics.length?visible.map(({line,sourceIndex,distance}) => <button key={`${line.time}-${sourceIndex}`} ref={element => { lineRefs.current[sourceIndex]=element; }} data-distance={pure?Math.min(2,distance):undefined} className={`yz-lattice-lyric ${sourceIndex===highlighted?'is-current':''} ${sourceIndex<highlighted?'is-past':''}`} onClick={() => {
+      onSeek(Math.max(0,line.time+display.offset));
+      previewRef.current=null;
+      setPreview(null);
+      if (resetTimer.current) clearTimeout(resetTimer.current);
+    }} title={`跳转到 ${formatTime(line.time)}`}>{line.text}{display.translation&&<small>{line.translation}</small>}</button>):<div className="yz-lattice-no-lyrics">暂无歌词</div>}
+  </div>;
+}
+
+function ExpandedLatticeProgress({fallbackPosition,total,onSeek}:{fallbackPosition:number;total:number;onSeek:(seconds:number)=>void}) {
+  const position=usePlaybackPosition(fallbackPosition);
+  return <input type="range" min={0} max={Math.max(total,1)} step={0.1} value={Math.min(position,Math.max(total,1))} onChange={event => onSeek(Number(event.target.value))} aria-label="播放进度" style={{'--range-fill':`${total?Math.min(100,position/total*100):0}%`} as CSSProperties} />;
+}
+
+function MiniLatticeProgress({fallbackPosition,total,hasPlayback,onSeek}:{fallbackPosition:number;total:number;hasPlayback:boolean;onSeek:(seconds:number)=>void}) {
+  const livePosition=usePlaybackPosition(fallbackPosition);
+  const draftRef=useRef<number|null>(null);
+  const [draft,setDraft]=useState<number|null>(null);
+  const shownPosition=draft??livePosition;
+  const commit=() => {
+    const seconds=draftRef.current;
+    draftRef.current=null;
+    setDraft(null);
+    if (seconds!==null) onSeek(seconds);
+  };
+  return <>
+    <input className="yz-lattice-mini-progress" type="range" min={0} max={Math.max(total,1)} step={0.1} value={Math.min(shownPosition,Math.max(total,1))} disabled={!hasPlayback||total<=0} onPointerDown={() => { draftRef.current=livePosition;setDraft(livePosition); }} onChange={event => {
+      const seconds=Number(event.target.value);
+      if (draftRef.current!==null) { draftRef.current=seconds;setDraft(seconds); }
+      else onSeek(seconds);
+    }} onPointerUp={commit} onPointerCancel={() => { draftRef.current=null;setDraft(null); }} aria-label="拖动歌曲进度" style={{'--range-fill':`${total?Math.min(100,shownPosition/total*100):0}%`} as CSSProperties} />
+    <small className="yz-lattice-mini-time">{formatTime(shownPosition)} / {formatTime(total)}</small>
+  </>;
+}
+
 export default function LatticePlayer({ assistantView,
   track, sources = [], hasPlayback = true, personal, onToggleSaved, onAddToPlaylist, onCreatePlaylist, queue, queueIndex, displayTracks, onPlayTrack, lyrics, playing, position, duration, volume, muted, shuffle, repeat,
   onBack, onTogglePlay, onPrevious, onNext, onSeek, onVolumeChange,
@@ -73,21 +172,17 @@ export default function LatticePlayer({ assistantView,
   const settings=useSpaceSettings(),[zone,setZone]=useState(''),[zoneEditing,setZoneEditing]=useState(false),[restored,setRestored]=useState<TrackView[]>(),[zoom,setZoom]=useState(1);
   const [pureLyrics,setPureLyrics]=useState(false);
   const presentation=useSpacePresentation();
+  const {theme}=useActiveTheme();
   const wallRef = useRef<HTMLDivElement>(null);
-  const lyricsContainerRef = useRef<HTMLDivElement>(null);
-  const lyricRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const dragRef = useRef<{ id: number; x: number; y: number; cameraX: number; cameraY: number; dragged: boolean } | null>(null);
   const didDragRef = useRef(false);
   const wheelTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lyricResetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lyricPreviewRef = useRef<number | null>(null);
-  const [lyricPreview, setLyricPreview] = useState<number | null>(null);
   const [viewport, setViewport] = useState({ width: window.innerWidth, height: window.innerHeight });
   const [camera, setCamera] = useState({ x: 0, y: 0 });
   const [selectedSlot, setSelectedSlot] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [panning, setPanning] = useState(false);
-  const [immersive, setImmersive] = useState(false);
+  const [immersive, setImmersive] = useState(Boolean(assistantView?.pure));
   const showStickers=presentation.mode==='sticker'||immersive;
   useEffect(()=>{
     if(showStickers)return;
@@ -99,13 +194,14 @@ export default function LatticePlayer({ assistantView,
     setZoneEditing(false);
   },[showStickers]);
   useEffect(()=>{if(!assistantView)return;setPureLyrics(Boolean(assistantView.pure));setImmersive(Boolean(assistantView.pure));setZone(assistantView.zone||'');if(assistantView.pure){setSelectedSlot(Math.max(0,queue.findIndex(song=>song.id===track?.id)));setPanning(false);}},[assistantView]);
-  const [seekDraft, setSeekDraft] = useState<number | null>(null);
-  const seekDraftRef = useRef<number | null>(null);
-  const seekDraggingRef = useRef(false);
   // Each poster belongs to the visible search result or the current playback queue exactly once.
   const baseTracks=restored??displayTracks??(queue.length?queue:[track]);
   const activeZone=settings.zones.find(value=>value.id===zone);
-  const wallTracks=useMemo(()=>activeZone?baseTracks.filter(song=>activeZone.trackIds.includes(song.id)):baseTracks,[baseTracks,activeZone]);
+  const wallTracks=useMemo(()=>{
+    if (!activeZone) return baseTracks;
+    const ids = new Set(activeZone.trackIds);
+    return baseTracks.filter(song => ids.has(song.id));
+  },[baseTracks,activeZone]);
   const wallTracksRef = useRef(wallTracks);
   // Display adapters retain original records for every business operation.
   const presentationTracks=useMemo(()=>wallTracks.map(song=>({...song,audioUrl:song.audioUrl||'',searchAlternatives:undefined})),[wallTracks]);
@@ -113,9 +209,9 @@ export default function LatticePlayer({ assistantView,
   const focusedTrackIdRef = useRef<string | null>(null);
   const displayedIdsRef = useRef<string[]>([]);
   const slots = useMemo(() => stickerSlotsForCount(wallTracks.length), [wallTracks.length]);
-  const activeIndex = hasPlayback ? wallTracks.findIndex(item => containsTrack(item, track.id)) : -1;
-  const queueSignature = queue.map(item => item.id).join('|');
-  const displaySignature = displayTracks?.map(item => item.id).join('|') ?? '';
+  const activeIndex = useMemo(() => hasPlayback ? wallTracks.findIndex(item => containsTrack(item, track.id)) : -1, [hasPlayback, wallTracks, track.id]);
+  const queueSignature = useMemo(() => queue.map(item => item.id).join('|'), [queue]);
+  const displaySignature = useMemo(() => displayTracks?.map(item => item.id).join('|') ?? '', [displayTracks]);
   const focusedTrack = wallTracks[selectedSlot] ?? track;
   const [chosenVariants, setChosenVariants] = useState<Record<string, string>>({});
   const candidateChoice = focusedTrack.searchAlternatives?.find(item => item.id === chosenVariants[focusedTrack.id]) || focusedTrack.searchAlternatives?.find(candidate=>sources.some(source=>source.id===candidate.providerId&&source.enabled&&source.manifest.capabilities.includes('resolvePlayback'))) || focusedTrack;
@@ -124,20 +220,32 @@ export default function LatticePlayer({ assistantView,
   const focusedIsCurrent = hasPlayback && containsTrack(focusedTrack, track.id);
   const cellPitch = Math.max(72, Math.min(112, viewport.width / 14.5, viewport.height / 8.8));
   const total = duration || track.duration || 0;
-  const shownPosition = seekDraft ?? position;
   const [lyricDisplay,changeLyricDisplay]=useLyricDisplay(track);
-  const activeLyric = lyrics.reduce((found, line, index) => position >= line.time + lyricDisplay.offset ? index : found, -1);
   const expandedRects = useMemo(() => expandedStickerLayout(selectedSlot, slots), [selectedSlot, slots]);
+  const spatialIndex = useMemo(() => indexStickerRects(slots.map((slot, index) => expandedRects.get(index) ?? slot)), [slots, expandedRects]);
+  const visibleSlots = useMemo(() => {
+    if (immersive) return slots[selectedSlot] ? [selectedSlot] : [];
+    const overscan = cellPitch * (dragging || panning ? 1.5 : 1);
+    const scale = cellPitch * zoom;
+    const visible = spatialIndex.visible((-camera.x - overscan) / scale, (-camera.y - overscan) / scale,
+      (viewport.width - camera.x + overscan) / scale, (viewport.height - camera.y + overscan) / scale);
+    if (slots[selectedSlot] && !visible.includes(selectedSlot)) visible.push(selectedSlot);
+    return visible.sort((first, second) => first - second);
+  }, [immersive, selectedSlot, slots, cellPitch, dragging, panning, zoom, camera.x, camera.y, viewport.width, viewport.height, spatialIndex]);
   const layoutBounds = useCallback((layout: Map<number, StickerRect>) => {
-    const rects = slots.map((slot, index) => layout.get(index) ?? slot);
-    if (!rects.length) return { left: 0, top: 0, right: 0, bottom: 0 };
-    return {
-      left: Math.min(...rects.map(rect => rect.x)), top: Math.min(...rects.map(rect => rect.y)),
-      right: Math.max(...rects.map(rect => rect.x + rect.columns)), bottom: Math.max(...rects.map(rect => rect.y + rect.rows)),
-    };
+    if (!slots.length) return { left: 0, top: 0, right: 0, bottom: 0 };
+    const result = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+    slots.forEach((slot, index) => {
+      const rect = layout.get(index) ?? slot;
+      result.left = Math.min(result.left, rect.x);
+      result.top = Math.min(result.top, rect.y);
+      result.right = Math.max(result.right, rect.x + rect.columns);
+      result.bottom = Math.max(result.bottom, rect.y + rect.rows);
+    });
+    return result;
   }, [slots]);
-  const bounds = layoutBounds(expandedRects);
-  useEffect(()=>{const request=(event:Event)=>{if(presentation.mode!=='sticker'&&(event as CustomEvent).detail.purpose!=='selection'){window.dispatchEvent(new CustomEvent('zenix-space-response',{detail:{token:(event as CustomEvent).detail.token,error:'请切换到贴纸拼贴后保存空间位置；环绕角度暂不属于空间书签。'}}));return;}window.dispatchEvent(new CustomEvent('zenix-space-response',{detail:{token:(event as CustomEvent).detail.token,snapshot:{camera:presentation.mode==='sticker'?{...camera,scale:zoom}:{x:0,y:0,scale:1},selectedId:wallTracks[selectedSlot]?.id||'',tracks:wallTracks.map(rules.reference)}}}));};const restore=(event:Event)=>{presentation.change({mode:'sticker'});const bookmark=(event as CustomEvent<SpaceBookmark>).detail;const known=new Map(baseTracks.map(song=>[song.id,song]));const tracks=bookmark.tracks.filter(song=>song.source!=='local'||known.has(song.id)).map(song=>known.get(song.id)||song);pendingRestore.current=bookmark;setRestored(tracks);setZone('');setSelectedSlot(Math.max(0,tracks.findIndex(song=>song.id===bookmark.selectedId)));setZoom(bookmark.camera.scale);setCamera({x:bookmark.camera.x,y:bookmark.camera.y});setPanning(true);};window.addEventListener('zenix-space-request',request);window.addEventListener('zenix-space-restore',restore);return()=>{window.removeEventListener('zenix-space-request',request);window.removeEventListener('zenix-space-restore',restore);};},[camera,zoom,wallTracks,selectedSlot,baseTracks,presentation.mode,presentation.change]);
+  const bounds = useMemo(() => layoutBounds(expandedRects), [layoutBounds, expandedRects]);
+  useEffect(()=>{const request=(event:Event)=>{if(presentation.mode!=='sticker'&&(event as CustomEvent).detail.purpose!=='selection'){window.dispatchEvent(new CustomEvent('zenix-space-response',{detail:{token:(event as CustomEvent).detail.token,error:'请切换到贴纸拼贴后保存空间位置。'}}));return;}window.dispatchEvent(new CustomEvent('zenix-space-response',{detail:{token:(event as CustomEvent).detail.token,snapshot:{camera:presentation.mode==='sticker'?{...camera,scale:zoom}:{x:0,y:0,scale:1},selectedId:wallTracks[selectedSlot]?.id||'',tracks:wallTracks.map(rules.reference)}}}));};const restore=(event:Event)=>{presentation.change({mode:'sticker'});const bookmark=(event as CustomEvent<SpaceBookmark>).detail;const known=new Map(baseTracks.map(song=>[song.id,song]));const tracks=bookmark.tracks.filter(song=>song.source!=='local'||known.has(song.id)).map(song=>known.get(song.id)||song);pendingRestore.current=bookmark;setRestored(tracks);setZone('');setSelectedSlot(Math.max(0,tracks.findIndex(song=>song.id===bookmark.selectedId)));setZoom(bookmark.camera.scale);setCamera({x:bookmark.camera.x,y:bookmark.camera.y});setPanning(true);};window.addEventListener('zenix-space-request',request);window.addEventListener('zenix-space-restore',restore);return()=>{window.removeEventListener('zenix-space-request',request);window.removeEventListener('zenix-space-restore',restore);};},[camera,zoom,wallTracks,selectedSlot,baseTracks,presentation.mode,presentation.change]);
   const wallWidth = bounds.right * cellPitch;
   const wallHeight = bounds.bottom * cellPitch;
   const clampCamera = useCallback((x: number, y: number, target = bounds) => ({
@@ -204,50 +312,18 @@ export default function LatticePlayer({ assistantView,
   useEffect(()=>{const restore=pendingRestore.current;if(!restore)return;pendingRestore.current=undefined;setSelectedSlot(Math.max(0,wallTracks.findIndex(v=>v.id===restore.selectedId)));setCamera({x:restore.camera.x,y:restore.camera.y});setZoom(restore.camera.scale);},[restored]);
 
   useEffect(() => {
-    const container = lyricsContainerRef.current;
-    const line = lyricRefs.current[lyricPreview ?? activeLyric];
-    if (!container || !line || !focusedIsCurrent) return;
-    const lineTop = line.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
-    container.scrollTo({ top: Math.max(0, lineTop - (pureLyrics&&immersive?container.clientHeight/2-line.clientHeight/2:22)), behavior: 'smooth' });
-  }, [activeLyric, lyricPreview, focusedIsCurrent, track.id, immersive, pureLyrics, viewport.height]);
-
-  useEffect(() => {
     if (!immersive) return;
     const restoreSticker = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || document.querySelector('[role="dialog"],.zenix-queue')) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       setImmersive(false);
+      setPureLyrics(false);
       playUiSound('cancel');
     };
     window.addEventListener('keydown', restoreSticker, true);
     return () => window.removeEventListener('keydown', restoreSticker, true);
   }, [immersive]);
-
-  useEffect(() => {
-    const container = lyricsContainerRef.current;
-    if (!container || !lyrics.length || !focusedIsCurrent) return;
-    const browse = (event: WheelEvent) => {
-      if (event.ctrlKey || event.metaKey || !event.deltaY) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const step = Math.max(1, Math.min(3, Math.round(Math.abs(event.deltaY) / 100)));
-      const index = Math.max(0, Math.min(lyrics.length - 1, (lyricPreviewRef.current ?? Math.max(0, activeLyric)) + Math.sign(event.deltaY) * step));
-      lyricPreviewRef.current = index;
-      setLyricPreview(index);
-      if (lyricResetTimer.current) clearTimeout(lyricResetTimer.current);
-      lyricResetTimer.current = setTimeout(() => { lyricPreviewRef.current = null; setLyricPreview(null); }, 3000);
-    };
-    container.addEventListener('wheel', browse, { passive: false });
-    return () => container.removeEventListener('wheel', browse);
-  }, [activeLyric, focusedIsCurrent, lyrics.length]);
-
-  useEffect(() => {
-    lyricPreviewRef.current = null;
-    setLyricPreview(null);
-    if (lyricResetTimer.current) clearTimeout(lyricResetTimer.current);
-    return () => { if (lyricResetTimer.current) clearTimeout(lyricResetTimer.current); };
-  }, [track.id]);
 
   useEffect(() => {
     const node = wallRef.current;
@@ -299,13 +375,6 @@ export default function LatticePlayer({ assistantView,
     event.stopPropagation();
   };
   const playFocused = () => focusedChoiceIsCurrent ? onTogglePlay() : onPlayTrack(focusedChoice);
-  const commitMiniSeek = () => {
-    const seconds = seekDraftRef.current;
-    seekDraggingRef.current = false;
-    seekDraftRef.current = null;
-    setSeekDraft(null);
-    if (seconds !== null) onSeek(seconds);
-  };
 
   const originalsById=useMemo(()=>new Map(wallTracks.map(song=>[song.id,song])),[wallTracks]);
   const originalSong=(song:Track)=>originalsById.get(song.id);
@@ -335,14 +404,15 @@ export default function LatticePlayer({ assistantView,
     },
   };
 
-  return <div className={`yz-lattice zenix-motion-${settings.motion}${immersive ? ' is-immersive' : ''}${immersive&&pureLyrics?' is-pure-lyrics':''}`}>
+  return <div className={`yz-lattice zenix-motion-${settings.motion}${immersive ? ' is-immersive' : ''}${immersive&&pureLyrics?' is-pure-lyrics':''}`} data-lyric-theme={theme.id} style={themeVariables(theme)}>
     {!immersive&&<div className="yz-space-presentation-shell"><div className="yz-space-presentation-toolbar">{presentation.error&&<div className="space-presentation-error" role="alert"><span>{presentation.error}</span><button aria-label="关闭展示偏好错误" onClick={presentation.dismissError}>×</button></div>}
     {(settings.zones.length>0||restored)&&<nav className="zenix-space-zones" aria-label="音乐空间分区"><button aria-pressed={!activeZone} onClick={()=>setZone('')}>全部歌曲</button>{settings.zones.map(item=><button key={item.id} data-space-zone={item.id} onDragOver={event=>{if(zoneEditing)event.preventDefault();}} onDrop={event=>{event.preventDefault();const id=event.dataTransfer.getData('application/x-zenix-track');if(!baseTracks.some(song=>song.id===id))return;try{commitSpace({...settings,zones:settings.zones.map(zone=>zone.id===item.id?{...zone,trackIds:[...new Set([...zone.trackIds,id])]}:zone)});}catch(error){window.dispatchEvent(new CustomEvent('zenix-audio-notice',{detail:error instanceof Error?error.message:String(error)}));}}} aria-pressed={zone===item.id} onClick={()=>{setZone(item.id);setSelectedSlot(0);}}>{item.name}</button>)}{presentation.mode==='sticker'&&<button aria-pressed={zoneEditing} onClick={()=>setZoneEditing(value=>!value)}>{zoneEditing?'完成分区整理':'拖动贴纸归类'}</button>}{restored&&<button onClick={()=>{setRestored(undefined);setZone('');setZoom(1);}}>返回原空间</button>}</nav>}
-    </div>{presentation.mode!=='sticker'&&<div className="yz-space-presentation-stage">{presentation.mode==='orbit'?<OrbitSongSpace {...presentationProps}/>:<SimpleSongList {...presentationProps}/>}</div>}</div>}
+    </div>{presentation.mode==='list'&&<div className="yz-space-presentation-stage"><SimpleSongList {...presentationProps}/></div>}</div>}
     {!wallTracks.length&&showStickers&&<p className="zenix-space-empty">分区内没有当前空间中的歌曲。</p>}
     <div className="yz-sticker-viewport" aria-hidden={!showStickers} style={{visibility:showStickers?undefined:'hidden',pointerEvents:showStickers?undefined:'none'}} ref={wallRef} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd} onClickCapture={clickCapture}>
       <div className={`yz-sticker-world${dragging || panning ? ' is-panning' : ''}`} style={{ width: immersive ? viewport.width : wallWidth, height: immersive ? viewport.height : wallHeight, transform: immersive ? 'translate3d(0,0,0)' : `translate3d(${camera.x}px,${camera.y}px,0) scale(${zoom})`,transformOrigin:'0 0' }}>
-        {showStickers&&slots.map((tile, slot) => {
+        {showStickers&&visibleSlots.map(slot => {
+          const tile = slots[slot];
           const itemIndex = slot;
           const item = wallTracks[itemIndex];
           const rect = expandedRects.get(slot) ?? tile;
@@ -362,13 +432,11 @@ export default function LatticePlayer({ assistantView,
             {expanded ? <>
               <div className="yz-sticker-focus-shade" />
               <div className="yz-sticker-focus-meta"><small>{focusedIsCurrent ? '正在播放 · ' : itemIndex < activeIndex ? '此前播放 · ' : ''}{String(itemIndex + 1).padStart(2, '0')}</small><h1>{item.title}</h1><BrowseLinks track={item}/></div>
-              {focusedIsCurrent && <div className={`yz-lattice-lyrics${lyricDisplay.focus?' listening-lyric-focus':''}`} data-custom-size={lyricDisplay.customSize} data-custom-height={lyricDisplay.customLineHeight} data-custom-weight={lyricDisplay.customWeight} style={{fontSize:lyricDisplay.customSize?lyricDisplay.fontSize:undefined,lineHeight:lyricDisplay.customLineHeight?lyricDisplay.lineHeight:undefined,fontWeight:lyricDisplay.customWeight?lyricDisplay.weight:undefined}} ref={lyricsContainerRef}>
-                {lyrics.length ? lyrics.map((line, index) => <button key={`${line.time}-${index}`} ref={element => { lyricRefs.current[index] = element; }} className={`yz-lattice-lyric ${index === (lyricPreview ?? activeLyric) ? 'is-current' : ''} ${index < (lyricPreview ?? activeLyric) ? 'is-past' : ''}`} onClick={() => { onSeek(Math.max(0,line.time+lyricDisplay.offset)); lyricPreviewRef.current = null; setLyricPreview(null); if (lyricResetTimer.current) clearTimeout(lyricResetTimer.current); }} title={`跳转到 ${formatTime(line.time)}`}>{line.text}{lyricDisplay.translation&&<small>{line.translation}</small>}</button>) : <div className="yz-lattice-no-lyrics">暂无歌词</div>}
-              </div>}
+              {focusedIsCurrent && <LatticeLyrics lyrics={lyrics} fallbackPosition={position} display={lyricDisplay} pure={pureLyrics} immersive={immersive} focused={focusedIsCurrent} motion={settings.motion} viewportHeight={viewport.height} trackId={track.id} onSeek={onSeek} />}
               {focusedIsCurrent&&<button className="yz-pure-lyrics-toggle" aria-label={pureLyrics&&immersive?"退出歌词纯净模式":"歌词纯净模式"} aria-pressed={pureLyrics&&immersive} onClick={()=>{if(pureLyrics&&immersive)setPureLyrics(false);else{setPureLyrics(true);setImmersive(true);setPanning(false);}}}><Captions size={17}/>{pureLyrics&&immersive?"还原歌曲界面":"歌词纯净模式"}</button>}{focusedIsCurrent&&immersive&&<LyricControls value={lyricDisplay} change={changeLyricDisplay}/>}<div className="yz-sticker-focus-controls">
                 <TrackVersions track={item} selected={focusedChoice} sources={sources} load={loadSourceDiagnostics} select={candidate=>setChosenVariants(previous=>({...previous,[item.id]:candidate.id}))}/>
                 <button onClick={playFocused} title={focusedChoiceIsCurrent && playing ? '暂停' : `播放 ${item.title}`} aria-label={focusedChoiceIsCurrent && playing ? '暂停' : `播放 ${item.title}`}>{focusedChoiceIsCurrent && playing ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}</button>
-                {focusedIsCurrent && <><button onClick={() => { setImmersive(value => !value); setPanning(false); playUiSound(immersive ? 'cancel' : 'enter'); }} title={immersive ? '还原歌曲贴纸' : '放大歌曲至窗口'} aria-label={immersive ? '还原歌曲贴纸' : '放大歌曲至窗口'} aria-pressed={immersive}>{immersive ? <Minimize2 size={17} /> : <Maximize2 size={15} />}</button><input type="range" min={0} max={Math.max(total, 1)} step={0.1} value={Math.min(position, Math.max(total, 1))} onChange={event => onSeek(Number(event.target.value))} aria-label="播放进度" style={{ '--range-fill': `${total ? Math.min(100, position / total * 100) : 0}%` } as CSSProperties} /></>}
+                {focusedIsCurrent && <><button onClick={() => { setImmersive(value => !value); setPanning(false); playUiSound(immersive ? 'cancel' : 'enter'); }} title={immersive ? '还原歌曲贴纸' : '放大歌曲至窗口'} aria-label={immersive ? '还原歌曲贴纸' : '放大歌曲至窗口'} aria-pressed={immersive}>{immersive ? <Minimize2 size={17} /> : <Maximize2 size={15} />}</button><ExpandedLatticeProgress fallbackPosition={position} total={total} onSeek={onSeek} /></>}
               </div>
             </> : <>
               <span className="yz-sticker-badge">{current ? '正在播放 · ' : itemIndex < activeIndex ? '此前播放 · ' : ''}{String(itemIndex + 1).padStart(2, '0')}</span>
@@ -377,6 +445,7 @@ export default function LatticePlayer({ assistantView,
           </div>;
         })}
       </div>
+    <SpaceDisplayOnboarding open={presentation.needsOnboarding&&!immersive} error={presentation.error} onChoose={mode=>presentation.change({mode})}/>
     </div>
     <button className="yz-lattice-back" onClick={onBack} aria-label="个人主页" title="个人主页"><Home size={19} /></button>
     {searchAvailable && <div className={`yz-lattice-search-zone${searchRevealed ? ' is-revealed' : ''}`}><button onClick={onOpenSearch} title="搜索歌曲" aria-label="搜索歌曲"><Search size={17} /><span>搜索音乐</span><kbd>Ctrl K</kbd></button></div>}
@@ -384,7 +453,7 @@ export default function LatticePlayer({ assistantView,
       <button className="yz-lattice-mini-focus" onClick={openBar} title="单击定位，双击放大当前歌曲"><CoverArt title={track.title} coverUrl={trackCoverUrl(track)} /><span className="yz-lattice-mini-text"><strong>{track.title}</strong><em>{track.artist || '未知艺术家'}</em></span></button>
       <button className={`yz-lattice-mini-lyrics${desktopLyricsVisible ? ' is-active' : ''}`} onClick={onToggleDesktopLyrics} disabled={!onToggleDesktopLyrics} title={desktopLyricsVisible ? '关闭桌面歌词' : '打开桌面歌词'} aria-label={desktopLyricsVisible ? '关闭桌面歌词' : '打开桌面歌词'} aria-pressed={desktopLyricsVisible}><Captions size={18} /></button>
       <TrackQuickActions track={track} personal={personal} onToggleSaved={onToggleSaved} onAddToPlaylist={onAddToPlaylist} onCreatePlaylist={onCreatePlaylist} compact />
-      <input className="yz-lattice-mini-progress" type="range" min={0} max={Math.max(total, 1)} step={0.1} value={Math.min(shownPosition, Math.max(total, 1))} disabled={!hasPlayback || total <= 0} onPointerDown={() => { seekDraggingRef.current = true; seekDraftRef.current = position; setSeekDraft(position); }} onChange={event => { const seconds = Number(event.target.value); if (seekDraggingRef.current) { seekDraftRef.current = seconds; setSeekDraft(seconds); } else onSeek(seconds); }} onPointerUp={commitMiniSeek} onPointerCancel={() => { seekDraggingRef.current = false; seekDraftRef.current = null; setSeekDraft(null); }} aria-label="拖动歌曲进度" style={{ '--range-fill': `${total ? Math.min(100, shownPosition / total * 100) : 0}%` } as CSSProperties} /><small className="yz-lattice-mini-time">{formatTime(shownPosition)} / {formatTime(total)}</small>
+      <MiniLatticeProgress fallbackPosition={position} total={total} hasPlayback={hasPlayback} onSeek={onSeek} />
       <div className="yz-lattice-mini-controls">
         <button onClick={onPrevious} title="上一首" aria-label="上一首"><SkipBack size={16} fill="currentColor" /></button>
         <button onClick={onTogglePlay} title={playing ? '暂停' : '播放'} aria-label={playing ? '暂停' : '播放'}>{playing ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}</button>

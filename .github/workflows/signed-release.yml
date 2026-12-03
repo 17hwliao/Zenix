@@ -39,6 +39,8 @@ jobs:
     needs: verify
     runs-on: windows-latest
     timeout-minutes: 30
+    outputs:
+      windowsPublisher: ${{ steps.signing_identity.outputs.windowsPublisher }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,6 +51,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Load Windows certificate and public publisher identity
+        id: signing_identity
         shell: pwsh
         env:
           CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
@@ -58,16 +61,23 @@ jobs:
           $certificatePath = Join-Path $env:RUNNER_TEMP 'zenix-windows.p12'
           [IO.File]::WriteAllBytes($certificatePath,[Convert]::FromBase64String($env:CERTIFICATE))
           "CSC_LINK=$certificatePath" >> $env:GITHUB_ENV
+          "windowsPublisher=$env:PUBLISHER" >> $env:GITHUB_OUTPUT
           $config = Get-Content -Raw config/distribution.json | ConvertFrom-Json
           $config.windowsPublisher = $env:PUBLISHER
           $config | ConvertTo-Json -Depth 8 | Set-Content config/distribution.json -Encoding utf8NoBOM
       - run: npm run package:win:signed
         env:
           CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+      - name: Record Windows production identity for the Linux publisher
+        env:
+          WINDOWS_PUBLISHER: ${{ steps.signing_identity.outputs.windowsPublisher }}
+        run: node scripts/Write-WindowsIdentityEvidence.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: signed-windows
-          path: release/Zenix-Setup-*.exe
+          path: |
+            release/Zenix-Setup-*.exe
+            release/windows-production-identity.json
           if-no-files-found: error
   android:
     needs: verify
@@ -115,6 +125,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      WINDOWS_PUBLISHER: ${{ needs.windows.outputs.windowsPublisher }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -145,7 +157,7 @@ jobs:
           printf '%s' "$RELEASE_KEY" | base64 --decode > "$ZENIX_RELEASE_PRIVATE_KEY"
           chmod 600 "$ZENIX_RELEASE_PRIVATE_KEY"
           node scripts/Prepare-Release.mjs
-          node scripts/Sign-Release.mjs release-assets/description.json
+          node scripts/Sign-Release.mjs release-assets/description.json --windows-identity release-assets/signed-windows/windows-production-identity.json
       - name: Publish installers, then update feed
         env:
           GH_TOKEN: ${{ github.token }}

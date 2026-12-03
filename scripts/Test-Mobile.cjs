@@ -21,6 +21,7 @@ const StickerSpace = require('../src/mobile/StickerSpace.tsx').default;
 const { mergeMobileSnapshot } = require('../src/mobile/snapshot.ts');
 const { projectStickerLayout } = require('../src/mobile/stickerMotion.ts');
 const { StickerCameraGesture,MIN_STICKER_SCALE,MAX_STICKER_SCALE } = require('../src/mobile/stickerCamera.ts');
+const { searchLocalTracks } = require('../src/mobile/localSearch.ts');
 
 test('sticker pinch keeps the touched world point under its midpoint and clamps zoom',()=>{
   const gesture=new StickerCameraGesture(),camera={x:-120,y:-180,scale:1},bounds={left:-1000,top:-1000,right:1000,bottom:1000},size={width:390,height:700};
@@ -88,6 +89,29 @@ test('mobile progress preserves presentation references, full playback clears st
   const full=mergeMobileSnapshot(progress,{playback:{track:{id:'one'},queue:[{id:'one'}],position:2,playing:true},sources:structuredClone(previous.sources)});
   assert.equal(full.playback.sourceActivity,undefined);assert.equal(full.playback.error,undefined);assert.equal(full.playback.queue,previous.playback.queue);assert.equal(full.sources,previous.sources);
   const changed=mergeMobileSnapshot(full,{sources:[{id:'source',manifest:{name:'Renamed'}}]});assert.equal(changed.sources[0].manifest.name,'Renamed');assert.notEqual(changed.sources,full.sources);assert.equal(full.sources[0].manifest.name,'Source');
+});
+test('local mobile search reuses normalized snapshot text and matches title, artist and album', () => {
+  const tracks=[
+    {id:'one',title:'Butter-Fly',artist:'Kōji Wada',album:'Digimon Adventure',source:'local',duration:240,path:'',audioUrl:''},
+    {id:'two',title:'Other Song',artist:'Fixture',album:'Archive',source:'local',duration:180,path:'',audioUrl:''},
+  ];
+  assert.deepEqual(searchLocalTracks(tracks,' butter ').map(track=>track.id),['one']);
+  assert.deepEqual(searchLocalTracks(tracks,'KŌJI').map(track=>track.id),['one']);
+  assert.deepEqual(searchLocalTracks(tracks,'digimon').map(track=>track.id),['one']);
+  assert.notEqual(searchLocalTracks(tracks,''),tracks);
+});
+test('mobile redesign keeps all semantic variants and one route animation owner', () => {
+  const css=fs.readFileSync(require('node:path').resolve(__dirname,'../src/mobile/mobile-redesign.css'),'utf8');
+  const app=fs.readFileSync(require('node:path').resolve(__dirname,'../src/mobile/MobileApp.tsx'),'utf8');
+  const stickers=fs.readFileSync(require('node:path').resolve(__dirname,'../src/mobile/StickerSpace.tsx'),'utf8');
+  for(const variant of ['primary','secondary','ghost','danger','icon'])assert.match(css,new RegExp(`\\.zx-btn--${variant}`));
+  assert.match(css,/\.mobile-content > section\s*\{\s*animation:\s*none !important/);
+  assert.match(css,/grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/);
+  assert.match(app,/const MobileSettings = lazy\(\(\) => import\('\.\/MobileSettings'\)\)/);
+  assert.match(app,/const QueueEditor = lazy\(\(\) => import\('\.\.\/ui\/QueueEditor'\)\)/);
+  assert.doesNotMatch(app,/\nimport QueueEditor\b/);
+  assert.match(stickers,/cameraCommitted/);
+  assert.match(stickers,/>=\s*120/);
 });
 for (const count of [0, 1, 25, 120, 500]) test(`mobile wall retains ${count} items but bounds mounted motion nodes`, () => {
   const songs = Array.from({ length: count }, (_, i) => ({ id: String(i), title: 'Fixture', artist: 'Artist', source: 'local', duration: 90, path: '', audioUrl: '' }));

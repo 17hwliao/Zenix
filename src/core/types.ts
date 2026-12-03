@@ -1,5 +1,46 @@
 export type SourceDiagnosticsState = { smooth: boolean; sources: Record<string, { attempts: number; resolved: number; played: number; averageMs: number; lastPlayedAt: number; lastFailure: string }> };
 
+export type KaraokeSeparationState =
+  | {status:'cached';key:string;duration:number}
+  | {status:'available';chartAvailable?:boolean;message?:string}
+  | {status:'unavailable';message?:string};
+export type KaraokeGenerationStage = 'separating' | 'publishing' | 'pitching' | 'aligning' | 'validating';
+export type KaraokeGenerationProgress = {
+  requestId: string;
+  status: 'generating';
+  stage: KaraokeGenerationStage;
+};
+export type KaraokeGenerationLyricLine = {
+  startMs: number;
+  endMs: number;
+  text: string;
+};
+export type KaraokeGeneratedBacking = {
+  key: string;
+  duration: number;
+  model: string;
+};
+export type KaraokeGeneratedChart = {
+  name: string;
+  data: string;
+  warnings: readonly string[];
+  noteCount: number;
+  lineCount: number;
+  bpm: number;
+  bpmFallback: boolean;
+  lyricsSha256: string;
+  models: Readonly<{
+    pitch: string;
+    aligner: string;
+    generator: string;
+  }>;
+};
+export type KaraokeGenerationResult =
+  | {status:'ready';backing:KaraokeGeneratedBacking;chart:KaraokeGeneratedChart}
+  | {status:'partial';backing:KaraokeGeneratedBacking;chartFailure:string}
+  | {status:'unavailable';code:'dependency'|'model'|'lyrics'|'input'|'disk'|'busy';message:string}
+  | {status:'cancelled'};
+
 export interface Track {
   playbackRecording?:Pick<Track,'id'|'title'|'artist'|'album'|'source'|'providerId'|'remoteId'|'duration'>;
   playlistId?: string;
@@ -47,11 +88,28 @@ export interface Playlist {
 }
 
 export interface LibrarySnapshot {
+  epoch?: string;
+  revision?: number;
   tracks: Track[];
   roots: LibraryRoot[];
   playlists: Playlist[];
   looseFiles: string[];
 }
+
+export interface LibraryPlaylistChange {
+  kind: 'playlists';
+  epoch: string;
+  baseRevision: number;
+  revision: number;
+  playlists: Playlist[];
+}
+
+export type LibraryChange = LibrarySnapshot | LibraryPlaylistChange;
+export type LibraryPlaylistMutation =
+  | { action: 'create'; name: string }
+  | { action: 'rename'; id: string; name: string }
+  | { action: 'delete'; id: string }
+  | { action: 'setTracks'; id: string; trackIds: string[] };
 
 export interface LibraryProgress {
   phase: 'scanning' | 'reading' | 'saving';
@@ -131,7 +189,26 @@ export type SourceSearchPage = { items: Track[]; nextCursor: string | null };
 export type AudioCacheStats = { enabled: boolean; limitMiB: number; usedBytes: number; trackCount: number; metadataBytes?: number; metadataLimitMiB?: number; metadataError?: string };
 
 export interface DesktopBridge {
-  assistantModel?: { invoke<T = unknown>(args: Record<string, unknown>): Promise<T> };
+  karaokeSeparation?: {
+    lookup(track:Track,requestId:string):Promise<KaraokeSeparationState>;
+    inspect(track:Track,requestId:string):Promise<KaraokeSeparationState>;
+    generate(track:Track,requestId:string):Promise<KaraokeSeparationState>;
+    generateWithChart(
+      track:Track,
+      requestId:string,
+      lyrics:readonly KaraokeGenerationLyricLine[],
+      options:{schemaVersion:1},
+    ):Promise<KaraokeGenerationResult>;
+    onGenerationProgress(callback:(progress:KaraokeGenerationProgress)=>void):()=>void;
+    cancel(requestId:string):Promise<void>;
+  };
+  assistantModel?: { invoke<T = unknown>(args: Record<string, unknown>): Promise<T>; onDelta?(callback: (value: {requestId: string; revision: string; text: string}) => void): () => void };
+  assistantChat?: {
+    invoke<T = unknown>(value: Record<string, unknown>): Promise<T>;
+    publish(value: unknown): void;
+    onCommand(callback: (value: {id: string; action: string; args: unknown[]}) => void): () => void;
+    respond(value: {id: string; value?: unknown; error?: string}): void;
+  };
   desktop: {invoke<T=unknown>(args:Record<string,unknown>):Promise<T>;onCommand(callback:(request:{action:string;value?:number})=>void):()=>void;};
   companion?: { invoke(args: Record<string, unknown>): Promise<unknown>; onVoiceStart?(callback:()=>void):()=>void; onVoice?(callback:(value:{transcript:string;confidence?:number})=>void):()=>void };
   updates: { invoke(args: import('./updates').UpdateRequest): Promise<import('./updates').UpdateState | string> };
@@ -190,10 +267,11 @@ export interface DesktopBridge {
     cancelRequest(requestId: string): Promise<void>;
     cached(track: Track, quality?: string): Promise<{ audioUrl: string; actualQuality: string; coverUrl?: string; playbackProviderId: string; playbackRecording?:Track['playbackRecording'] } | null>;
     cachedBest(track: Track, qualities: string[]): Promise<{ audioUrl: string; actualQuality: string; coverUrl?: string; playbackProviderId: string; playbackQuality: string; playbackRecording?:Track['playbackRecording'] } | null>;
-    resolve(track: Track, quality?: string, cacheAsId?: string, skipCache?: boolean, requestId?: string, replacement?:boolean): Promise<{ diagnosticAttemptId?: string; audioUrl: string; actualQuality: string; coverUrl?: string; playbackProviderId: string; playbackRecording?:Track['playbackRecording'] }>;
+    resolve(track: Track, quality?: string, cacheAsId?: string, skipCache?: boolean, requestId?: string, replacement?:boolean,preserveCache?:boolean): Promise<{ diagnosticAttemptId?: string; audioUrl: string; actualQuality: string; coverUrl?: string; playbackProviderId: string; playbackRecording?:Track['playbackRecording'] }>;
     lyrics(track: Track): Promise<RawLyrics | null>;
     openFolder(): Promise<string>;
     onChanged(callback: (sources: InstalledSource[]) => void): () => void;
+    onStreamFailure?(callback: (failure: {token: string; status: number}) => void): () => void;
   };
   library: {
     load(): Promise<LibrarySnapshot>;
@@ -209,13 +287,16 @@ export interface DesktopBridge {
     setPlaylistTracks(id: string, trackIds: string[]): Promise<LibrarySnapshot>;
     importPlaylist(): Promise<LibrarySnapshot | null>;
     exportPlaylist(id: string): Promise<boolean>;
-    onChanged(callback: (snapshot: LibrarySnapshot) => void): () => void;
+    mutatePlaylists?(mutation: LibraryPlaylistMutation): Promise<LibraryPlaylistChange>;
+    onChanged(callback: (snapshot: LibraryChange) => void): () => void;
     onProgress(callback: (progress: LibraryProgress) => void): () => void;
   };
   window: {
     minimize(): Promise<void>;
     toggleMaximize(): Promise<boolean>;
     isMaximized(): Promise<boolean>;
+    isVisible?(): Promise<boolean>;
+    onVisibilityChanged?(callback: (visible: boolean) => void): () => void;
     toggleFullscreen(): Promise<boolean>;
     isFullscreen(): Promise<boolean>;
     onFullscreenChanged(callback: (fullscreen: boolean) => void): () => void;
@@ -228,6 +309,11 @@ export interface DesktopBridge {
 
 declare global {
   interface Window {
+    zenixChat?: {
+      pocket: boolean;
+      invoke<T = unknown>(value: Record<string, unknown>): Promise<T>;
+      onSnapshot(callback: (value: {sequence: number; snapshot: import('../features/assistant/remote/coordinator').AssistantSessionSnapshot | null}) => void): () => void;
+    };
     yzqxy?: DesktopBridge;
   }
 }

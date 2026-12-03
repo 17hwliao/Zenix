@@ -20,6 +20,22 @@ public class MainActivity extends BridgeActivity {
     private int imeBottom;
     private boolean imeOpen;
     private String lastKeyboardState = "";
+    private OnBackPressedCallback webBackCallback;
+
+    void setWebBackReady(boolean ready) {
+        runOnUiThread(() -> {
+            if (webBackCallback != null) webBackCallback.setEnabled(ready);
+        });
+    }
+
+    private void acceptSharedPlaylist(Intent intent, boolean notifyWebView) {
+        if (!PlaylistShareInbox.receive(intent)) return;
+        setIntent(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN));
+        if (notifyWebView && bridge != null) {
+            bridge.getWebView().post(() -> bridge.getWebView().evaluateJavascript(
+                "window.dispatchEvent(new Event('zenix-playlist-share'))", null));
+        }
+    }
 
     private void applyKeyboardInsets(View content) {
         // Compare screen coordinates, rather than subtracting two unrelated
@@ -51,11 +67,14 @@ public class MainActivity extends BridgeActivity {
     }
     @Override public void onCreate(Bundle state) {
         registerPlugin(ZenixNativePlugin.class); super.onCreate(state);
+        // ACTION_SEND launched into a cold process only reaches onCreate. Keep
+        // the inbox entry available for the first React mount to read.
+        acceptSharedPlaylist(getIntent(), false);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-        getWindow().setBackgroundDrawable(new ColorDrawable(Color.rgb(16,17,23)));
+        getWindow().setBackgroundDrawable(new ColorDrawable(Color.rgb(3,5,10)));
         View content = findViewById(android.R.id.content);
-        content.setBackgroundColor(Color.rgb(16,17,23));
-        bridge.getWebView().setBackgroundColor(Color.rgb(16,17,23));
+        content.setBackgroundColor(Color.rgb(3,5,10));
+        bridge.getWebView().setBackgroundColor(Color.rgb(3,5,10));
         bridge.getWebView().setOverScrollMode(View.OVER_SCROLL_NEVER);
         ViewCompat.setOnApplyWindowInsetsListener(content, (view, insets) -> {
             int safe = WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout();
@@ -75,13 +94,27 @@ public class MainActivity extends BridgeActivity {
         });
         ViewCompat.requestApplyInsets(content);
         new WindowInsetsControllerCompat(getWindow(),getWindow().getDecorView()).setAppearanceLightStatusBars(false);
-        getOnBackPressedDispatcher().addCallback(this,new OnBackPressedCallback(true){@Override public void handleOnBackPressed(){if(bridge!=null)bridge.getWebView().evaluateJavascript("document.dispatchEvent(new Event('zenix-back'))",null);}});
+        webBackCallback = new OnBackPressedCallback(false) {
+            @Override public void handleOnBackPressed() {
+                if (bridge == null) {
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                    return;
+                }
+                bridge.getWebView().evaluateJavascript("window.__zenixBackReady===true", result -> {
+                    if ("true".equals(result)) {
+                        bridge.getWebView().evaluateJavascript("document.dispatchEvent(new Event('zenix-back'))", null);
+                    } else {
+                        setEnabled(false);
+                        getOnBackPressedDispatcher().onBackPressed();
+                    }
+                });
+            }
+        };
+        getOnBackPressedDispatcher().addCallback(this, webBackCallback);
     }
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);setIntent(intent);
-        if(PlaylistShareInbox.receive(intent)){
-            setIntent(new Intent(this,MainActivity.class).setAction(Intent.ACTION_MAIN));
-            if(bridge!=null)bridge.getWebView().post(()->bridge.getWebView().evaluateJavascript("window.dispatchEvent(new Event('zenix-playlist-share'))",null));
-        }
+        acceptSharedPlaylist(intent, true);
     }
 }

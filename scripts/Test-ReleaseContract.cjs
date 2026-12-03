@@ -1,8 +1,8 @@
 const test = require('node:test'), assert = require('node:assert/strict');
-const { assertForward, assertSource, assertAndroidIdentity, assertDistribution, assertWindowsIdentity, verifyRelease } = require('./release-contract.cjs');
+const { assertForward, assertSource, assertAndroidIdentity, assertDistribution, assertWindowsIdentity, assertAuthenticodeIdentity, assertStableReleaseNotes, verifyRelease } = require('./release-contract.cjs');
 const { generateKeyPairSync, sign } = require('node:crypto');
 const artifact = (platform, build) => ({ version: '1.0.0', build, url: `https://github.com/17hwliao/Zenix/releases/download/v1.0.0/package-r${build}.${platform === 'windows' ? 'exe' : 'apk'}`, size: 100, sha256: 'a'.repeat(64) });
-const baseline = { schemaVersion: 1, channel: 'stable', artifacts: { windows: artifact('windows', 28), android: artifact('android', 33) } };
+const baseline = { schemaVersion: 1, channel: 'stable', notes: 'Fixture stable release notes', artifacts: { windows: artifact('windows', 28), android: artifact('android', 33) } };
 const next = () => ({ ...baseline, artifacts: { windows: baseline.artifacts.windows, android: artifact('android', 35) } });
 test('current dual-platform baseline supports same-public-version r35 and subsequent r36 without changing the retained platform', () => {
   const candidate = next(); assert.doesNotThrow(() => assertForward(candidate, [baseline]));
@@ -29,6 +29,9 @@ test('manifest authentication, source metadata and actual APK identity all remai
   assert.throws(() => verifyRelease(envelope, publicKey, 'preview'), /通道/);
   assert.throws(() => verifyRelease({ ...envelope, payload: Buffer.from('{}').toString('base64') }, publicKey, 'stable'), /签名/);
   assert.throws(() => verifyRelease({ ...envelope, notes: 'x'.repeat(256 * 1024) }, publicKey, 'stable'), /大小限制/);
+  assert.doesNotThrow(() => assertStableReleaseNotes(baseline));
+  assert.throws(() => assertStableReleaseNotes({ ...baseline, notes: '   ' }), /非空更新说明/);
+  assert.throws(() => assertStableReleaseNotes({ ...baseline, notes: undefined }), /非空更新说明/);
   const item = artifact('android', 35), application = { version: '1.0.0', zenixBuild: 35 }, gradle = 'versionCode 35\nversionName "1.0.0"';
   assertSource('android', item, application, gradle);
   assert.throws(() => assertSource('android', { ...item, build: 36 }, application, gradle), /打包源码/);
@@ -48,6 +51,26 @@ test('manifest authentication, source metadata and actual APK identity all remai
   const applicationInInstaller = { name: 'zenix-music-player', version: '1.0.0', zenixBuild: 35 };
   assertWindowsIdentity(applicationInInstaller, artifact('windows', 35));
   assert.throws(() => assertWindowsIdentity(applicationInInstaller, artifact('windows', 36)), /实际 Windows/);
+});
+test('Windows production identity accepts only a valid Authenticode signature from the configured publisher', () => {
+  const publisher = 'CN=Zenix Production, O=17hwliao';
+  const signature = {
+    Status: 'Valid',
+    SignerCertificate: {
+      Subject: publisher,
+      Thumbprint: '0123456789ABCDEF',
+      NotAfter: '2027-12-31T23:59:59.0000000+08:00',
+    },
+  };
+  assert.deepEqual(assertAuthenticodeIdentity(signature, publisher), {
+    status: 'Valid',
+    signerSubject: publisher,
+    signerThumbprint: '0123456789ABCDEF',
+    notAfter: '2027-12-31T23:59:59.0000000+08:00',
+  });
+  assert.throws(() => assertAuthenticodeIdentity({ ...signature, Status: 'NotSigned' }, publisher), /未签名|签名无效/);
+  assert.throws(() => assertAuthenticodeIdentity(signature, 'CN=Different Publisher'), /发行方/);
+  assert.throws(() => assertAuthenticodeIdentity(signature, ''), /缺少受信/);
 });
 
 test('production CI publisher rejects invalid candidates before remote access and never creates a release after authentication failure', async t => {
@@ -71,7 +94,7 @@ test('production CI publisher rejects invalid candidates before remote access an
   source = source.replace(/^import .*;\r?\n/gm, '').replaceAll('import.meta.url', JSON.stringify('file:///synthetic/scripts/Publish-CI-Release.mjs'));
   async function run(change) {
     const description = { channel: 'stable', artifacts: structuredClone(candidates) };
-    const document = { schemaVersion: 1, channel: 'stable', artifacts: structuredClone(candidates) };
+    const document = { schemaVersion: 1, channel: 'stable', notes: 'Fixture stable release notes', artifacts: structuredClone(candidates) };
     for (const item of Object.values(document.artifacts)) delete item.file;
     change(document, description);
     const calls = [];
@@ -94,6 +117,7 @@ test('production CI publisher rejects invalid candidates before remote access an
   }
   for (const [change, message] of [
     [document => { delete document.artifacts.android; }, /必须保留/],
+    [document => { document.notes = '   '; }, /非空更新说明/],
     [document => { document.artifacts.android.build = 32; }, /回退/],
     [document => { document.artifacts.android.sha256 = 'f'.repeat(64); }, /摘要/],
     [document => { document.artifacts.windows.url = artifact('windows', 36).url; }, /下载地址/],

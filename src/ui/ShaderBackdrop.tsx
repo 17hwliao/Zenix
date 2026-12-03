@@ -11,7 +11,7 @@ type ShaderBackdropProps = {
 };
 
 function ShaderBackdrop({ surface, playing, reduceMotion }: ShaderBackdropProps) {
-  const motionScale = reduceMotion ? 0 : playing ? 1 : .12;
+  const motionScale = reduceMotion || !playing ? 0 : 1;
   const meshSpeed = surface === 'home' ? 0 : .3 * motionScale;
   const ditherSpeed = surface === 'home' ? 0 : .1 * motionScale;
 

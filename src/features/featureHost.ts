@@ -37,7 +37,9 @@ export async function receiveTransfer(mobile:boolean,payload:TransferPayload){
     return;
   }
   if(mobile){
-    const selected=await command<MobileSnapshot>('play',{tracks:queue,index});const revision=selected.playback.selectionRevision;
+    await command('play',{tracks:queue,index});
+    const selected=await command<MobileSnapshot>('snapshot');
+    const revision=selected.playback.selectionRevision;
     for(;;){const {playback}=await command<MobileSnapshot>('snapshot');if(playback.selectionRevision!==revision)throw Error('接收端已选择其他歌曲，接力结束');if(playback.error)throw Error(playback.error);if(playback.playing&&!playback.sourceActivity){await command('seek',{seconds:payload.position||0});return;}if(!(playback.playWhenReady??playback.playing))throw Error('接收端已暂停接力');await new Promise(resolve=>setTimeout(resolve,300));}
   }else{
     const {player}=await import('../core/player');await player.playTrack(payload.track,queue);if(player.snapshot.track?.id!==payload.track.id||player.snapshot.error||!player.snapshot.playing)throw Error(player.snapshot.error||'接收端未开始播放');player.seek(payload.position||0);

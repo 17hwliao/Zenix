@@ -17,9 +17,29 @@ const { serveFile } = require('../electron/runtime/media-protocol.cjs');
 const { captureBody, audioHeader } = require('../electron/runtime/audio-capture.cjs');
 const { parseLyrics, activeLyricIndex } = require('../src/core/lyrics.ts');
 const { sourceDeadline } = require('../src/core/sourceDeadline.ts');
-const { stickerSlotsForCount, expandedStickerLayout, focusedStickerRect } = require('../src/ui/stickerMosaic.ts');
+const { stickerSlotsForCount, expandedStickerLayout, focusedStickerRect, indexStickerRects } = require('../src/ui/stickerMosaic.ts');
 const track = (id, extra = {}) => ({ id, path: '', title: 'Fixture', artist: 'Artist', album: '', source: 'custom', providerId: 'first', remoteId: id, duration: 90, audioUrl: 'https://example.com/transient', ...extra });
 const temporary = async () => { const root = path.resolve(__dirname, '../release/regression'); await fsp.mkdir(root, { recursive: true }); return fsp.mkdtemp(path.join(root, 'case-')); };
+
+test('spatial sticker queries preserve expanded geometry and source order across large appended walls', t => {
+  const slots = stickerSlotsForCount(100000);
+  const expanded = expandedStickerLayout(127, slots);
+  const rects = slots.map((slot, index) => expanded.get(index) ?? slot);
+  const index = indexStickerRects(rects);
+  let linearMs = 0, indexedMs = 0;
+  for (let query = 0; query < 40; query++) {
+    const left = query * 37 - 8, top = query % 4 * 5 - 6, right = left + 26, bottom = top + 18;
+    let started = performance.now();
+    const expected = rects.flatMap((rect, slot) => rect.x <= right && rect.y <= bottom && rect.x + rect.columns >= left && rect.y + rect.rows >= top ? [slot] : []);
+    linearMs += performance.now() - started;
+    started = performance.now();
+    const actual = index.visible(left, top, right, bottom);
+    indexedMs += performance.now() - started;
+    assert.deepEqual(actual, expected);
+  }
+  assert.deepEqual(index.visible(-100, -100, -90, -90), []);
+  t.diagnostic(JSON.stringify({ records: slots.length, queries: 40, linearMs, indexedMs, limitation: 'Geometry query in Node only, excludes React and paint' }));
+});
 
 test('bounded cache count, bytes, recency and expiry', () => {
   const cache = new BoundedCache({ maxEntries: 2, maxBytes: 5, sizeOf: v => v.length });
@@ -112,6 +132,25 @@ test('cache capture streams to disk and cancellation closes readers', async () =
   finally { fsp.open = originalOpen; }
   assert(!audioHeader(Buffer.from('<html>'))); assert(audioHeader(Buffer.from('fLaCfixture')));
 });
+
+test('cache startup validates bounded batches, retains index order and rejects mismatched duplicate entries', async () => {
+  const folder = await temporary(), cache = new AudioCache(folder);
+  await fsp.mkdir(cache.folder, { recursive: true });
+  const entries = Array.from({ length: 24 }, (_, index) => ({ key: cache.key(String(index), 'high'), size: 4, lastAccess: Date.now() }));
+  await Promise.all(entries.map(entry => fsp.writeFile(cache.file(entry.key), '1234')));
+  const missing = { key: cache.key('missing', 'high'), size: 4 };
+  await fsp.writeFile(cache.indexFile, JSON.stringify({ entries: [...entries, { ...entries[0], size: 5 }, missing], aliases: { [cache.key('alias', 'high')]: entries[0].key } }));
+  await cache.load();
+  assert.equal(cache.entries.size, 24);
+  assert.equal(cache.entries.get(entries[0].key).size, 4);
+  assert.deepEqual([...cache.entries.keys()], entries.map(entry => entry.key));
+  assert.equal((await cache.find('alias', 'high')).key, entries[0].key);
+  const reloaded = new AudioCache(folder);
+  await reloaded.load();
+  assert.equal(reloaded.entries.size, 24);
+  await cache.clear();
+  await fsp.rm(folder, { recursive: true, force: true });
+});
 test('LRC hover hysteresis prevents boundary flicker and timer leaks', () => {
   let cursor = { x: 20, y: 20 }; const transitions = [];
   const tracker = new LyricsHoverTracker({ getBounds: () => ({ x: 0, y: 0, width: 100, height: 100 }), getCursor: () => cursor, onChange: value => transitions.push(value), onSample: () => {}, onStop: () => {} });
@@ -149,6 +188,27 @@ test('queue controls, seek, mute and listener cleanup', async () => {
   player.setMuted(false); player.toggleMute(); assert(player.snapshot.muted); player.setVolume(.25); assert.equal(player.snapshot.volume, .25);
   await player.next(); assert.equal(player.snapshot.track.id, 'b'); player.seek(0); await player.previous(); assert.equal(player.snapshot.track.id, 'a');
   player.setQueue([]); assert.equal(player.snapshot.queue.length, 0); assert.equal(player.snapshot.track, undefined);
+});
+test('playback position ticks stay on the clock channel while metadata changes notify both channels', () => {
+  let metadata = 0, clock = 0;
+  const stopMetadata = player.subscribeMeta(() => metadata++);
+  const stopClock = player.subscribeClock(() => clock++);
+  try {
+    player.setQueue([track('clock-isolation', { source: 'local', audioUrl: 'file://fixture.wav' })]);
+    metadata = 0;
+    clock = 0;
+    player.seek(42);
+    assert.equal(metadata, 0);
+    assert(clock > 0);
+    const clockBeforeMetadata = clock;
+    player.setVolume(.42);
+    assert.equal(metadata, 1);
+    assert(clock > clockBeforeMetadata);
+  } finally {
+    stopClock();
+    stopMetadata();
+    player.setQueue([]);
+  }
 });
 test('shuffle previous navigation has bounded history', async () => {
   player.setQueue(['a', 'b', 'c'].map(id => track(id, { source: 'local', audioUrl: 'file://fixture.wav' }))); player.setShuffle(true);
