@@ -5,7 +5,7 @@ test('native visual visibility shares one subscription and rejects stale initial
  const vm=require('node:vm'),ts=require('typescript');
  const document=Object.assign(new EventTarget(),{visibilityState:'visible',documentElement:{dataset:{}}});
  const reads=[],handlers=new Set();
- const window={yzqxy:{window:{isVisible:()=>new Promise(resolve=>reads.push(resolve)),onVisibilityChanged:callback=>{handlers.add(callback);return()=>handlers.delete(callback);}}}};
+ const window=Object.assign(new EventTarget(),{yzqxy:{window:{isVisible:()=>new Promise(resolve=>reads.push(resolve)),onVisibilityChanged:callback=>{handlers.add(callback);return()=>handlers.delete(callback);}}}});
  const exports={};
  vm.runInNewContext(ts.transpileModule(await fs.readFile(path.resolve('src/core/useDocumentVisible.ts'),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,{
   exports,document,window,Event,require:()=>({useSyncExternalStore:(subscribe,read)=>({subscribe,read})}),
@@ -27,6 +27,12 @@ test('native visual visibility shares one subscription and rejects stale initial
  for(const notify of handlers)notify(true);
  assert.equal(probe.read(),true);
  assert(notices>=4);
+ window.dispatchEvent(new Event('focus'));await Promise.resolve();await Promise.resolve();
+ assert.equal(reads.length,3,'window focus rechecks native visibility after missed restore events');
+ reads[2](false);await Promise.resolve();await Promise.resolve();
+ assert.equal(probe.read(),false,'focus recheck restores the hidden state');
+ for(const notify of handlers)notify(true);
+ assert.equal(probe.read(),true);
  stop();assert.equal(handlers.size,1);
  second();assert.equal(handlers.size,0);
 });

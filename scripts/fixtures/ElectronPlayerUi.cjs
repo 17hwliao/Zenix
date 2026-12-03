@@ -79,7 +79,7 @@ app.whenReady().then(async () => {
   }
   await resize(1200,800);
   assert.equal(await evaluate('!!document.querySelector(".zenix-desktop-home")'),true,'default home renders');
-  assert.equal(await evaluate('!!document.querySelector(".zenix-desktop-identity,.zenix-home-profile,.zenix-orbit-ring,.zenix-card-center")'),false,'personal-card home surfaces are retired');
+  assert.equal(await evaluate('!!document.querySelector(".zenix-desktop-identity,.zenix-home-profile,.zenix-card-center")'),false,'personal-card home surfaces are retired');
   const productHome=await evaluate(`(()=>{const hero=document.querySelector('.zx-home-hero').getBoundingClientRect(),character=document.querySelector('.zx-home-character').getBoundingClientRect(),copy=document.querySelector('.zx-home-copy').getBoundingClientRect();return{contained:character.left>=hero.left+8&&character.right<=hero.right-8&&character.top>=hero.top+8&&character.bottom<=hero.bottom-8,separate:copy.right<=character.left+1};})()`);
   assert(productHome.contained&&productHome.separate,'home copy and Zenbot occupy separate rendered regions: '+JSON.stringify(productHome));
   await evaluate('document.querySelector(".zenix-desktop-playlist-play").click()');

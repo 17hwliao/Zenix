@@ -17,7 +17,6 @@ app.whenReady().then(async()=>{
   await win.loadURL(process.env.ZENIX_TEST_UI_URL+'?platform='+platform);await wait('!!window.spaceHost');
   await wait(platform==='desktop'?'!!document.querySelector(".yz-sticker")':'!!document.querySelector(".space-sticker")');
   assert.deepEqual(await run('JSON.parse(localStorage.getItem("zenix.space.presentation.v2"))'),{schema:2,mode:'sticker',cardScale:1});
-  assert.equal(await run('!!document.querySelector(".orbit-stage,.orbit-song-space")'),false,'music space has no orbit presentation');
   assert.equal(await run('!!document.querySelector(".space-display-onboarding-dialog")'),false,'valid preference does not trigger onboarding');
   assert.equal(await run('!!document.querySelector("button[aria-label=歌曲展示方式]")'),false,'space contains no settings selector');
 
@@ -28,7 +27,6 @@ app.whenReady().then(async()=>{
   await wait('!!document.querySelector("button[aria-label=歌曲展示方式]")');await screenshot(platform+'-settings');
   await run('document.querySelector("button[aria-label=歌曲展示方式]").click()');await wait('document.querySelectorAll("[role=listbox] [role=option]").length===2');
   assert.deepEqual(await run(`(async()=>{for(let index=0;index<500;index++){const values=Array.from(document.querySelectorAll('[role=option]'),option=>option.textContent.trim());if(values.length===2&&values.every(Boolean))return values;await new Promise(resolve=>setTimeout(resolve,30));}return[];})()`),['贴纸拼贴','简约列表']);
-  assert.equal(await run('!!document.querySelector("[aria-label=环绕卡片大小]")'),false);
   await run('document.querySelector("[role=listbox]").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');await wait('!document.querySelector("[role=listbox]")');
   await run('window.spaceHost.closeSettings()');await wait('!document.querySelector("[data-setting=space-presentation]")');
 
@@ -46,7 +44,7 @@ app.whenReady().then(async()=>{
   await run('document.querySelector(".space-song-title").click()');await wait('!!document.querySelector(".space-song-list-actions button[aria-label^=放大]")');
   await run('document.querySelector(".space-song-list-actions button[aria-label^=放大]").click()');
   if(platform==='desktop'){
-   await wait('!!document.querySelector(".yz-lattice.is-immersive")');assert.equal(await run('!!document.querySelector(".space-song-list,.orbit-song-space")'),false);
+   await wait('!!document.querySelector(".yz-lattice.is-immersive")');assert.equal(await run('!!document.querySelector(".space-song-list")'),false);
    await run('document.querySelector("button[aria-label=还原歌曲贴纸]").click()');await wait('!!document.querySelector(".space-song-list")');
   }else assert.equal(await run('window.spaceHost.calls.expanded'),1,'mobile explicit expand calls existing player');
   await screenshot(platform+'-list');

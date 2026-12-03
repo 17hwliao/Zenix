@@ -103,7 +103,7 @@ app.whenReady().then(async () => {
   await wait('document.querySelector(".assistant-corner-character canvas")?.dataset.renderer==="rig"');
   await wait('document.querySelector(".mobile-content")?.dataset.page==="home"&&document.querySelector(".mobile-backdrop > img")?.complete');
   const homeSurface = await evaluate(`(() => {
-    const cardSelectors='.mobile-profile-card,.gold-card,.home-orbit-panel,.orbit-gold';
+    const cardSelectors='.mobile-profile-card,.gold-card';
     const background=document.querySelector('.mobile-backdrop > img,.mobile-backdrop > video');
     const backgroundStyle=background?getComputedStyle(background):null;
     const backgroundRect=background?.getBoundingClientRect();
