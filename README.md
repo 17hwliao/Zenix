@@ -32,26 +32,26 @@ Zenix brings your music into a personal space. Browse a sticker collage, orbitin
 
 ## Download
 
-### Version 1.3.0 · build 58
+### Version 1.4.0 · build 62
 
 | Platform | Download |
 | :--- | :--- |
-| **Windows x64** | [Installer · r59](https://github.com/17hwliao/Zenix/releases/download/v1.3.0/Zenix-Setup-1.3.0-r59-x64.exe) |
-| **Android** | [APK with the existing release signature · r59](https://github.com/17hwliao/Zenix/releases/download/v1.3.0/Zenix-Android-1.3.0-r59.apk) |
-| **Checksums** | [SHA256SUMS · r59](https://github.com/17hwliao/Zenix/releases/download/v1.3.0/SHA256SUMS-1.3.0-r59.txt) |
+| **Windows x64** | [Installer · r62 (unsigned)](https://github.com/17hwliao/Zenix/releases/download/v1.4.0-r62/Zenix-Setup-1.4.0-r62-x64.exe) |
+| **Android** | [APK with the existing release signature · r62](https://github.com/17hwliao/Zenix/releases/download/v1.4.0-r62/Zenix-Android-1.4.0-r62.apk) |
+| **Checksums** | [SHA256SUMS · r62](https://github.com/17hwliao/Zenix/releases/download/v1.4.0-r62/SHA256SUMS-r62.txt) |
 
-Maintenance revision **r59** fixes concurrent Android settings saves, repeated workbench navigation, sync-preview ownership, and cancellation from the update reminder. It retains r58's progress-based update downloads and validated resume support. Older clients retain their own download limits until they successfully install an updated client.
+Build **r62** fixes covers that never appeared in Windows search results and the local library: the `yzqxy://` media scheme is now registered before the first window loads, Kuwo's certificate-mismatched image host is normalised to a valid one, Migu's bare OSS image paths are resolved against the app CDN, and QQ Music entries without an album mid fall back to the singer photo. Migu and Kuwo fixes also apply on Android, which resolves artwork through the same catalogue code. The Windows installer is **not Authenticode-signed**; SmartScreen will show an unknown-publisher warning.
 
-Version 1.3.0 adds **multi-track orbit** and **minimal list** layouts alongside the default sticker collage. Rotate the tracks from the center, browse branches independently, adjust card sizes, and use separate play and expand controls. Both platforms retain the existing song, section, and playback flows, plus the companion's fixed music commands, eight outfits, five-line floating lyrics, and clean lyrics mode from version 1.2.0.
+The [release notes](docs/releases/v1.4.0-r62.md) list the verified scope and the items that were not covered, including the untested QQ Music singer-photo URL and the absence of Android device testing.
 
-The [release notes](docs/releases/v1.3.0-r59.md) describe public version 1.3.0 and internal build 59 on both platforms. Stable and preview metadata point to this release. Existing application identity, update keys, user-data locations, and retained download entry points are unchanged; reinstalling from scratch or clearing data is not required.
+Version 1.4.0 adds the product-surface and cross-platform polish from [PR #9](https://github.com/17hwliao/Zenix/pull/9) on top of 1.3.0's **multi-track orbit** and **minimal list** layouts, and the companion's fixed music commands, eight outfits, five-line floating lyrics, and clean lyrics mode. Existing application identity, update keys and user-data locations are unchanged; reinstalling from scratch or clearing data is not required.
 
 <details>
-<summary><strong>Recorded review and verification scope</strong></summary>
+<summary><strong>Previous stable release and recorded verification</strong></summary>
 
-Revision r59 passed 316 local regression checks, including the settings concurrency, sync ownership, update cancellation, existing update pipeline, installer compatibility and data-protection cases. Both packages were verified against their version, build, update configuration and original release identity. No active client data was changed, and no new physical-device installation or complete system-upgrade test is claimed.
+The in-app stable and preview update feeds still point to **v1.3.0 · r59** ([Windows](https://github.com/17hwliao/Zenix/releases/download/v1.3.0/Zenix-Setup-1.3.0-r59-x64.exe) · [Android](https://github.com/17hwliao/Zenix/releases/download/v1.3.0/Zenix-Android-1.3.0-r59.apk) · [notes](docs/releases/v1.3.0-r59.md)); r62 is a manual download and does not switch those feeds. r59 passed 316 local regression checks covering settings concurrency, sync ownership, update cancellation, the update pipeline, installer compatibility and data protection. No physical-device installation or complete system-upgrade test is claimed for either build.
 
-See the [maintenance notes](docs/releases/v1.3.0-r59.md) and [full review](docs/review-full-2026-10-27.md). The original r57 [review](docs/review-space-presentation-2026-10-26.md) and [layout design](docs/design/music-space-presentation.md) remain as historical records.
+The r59 [full review](docs/review-full-2026-10-27.md) and the original r57 [review](docs/review-space-presentation-2026-10-26.md) and [layout design](docs/design/music-space-presentation.md) remain as historical records.
 
 </details>
 

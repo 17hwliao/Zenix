@@ -283,7 +283,7 @@ function createWindow() {
   const publishVisibility = () => {
     if (!win.isDestroyed()) win.webContents.send('window:visibility-changed', win.isVisible() && !win.isMinimized());
   };
-  for (const event of ['show', 'hide', 'minimize', 'restore']) win.on(event, publishVisibility);
+  for (const event of ['show', 'hide', 'minimize', 'restore', 'focus']) win.on(event, publishVisibility);
   mainWindow.on('close', event => desktopTray?.close(event, win));
   mainWindow.on('closed', () => {
     musicWidget?.close();
@@ -803,7 +803,6 @@ async function initializeApplicationServices() {
   ipcMain.handle('widget:action', (event, action) => { if (!musicWidget.trusted(event)) throw Error('未授权组件请求'); musicWidget.action(action); });
   sourceManager.metadataCache.limit = Math.max(8, Math.min(64, audioCache.stats().limitMiB / 8)) * 1024 * 1024;
   await Promise.all([companion.backup.load(), networkPolicyLoad]);
-  registerMediaProtocol({ protocol, sourceManager, audioCache, library, appearance, karaokeSeparation });
   coreReady = true;
   settleCoreGate();
   await optionalLoads;
@@ -822,6 +821,9 @@ if (primaryInstance) app.whenReady().then(() => {
     console.error('Zenix shell preparation failed:', error);
   }
   registerHandlers();
+  // The scheme handler must exist before the first navigation: a page loaded
+  // before protocol.handle never routes its yzqxy:// requests to the handler.
+  registerMediaProtocol({ protocol, sourceManager, audioCache, library, appearance, karaokeSeparation });
   const win = createWindow();
   app.on('activate', () => {
     showMainWindow();
