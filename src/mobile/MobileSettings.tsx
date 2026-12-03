@@ -4,6 +4,8 @@ import {version as appVersion} from '../../package.json';
 import {command,isAndroid,mobilePlatform,supportsOverlay,type MobileSnapshot,type MobileUpdate} from './native';
 import {MobileAudioSettings,MobileRemoteSettings} from './ListeningSettings';
 import {MusicToolsButton,type ToolInvoke} from '../ui/MusicTools';
+import AssistantPanel from '../features/assistant/AssistantPanel';
+import {executeAssistant} from '../features/featureHost';
 import BackupSettings from '../ui/BackupSettings';
 import UpdateSettings from '../ui/UpdateSettings';
 import CatalogBrowser from '../ui/CatalogBrowser';
@@ -215,10 +217,9 @@ export default function MobileSettings({
         </details>}
       </>}
 
-      {activeCategory === 'assistant' && <section className="settings-card" data-mobile-setting="assistant">
-        <div className="mobile-setting-heading"><div><h3>音乐助手</h3><p>Zenbot外观、语音、桌宠和远程模型设置集中在音乐工作台。</p></div><Sparkles size={19}/></div>
-        <FeatureLauncherButton/>
-      </section>}
+      {activeCategory === 'assistant' && <div className="mobile-assistant-settings" data-mobile-setting="assistant">
+        <AssistantPanel mobile playback={player} invoke={tools} execute={(action,args)=>executeAssistant(true,action,args,tools,()=>{ setCategory('devices'); setTarget(''); })}/>
+      </div>}
 
       {activeCategory === 'space' && <>
         <ApplicationStyleSettings/>

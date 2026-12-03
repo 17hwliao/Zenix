@@ -94,10 +94,8 @@
 .yz-shell--library .yz-home-search-dock input { font-size: 14px; }
 .yz-shell--library .yz-home-search-dock button { background: transparent; color: #cbd5e8 !important; }
 
-.zenix-home-space.is-library-layout, .zenix-home-space.is-orbit-layout { inset: 86px 0 var(--desktop-dock-height); }
+.zenix-home-space.is-library-layout { inset: 86px 0 var(--desktop-dock-height); }
 .zenix-home-space.is-library-layout { overflow: auto; scrollbar-width: thin; scrollbar-color: #69748d69 transparent; }
-.zenix-home-space.is-orbit-layout .zenix-home-foot { padding-bottom:40px; }
-.zenix-home-space.is-orbit-layout .zenix-space-stage { height:min(100%, 560px); }
 .zenix-desktop-home { padding: 8px var(--desktop-gutter) 30px; }
 .zenix-desktop-home h1 { margin: 0 0 16px; font-size: clamp(25px, 2.5vw, 36px); letter-spacing: -.035em; }
 .zenix-desktop-empty button {

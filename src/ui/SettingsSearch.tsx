@@ -23,7 +23,7 @@ export const settingEntries: readonly SettingSearchEntry[] = Object.freeze([
   {title:'刷新本地曲库',category:'播放',description:'重新读取已导入的音乐',tab:'playback',target:'[data-setting="refresh-library"]',keywords:'扫描 文件夹'},
   {title:'导入音乐',category:'播放',description:'选择本地音乐文件夹',tab:'playback',target:'[data-setting="import-music"]',keywords:'本地 曲库 文件夹'},
   {title:'歌词主题',category:'音乐空间',description:'黑胶夜、影院幕布、CD 机、极简留白及本地主题包',tab:'space',target:'[data-setting="themes"]',keywords:'主题 人物形象 theme 背景 字体 导入 纯歌词'},
-  {title:'音乐空间展示',category:'音乐空间',description:'选择贴纸拼贴、环绕或简约列表及卡片大小',tab:'space',target:'[data-setting="space-presentation"]',keywords:'歌曲 展示 风格 环绕 星轨 列表 卡片'},
+  {title:'音乐空间展示',category:'音乐空间',description:'选择贴纸拼贴或简约列表及卡片大小',tab:'space',target:'[data-setting="space-presentation"]',keywords:'歌曲 展示 风格 列表 卡片'},
   {title:'背景与外观',category:'音乐空间',description:'选择或更换图片、视频背景',tab:'space',target:'.yz-appearance-preview',keywords:'壁纸 动态 背景 默认 空间'},
   {title:'音乐助手',category:'助手',description:'打开Zenbot助手、人物形象、语音与远程模型设置',tab:'assistant',target:'[data-setting="assistant"]',keywords:'Zenbot AI 模型 桌宠 悬浮 语音 对话'},
   {title:'音乐源管理',category:'音乐源',description:'添加、配置、启用或停用音乐源',tab:'sources',target:'.zenix-source-settings',keywords:'源 网络 HTTP HTTPS 权限 顺序'},

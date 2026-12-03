@@ -1,35 +1,49 @@
-import { useEffect, useRef, useState } from 'react';
-import PersonalBackdrop from './PersonalBackdrop';
-import type { AppearanceBackground } from '../core/types';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './ZenixIntro.css';
 
-type ZenixIntroProps = { onFinish: () => void; background?: AppearanceBackground | null };
+type ZenixIntroProps = { onFinish: () => void };
 
-export default function ZenixIntro({ onFinish, background = null }: ZenixIntroProps) {
+const COLS = 16;
+const ROWS = 10;
+const REVEAL_MS = 280;
+
+function cellDelay(index: number) {
+  const x = index % COLS;
+  const y = Math.floor(index / COLS);
+  const level = Math.min(8, Math.round(((x + y * 1.35) * 2.4) / 8));
+  return level * 8;
+}
+
+export default function ZenixIntro({ onFinish }: ZenixIntroProps) {
   const animationRef = useRef<HTMLDivElement>(null);
   const [leaving, setLeaving] = useState(false);
+  const finishedRef = useRef(false);
+
+  const finish = useCallback(() => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    setLeaving(true);
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.setTimeout(onFinish, reduced ? 0 : REVEAL_MS);
+  }, [onFinish]);
 
   useEffect(() => {
-    let ending = false;
     let disposed = false;
-    let exitTimer: number | undefined;
-    let animation: { addEventListener: (name: 'complete', fn: () => void) => void; removeEventListener: (name: 'complete', fn: () => void) => void; destroy: () => void } | null = null;
-    const finish = () => {
-      if (ending) return;
-      ending = true;
-      setLeaving(true);
-      exitTimer = window.setTimeout(onFinish, 430);
-    };
+    let animation: {
+      addEventListener: (name: 'complete', fn: () => void) => void;
+      removeEventListener: (name: 'complete', fn: () => void) => void;
+      destroy: () => void;
+    } | null = null;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const timer = window.setTimeout(finish, 420);
-      return () => { window.clearTimeout(timer); window.clearTimeout(exitTimer); };
+      finish();
+      return () => {};
     }
     const fallback = window.setTimeout(finish, 3600);
     void Promise.all([
       import('lottie-web/build/player/lottie_light'),
       import('./zenixIntroAnimation'),
     ]).then(([lottieMod, animMod]) => {
-      if (disposed || ending || !animationRef.current) return;
+      if (disposed || finishedRef.current || !animationRef.current) return;
       const lottie = lottieMod.default ?? lottieMod;
       animation = lottie.loadAnimation({
         container: animationRef.current,
@@ -44,21 +58,22 @@ export default function ZenixIntro({ onFinish, background = null }: ZenixIntroPr
     return () => {
       disposed = true;
       window.clearTimeout(fallback);
-      window.clearTimeout(exitTimer);
       animation?.removeEventListener('complete', finish);
       animation?.destroy();
     };
-  }, [onFinish]);
+  }, [finish]);
+
+  const cells = useMemo(() => Array.from({ length: COLS * ROWS }, (_, index) => index), []);
 
   return <div className={`zenix-intro${leaving ? ' is-leaving' : ''}`} role="status" aria-label="Zenix 正在启动">
-    <PersonalBackdrop background={background} scene="intro" />
-    <div className="zenix-intro-aura" aria-hidden="true" />
-    <div className="zenix-intro-horizon" aria-hidden="true" />
+    <div className="zenix-intro-grid" aria-hidden="true">
+      {cells.map(index => <span key={index} className="zenix-intro-cell" style={{ transitionDelay: `${cellDelay(index)}ms` }} />)}
+    </div>
     <div className="zenix-intro-content">
       <div className="zenix-intro-emblem" ref={animationRef} aria-hidden="true" />
       <div className="zenix-intro-wordmark">Zenix</div>
       <div className="zenix-intro-caption"><span />SOUND IN MOTION<span /></div>
     </div>
-    <button className="zenix-intro-skip" type="button" onClick={() => { setLeaving(true); window.setTimeout(onFinish, 430); }}>跳过开屏</button>
+    <button className="zenix-intro-skip" type="button" onClick={finish}>跳过开场</button>
   </div>;
 }

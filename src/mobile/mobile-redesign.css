@@ -276,9 +276,14 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
 
 .zenix-mobile .mobile-backdrop > img,
 .zenix-mobile .mobile-backdrop > video {
+  position: absolute;
+  inset: -1px;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  object-fit: cover;
+  object-position: center;
   filter: saturate(.94) brightness(.82);
   opacity: .52;
-  transform: scale(1.015);
 }
 
 .zenix-mobile .mobile-backdrop::after {
@@ -372,6 +377,8 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
 .zenix-mobile .personal-home {
   display: grid;
   gap: 18px;
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
 }
 
@@ -404,6 +411,150 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
 
 .zenix-mobile .home-entry-actions + * {
   margin-top: 0;
+}
+
+.zenix-mobile .home-tools {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  gap: 13px;
+  scroll-margin-top: calc(var(--zx-mobile-header-height) + 8px);
+  padding: 16px;
+  overflow: hidden;
+  border: 1px solid var(--zx-mobile-line);
+  border-radius: var(--zx-radius-md);
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--zx-mobile-accent) 7%, transparent), transparent 52%),
+    color-mix(in srgb, var(--zx-mobile-fill) 95%, transparent);
+}
+
+.zenix-mobile .home-tools::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 42%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--zx-mobile-accent));
+  opacity: .72;
+}
+
+.zenix-mobile .home-tools-heading {
+  align-items: center;
+  padding: 0;
+}
+
+.zenix-mobile .home-tools-heading > div > span {
+  color: var(--zx-mobile-accent-strong);
+  font: 600 9px/1.4 ui-monospace, "Cascadia Code", monospace;
+  letter-spacing: .15em;
+}
+
+.zenix-mobile .home-tools-heading h2 {
+  margin-top: 3px;
+  color: var(--zx-text);
+  font-size: 19px;
+  font-weight: 680;
+  letter-spacing: -.035em;
+}
+
+.zenix-mobile .home-tools-all {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--zx-mobile-line);
+  border-radius: var(--zx-radius-sm);
+  color: var(--zx-text-secondary);
+  background: var(--zx-mobile-fill-raised);
+  box-shadow: none;
+}
+
+.zenix-mobile .home-tools-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.zenix-mobile .home-tool-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-content: center;
+  justify-content: stretch;
+  gap: 4px 9px;
+  min-width: 0;
+  min-height: 82px;
+  padding: 13px;
+  overflow: hidden;
+  border: 1px solid var(--zx-mobile-line);
+  border-radius: var(--zx-radius-sm);
+  color: var(--zx-text);
+  background: var(--zx-mobile-fill-raised);
+  box-shadow: none;
+  text-align: left;
+}
+
+.zenix-mobile .home-tool-card > svg {
+  grid-row: 1 / 3;
+  align-self: center;
+  width: 23px;
+  height: 23px;
+  color: var(--zx-mobile-accent-strong);
+}
+
+.zenix-mobile .home-tool-card > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 680;
+  line-height: 1.25;
+}
+
+.zenix-mobile .home-tool-card > small {
+  min-width: 0;
+  color: var(--zx-text-muted);
+  font-size: 10px;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.zenix-mobile .home-tool-card:hover,
+.zenix-mobile .home-tool-card:focus-visible {
+  border-color: var(--zx-mobile-accent);
+  background: color-mix(in srgb, var(--zx-mobile-accent) 9%, var(--zx-mobile-fill-raised));
+}
+
+.zenix-mobile .home-tool-card--pk {
+  grid-column: 1 / -1;
+  min-height: 94px;
+  border-color: var(--zx-mobile-accent);
+  color: var(--zx-mobile-on-accent);
+  background:
+    linear-gradient(110deg, color-mix(in srgb, var(--zx-mobile-accent) 88%, #111), var(--zx-mobile-accent));
+}
+
+.zenix-mobile .home-tool-card--pk > svg,
+.zenix-mobile .home-tool-card--pk > small {
+  color: color-mix(in srgb, var(--zx-mobile-on-accent) 82%, transparent);
+}
+
+.zenix-mobile .home-tool-card--pk:hover,
+.zenix-mobile .home-tool-card--pk:focus-visible {
+  border-color: var(--zx-mobile-accent-strong);
+  background:
+    linear-gradient(110deg, color-mix(in srgb, var(--zx-mobile-accent-strong) 86%, #111), var(--zx-mobile-accent-strong));
+}
+
+.zenix-mobile .home-tool-card--assistant {
+  grid-column: 1 / -1;
+}
+
+.zenix-mobile .space-tools-trigger {
+  display: inline-flex;
 }
 
 .zenix-mobile .home-collections {
@@ -477,6 +628,8 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
 }
 
 .zenix-mobile .home-recent {
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
   margin-top: 2px;
   padding: 15px 14px 8px;
@@ -1292,8 +1445,13 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
   right: 12px;
   bottom: var(--zx-mobile-safe-bottom);
   left: 12px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
+  min-width: 0;
   height: var(--zx-mobile-nav-height);
   padding: 5px;
+  overflow: hidden;
   border: 1px solid var(--zx-mobile-line);
   border-radius: var(--zx-radius-md);
   background: color-mix(in srgb, var(--zx-mobile-fill) 96%, transparent);
@@ -1305,13 +1463,23 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
 }
 
 .zenix-mobile .mobile-nav > button {
+  width: 100%;
   min-width: 0;
   min-height: 52px;
   margin: 0;
   padding: 5px 3px;
+  overflow: hidden;
   border-radius: var(--zx-radius-sm);
   color: var(--zx-text-muted);
   background: transparent;
+}
+
+.zenix-mobile .mobile-nav > button > span:not(.mobile-nav-selection) {
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .zenix-mobile .mobile-nav > button.selected {
@@ -1398,12 +1566,21 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
   bottom: calc(var(--zx-mobile-dock-top) + 2px);
 }
 
+.zenix-mobile.page-space:has(.mobile-roaming) .mobile-space {
+  top: calc(70px + 70px);
+}
+
 .zenix-mobile .mobile-roaming {
-  right: var(--zx-mobile-gutter);
-  bottom: calc(var(--zx-mobile-dock-top) + 10px);
-  left: var(--zx-mobile-gutter);
+  position: relative;
+  inset: auto;
+  width: 100%;
+  max-width: 760px;
+  right: auto;
+  margin: 4px auto 10px;
+  transform: none;
   min-height: 48px;
   padding: 5px 7px 5px 12px;
+  overflow: hidden;
   border: 1px solid var(--zx-mobile-line);
   border-radius: var(--zx-radius-sm);
   color: var(--zx-text-secondary);
@@ -1412,6 +1589,11 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
 }
 
 .zenix-mobile .mobile-roaming > button {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   min-height: 44px;
   border-radius: var(--zx-radius-sm);
   color: var(--zx-text);
@@ -1551,6 +1733,21 @@ html.keyboard-open .zenix-mobile .mobile-content {
     white-space: nowrap;
   }
 
+  .zenix-mobile .home-tool-card {
+    grid-template-columns: 26px minmax(0, 1fr);
+    gap: 3px 7px;
+    padding: 11px;
+  }
+
+  .zenix-mobile .home-tool-card > svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  .zenix-mobile .home-tool-card > span {
+    font-size: 13px;
+  }
+
   .zenix-mobile .mobile-mini > button[aria-label="下一首"] {
     display: none;
   }
@@ -1569,7 +1766,6 @@ html.keyboard-open .zenix-mobile .mobile-content {
 
   .zenix-mobile .mobile-search,
   .zenix-mobile .mobile-sheet,
-  .zenix-mobile .mobile-roaming,
   .zenix-mobile .mobile-source-status,
   .zenix-mobile .mobile-toast {
     right: max(18px, calc(50% - 360px));

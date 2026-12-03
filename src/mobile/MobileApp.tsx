@@ -6,7 +6,7 @@ import {inspectMobileReplacement,mutateMobileReplacement,refreshMobileReplacemen
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ArrowLeft, ArrowRight, Captions, Check, Compass, Disc3, FolderOpen, Heart, History, Home, ImagePlus, ListMusic, LoaderCircle, Music2, Pause, Pencil, Play, Plus, Search, Settings2, SkipForward, Star, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Captions, Check, Compass, Disc3, Download, FolderOpen, Heart, History, Home, ImagePlus, ListMusic, LoaderCircle, Mic2, MonitorSmartphone, Music2, Pause, Pencil, Play, Plus, Search, Settings2, SkipForward, SlidersHorizontal, Sparkles, Star, Swords, Trash2, X } from 'lucide-react';
 import type { InstalledSource, SourcePreview, Track } from '../core/types';
 import { command, initialSnapshot, isNativeMobile, isAndroid, mobilePlatform, supportsOverlay, observe, observePlaybackProgress, type MobileSearchPage, type MobileSnapshot, type MobileUpdate } from './native';
 import { FullPlayer, PlaybackCacheBadge, Seek, Art, fileUrl } from './Player';
@@ -412,7 +412,68 @@ export default function MobileApp() {
       <button type="button" onClick={() => setModal('lists')}><span>歌单</span><strong>{personal.playlists.length}</strong><ListMusic aria-hidden="true"/></button>
     </div>
     <div className="home-collections">{homeShortcuts.map(item => <MobileButton variant="secondary" className="collection-card" key={item.id} onClick={item.open}><item.icon /><span>{item.title}</span><small>{item.caption}</small><ArrowRight/></MobileButton>)}</div>
-<section className="home-recent bento-card"><div className="home-section-title"><div><span>RECENT SIGNAL</span><h2>最近播放</h2></div><MobileButton variant="icon" aria-label="进入最近播放" onClick={enter}><ArrowRight /></MobileButton></div><div className="recent-strip">{personal.history.slice(0, 12).map(({ track: song }) => <button key={song.id} onClick={() => { collection('最近播放', historyTracks, 'history'); void play(song, historyTracks, 'history'); }}><Art track={song} /><strong>{song.title}</strong><small>{song.artist}</small></button>)}</div>{!personal.history.length && <MobileButton variant="secondary" className="empty" onClick={() => setSearchOpen(true)}><Search />搜索你的第一首音乐</MobileButton>}</section>
+<section className="home-recent bento-card"><div className="home-section-title"><div><span>RECENT SIGNAL</span><h2>最近播放</h2></div><MobileButton variant="icon" aria-label="进入最近播放" onClick={enter}><ArrowRight /></MobileButton></div>{personal.history.length ? <div className="recent-strip">{personal.history.slice(0, 12).map(({ track: song }) => <button key={song.id} onClick={() => { collection('最近播放', historyTracks, 'history'); void play(song, historyTracks, 'history'); }}><Art track={song} /><strong>{song.title}</strong><small>{song.artist}</small></button>)}</div> : <MobileButton variant="secondary" className="empty" onClick={() => setSearchOpen(true)}><Search />搜索你的第一首音乐</MobileButton>}</section>
+    <section className="home-tools bento-card" aria-labelledby="mobile-home-tools-title">
+      <div className="home-section-title home-tools-heading">
+        <div><span>PLAY &amp; CONNECT</span><h2 id="mobile-home-tools-title">音乐玩法</h2></div>
+        <FeatureLauncherButton
+          tab="personal"
+          variant="icon"
+          className="home-tools-all"
+          icon={<SlidersHorizontal aria-hidden="true"/>}
+          aria-label="打开全部音乐工具"
+        />
+      </div>
+      <div className="home-tools-grid">
+        <FeatureLauncherButton
+          tab="karaoke"
+          karaokeMode="solo"
+          variant="secondary"
+          className="home-tool-card"
+          icon={<Mic2 aria-hidden="true"/>}
+        >
+          <span>个人练唱</span>
+          <small>选歌、跟唱与评分</small>
+        </FeatureLauncherButton>
+        <FeatureLauncherButton
+          tab="karaoke"
+          karaokeMode="lan"
+          variant="primary"
+          className="home-tool-card home-tool-card--pk"
+          icon={<Swords aria-hidden="true"/>}
+        >
+          <span>歌曲 PK</span>
+          <small>加入电脑房间，红蓝对战</small>
+        </FeatureLauncherButton>
+        <FeatureLauncherButton
+          tab="connections"
+          variant="secondary"
+          className="home-tool-card"
+          icon={<MonitorSmartphone aria-hidden="true"/>}
+        >
+          <span>设备协作</span>
+          <small>播放接力与资料同步</small>
+        </FeatureLauncherButton>
+        <FeatureLauncherButton
+          tab="tasks"
+          variant="secondary"
+          className="home-tool-card"
+          icon={<Download aria-hidden="true"/>}
+        >
+          <span>离线准备</span>
+          <small>缓存任务与下载进度</small>
+        </FeatureLauncherButton>
+        <FeatureLauncherButton
+          tab="assistant"
+          variant="secondary"
+          className="home-tool-card home-tool-card--assistant"
+          icon={<Sparkles aria-hidden="true"/>}
+        >
+          <span>音乐助手</span>
+          <small>Zenbot、语音与动作设置</small>
+        </FeatureLauncherButton>
+      </div>
+    </section>
   </section>), [page, personal, background, state.roaming, state.localTracks, track?.id, player.playing]);
   const sourcesContent = useMemo(() => (page === 'sources' && <section><div className="section-heading"><div><span>YOUR SOURCES</span><h1>音乐源</h1></div></div><p className="muted">按排列顺序尝试，可在播放诊断中开启流畅优先。脚本由你自行配置。</p><form className="source-import glass" onSubmit={event => { event.preventDefault(); void importSource(); }}><strong>通过链接添加音乐源</strong><input type="url" autoCapitalize="none" autoCorrect="off" enterKeyHint="go" aria-label="音乐源地址" value={url} onChange={event => setUrl(event.target.value)} placeholder="HTTP / HTTPS 音乐源脚本或完整源地址" /><button className="pill" disabled={importing || !url.trim()} type="submit">{importing ? <LoaderCircle className="spin" /> : <Plus />}导入链接</button></form><Suspense fallback={<MobileAsyncFallback label="正在加载高级音乐源工具" />}><SourceSetupGuide sources={state.sources} configure={async (id, platform) => {
       const snapshot = await command<MobileSnapshot>('snapshot');
@@ -430,19 +491,18 @@ const settingsContent = useMemo(() => (page === 'settings' && <MobileSettings st
 <header className="mobile-header" inert={overlayOpen || full || routeBlocked}><MobileButton variant="ghost" className="brand" onClick={() => setPage('home')}>Zenix<span>.</span></MobileButton><div><MobileButton variant="icon" aria-label="搜索歌曲" onClick={openSearch}><Search /></MobileButton><MobileButton variant="icon" aria-label="设置" onClick={() => setPage('settings')}><Settings2 /></MobileButton></div></header>
     <div className="mobile-page-host" inert={overlayOpen || full || routeBlocked}><main ref={mainRef} tabIndex={-1} key={page} data-page={page} data-collection={collectionId} aria-busy={routeBlocked || undefined} className="mobile-content">
       {homeContent}
-      {page === 'space' && <section><div className="section-heading"><div><span>YOUR MUSIC SPACE</span><h1>{label}</h1></div><div className="space-list-buttons"><FeatureLauncherButton/>{(collectionId.startsWith('list-')||collectionId==='liked'||collectionId==='favorites')&&<button className="mobile-button mobile-button--icon" data-mobile-button="icon" aria-label="管理歌单歌曲" onClick={()=>setModal('songs')}><ListMusic/></button>}<button className="mobile-button mobile-button--icon" data-mobile-button="icon" aria-label="搜索" onClick={() => setSearchOpen(true)}><Search /></button></div></div><StickerSpace assistantView={assistantView} suspended={fullVisible} key={collectionId === 'search' ? `search-${searchGeneration}` : collectionId} seek={seekPlayback} songs={wall} state={state} label={label} focusRequest={focusRequest} longPress={songMenu} play={song => { if (track?.id === song.id && track.playlistId===personal.playlists.find(list=>list.id===collectionId)?.id && !player.error) void act('toggle'); else if (collectionId === 'roaming' && state.roaming?.active) void act('roamingPlay', { id: song.id }); else void play(song); }} full={() => setFull(true)} actions={actions} />{busy && <div className="empty"><LoaderCircle className="spin" />正在查找音乐</div>}{!busy && !wall.length && collectionId !== 'roaming' && <div className="empty glass"><Music2 /><p>{error || '这里还没有歌曲'}</p><button className="pill" onClick={() => enabled.length ? setSearchOpen(true) : setPage('sources')}>{enabled.length ? '搜索音乐' : '配置音乐源'}</button><button onClick={() => void act('pickLocal')}>导入本地音乐</button></div>}{!busy && Object.keys(more).length > 0 && <button className="pill load-more space-more" onClick={() => void search(true)}>查看更多</button>}</section>}
+      {page === 'space' && <section>{!full && !searchOpen && !modal && !preview && (!player.sourceActivity || roamingAttention) && <div className="mobile-roaming glass" role="status">
+        {state.roaming?.phase === 'searching' ? <LoaderCircle className="spin" /> : <Compass />}
+        <span title={state.roaming?.message}>{collectionId === 'roaming' ? state.roaming?.message || '正在准备音乐漫游' : '按你的喜好发现新歌'}</span>
+        <button className="zx-btn zx-btn--secondary" disabled={state.roaming?.phase === 'searching'} onClick={() => { void startRoaming(); }}>{collectionId === 'roaming' && state.roaming?.active ? state.roaming.phase === 'playing' ? '漫游中' : '继续探索' : '开始漫游'}</button>
+        {roamingAttention && <button onClick={() => setPage('sources')}>音乐源</button>}
+        {state.roaming?.active && <button aria-label="结束自动漫游" onClick={() => { void act('roamingStop'); collection('当前播放', track ? [track] : [], 'queue'); }}><X /></button>}
+      </div>}<div className="section-heading"><div><span>YOUR MUSIC SPACE</span><h1>{label}</h1></div><div className="space-list-buttons"><FeatureLauncherButton tab="personal" variant="icon" className="space-tools-trigger" icon={<SlidersHorizontal aria-hidden="true"/>} aria-label="打开全部音乐工具"/>{((collectionId.startsWith('list-')||collectionId==='liked'||collectionId==='favorites'))&&<button className="mobile-button mobile-button--icon" data-mobile-button="icon" aria-label="管理歌单歌曲" onClick={()=>setModal('songs')}><ListMusic/></button>}<button className="mobile-button mobile-button--icon" data-mobile-button="icon" aria-label="搜索" onClick={() => setSearchOpen(true)}><Search /></button></div></div><StickerSpace assistantView={assistantView} suspended={fullVisible} key={collectionId === 'search' ? `search-${searchGeneration}` : collectionId} seek={seekPlayback} songs={wall} state={state} label={label} focusRequest={focusRequest} longPress={songMenu} play={song => { if (track?.id === song.id && track.playlistId===personal.playlists.find(list=>list.id===collectionId)?.id && !player.error) void act('toggle'); else if (collectionId === 'roaming' && state.roaming?.active) void act('roamingPlay', { id: song.id }); else void play(song); }} full={() => setFull(true)} actions={actions} />{busy && <div className="empty"><LoaderCircle className="spin" />正在查找音乐</div>}{!busy && !wall.length && collectionId !== 'roaming' && <div className="empty glass"><Music2 /><p>{error || '这里还没有歌曲'}</p><button className="pill" onClick={() => enabled.length ? setSearchOpen(true) : setPage('sources')}>{enabled.length ? '搜索音乐' : '配置音乐源'}</button><button onClick={() => void act('pickLocal')}>导入本地音乐</button></div>}{!busy && Object.keys(more).length > 0 && <button className="pill load-more space-more" onClick={() => void search(true)}>查看更多</button>}</section>}
       {sourcesContent}
       {settingsContent && <Suspense fallback={<section className="mobile-loading-card" role="status"><LoaderCircle className="spin"/>正在载入设置</section>}>{settingsContent}</Suspense>}
     </main></div>
     {track && <div className={`mobile-mini glass ${full ? 'is-covered' : ''}`} aria-hidden={full || overlayOpen || routeBlocked} inert={full || overlayOpen || routeBlocked} onClick={event => { if (!(event.target as Element).closest('button,input,select,a,[role="button"]')) openBar(); }}><button className="mini-info" {...playingGesture.handlers} aria-label="单击进入音乐空间，双击放大当前歌曲" onClick={openBar}><Art track={track} /><div><strong>{track.title}</strong><small>{track.artist}</small><PlaybackCacheBadge trackId={track.id} fallback={player.cacheStatus} compact/></div></button><button className="zx-btn zx-btn--icon zx-btn--ghost" aria-label={playbackWanted ? '暂停' : '播放'} onClick={() => void act('toggle')}>{playbackWanted ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}</button><button className="zx-btn zx-btn--icon zx-btn--ghost" aria-label="下一首" onClick={() => void act('next')}><SkipForward /></button><button className="zx-btn zx-btn--icon zx-btn--ghost" aria-label="当前播放列表" onClick={() => setModal('queue')}><ListMusic /></button><Seek compact position={player.position} duration={player.duration} track={track} selectionRevision={player.selectionRevision} onSeek={seekPlayback} /></div>}
     <nav className="mobile-nav glass" aria-label="主要导航" inert={overlayOpen || full || routeBlocked}>{([{ id: 'home' as Page, title: '个人', icon: Home }, { id: 'space' as Page, title: '空间', icon: Disc3 }, { id: 'sources' as Page, title: '音源', icon: FolderOpen }, { id: 'settings' as Page, title: '设置', icon: Settings2 }]).map(item => <button key={item.id} type="button" aria-current={page === item.id ? 'page' : undefined} className={page === item.id ? 'selected' : ''} onClick={() => item.id === 'space' ? enter() : setPage(item.id)}>{page === item.id && <motion.span className="mobile-nav-selection" layoutId="mobile-nav-selection" transition={reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 36 }} />}<item.icon /><span>{item.title}</span></button>)}</nav>
-    {page === 'space' && !full && !searchOpen && !modal && !preview && (!player.sourceActivity || roamingAttention) && <div className="mobile-roaming glass" role="status">
-      {state.roaming?.phase === 'searching' ? <LoaderCircle className="spin" /> : <Compass />}
-      <span title={state.roaming?.message}>{collectionId === 'roaming' ? state.roaming?.message || '正在准备音乐漫游' : '按你的喜好发现新歌'}</span>
-      <button className="zx-btn zx-btn--secondary" disabled={state.roaming?.phase === 'searching'} onClick={() => { void startRoaming(); }}>{collectionId === 'roaming' && state.roaming?.active ? state.roaming.phase === 'playing' ? '漫游中' : '继续探索' : '开始漫游'}</button>
-      {roamingAttention && <button onClick={() => setPage('sources')}>音乐源</button>}
-      {state.roaming?.active && <button aria-label="结束自动漫游" onClick={() => { void act('roamingStop'); collection('当前播放', track ? [track] : [], 'queue'); }}><X /></button>}
-    </div>}
     {playbackStatus && !fullVisible && !overlayOpen && !(page === 'space' && roamingAttention) && playbackStatus}
     <AnimatePresence>{searchOpen && <motion.div key="search" initial={{ opacity: 0 }} animate={{ opacity: 1, pointerEvents: 'auto' }} exit={{ opacity: 0, pointerEvents: 'none' }} transition={{ duration: reducedMotion ? 0 : .14 }} className="mobile-overlay" onClick={closeSearch}><motion.section ref={searchFocus} tabIndex={-1} initial={{ y: reducedMotion ? 0 : -12 }} animate={{ y: 0 }} exit={{ y: reducedMotion ? 0 : -8 }} transition={panelTransition} className="mobile-search glass" role="dialog" aria-modal="true" aria-label="搜索音乐" onClick={event => event.stopPropagation()}><MobileSearchBar keyword={keyword} onChange={setKeyword} onSearch={() => void search()} onClose={closeSearch} /><SearchAssist keyword={keyword} tracks={[...(state.localTracks || []), ...personal.liked, ...personal.favorites, ...personal.history.map(item => item.track)]} choose={value => { setKeyword(value); }}/><div className="source-chips"><button aria-pressed={sourceId === 'all'} className={sourceId === 'all' ? 'selected' : ''} onClick={() => setSourceId('all')}>全部音乐</button>{!!state.localTracks?.length && <button aria-pressed={sourceId === 'local'} className={sourceId === 'local' ? 'selected' : ''} onClick={() => setSourceId('local')}>本地音乐</button>}{enabled.map(source => <button aria-pressed={sourceId === source.id} key={source.id} className={sourceId === source.id ? 'selected' : ''} onClick={() => setSourceId(source.id)}>{source.manifest.name}</button>)}</div>{!enabled.length && <button className="zx-btn zx-btn--secondary" onClick={() => { setPage('sources'); setSearchOpen(false); }}>先添加自定义音乐源<ArrowRight /></button>}</motion.section></motion.div>}</AnimatePresence>
     <AnimatePresence onExitComplete={() => { if (!fullRef.current) setFullPresent(false); }}>{full && track && <FullPlayer dialogRef={fullFocus} modalInert={overlayOpen} assistantView={assistantView} state={state} act={act} actions={actions(track)} longPress={songMenu} close={() => {setFull(false);setAssistantView(undefined);}} queue={() => setModal('queue')} playbackStatus={playbackStatus} />}</AnimatePresence>
@@ -460,7 +520,7 @@ const settingsContent = useMemo(() => (page === 'settings' && <MobileSettings st
       {modal === 'create' && <form onSubmit={async event => { event.preventDefault(); if (await act('personal', { operation: editing ? 'renamePlaylist' : 'createPlaylist', id: editing, name, ...(adding ? { track: adding } : {}) })) { setModal('lists'); setAdding(undefined); } }}><h2>{editing ? '重命名歌单' : '新建歌单'}</h2><input autoFocus maxLength={100} value={name} placeholder="给歌单起个名字" onChange={event => setName(event.target.value)} /><button className="pill" disabled={!name.trim()} type="submit"><Check />保存</button></form>}
       {modal === 'lists' && <><h2>我的歌单</h2><MusicToolsButton personal={personal} invoke={mobileTool} platform={mobilePlatform}/>{personal.playlists.map(list => <div className="list-row" key={list.id}><button onClick={() => { collection(list.name, list.tracks, list.id); setModal(null); }}><Art track={list.tracks[0]} /><span>{list.name}<small>{list.tracks.length} 首</small></span></button><button aria-label="重命名" onClick={() => { setName(list.name); setEditing(list.id); setAdding(undefined); setModal('create'); }}><Pencil /></button><button aria-label="删除歌单" onClick={async () => { if (await confirm({title:'删除歌单',message:`删除歌单「${list.name}」？歌曲文件与其他歌单将保留。`,confirmLabel:'删除歌单',danger:true})) saved('deletePlaylist', { id: list.id }); }}><Trash2 /></button></div>)}<button className="pill" onClick={() => newList()}><Plus />新建歌单</button></>}
     </motion.section></motion.div>}</AnimatePresence>
-    <Suspense fallback={null}><PlaylistShareInbox/></Suspense>{toast && <div className="mobile-toast glass" role="status"><span style={{pointerEvents:toast.length>180?"auto":"none"}}>{toast}</span><button type="button" aria-label="关闭提示" onClick={() => setToast('')}><X /></button></div>}{!isNativeMobile && <div className="preview-label">{mobilePlatform} 界面预览 · 原生功能需安装应用</div>}{boot && <Suspense fallback={<div className="mobile-boot" role="status" aria-label="Zenix 正在启动"><div><Disc3 /><h1>Zenix<span>.</span></h1></div></div>}>{bootReady ? <ZenixIntro onFinish={finishBoot} background={background ? { ...background, url: fileUrl(background.url)! } : null} /> : <div className="mobile-boot" role="status" aria-label="正在读取个人背景"><div><Disc3 /><h1>Zenix<span>.</span></h1></div></div>}</Suspense>}
+    <Suspense fallback={null}><PlaylistShareInbox/></Suspense>{toast && <div className="mobile-toast glass" role="status"><span style={{pointerEvents:toast.length>180?"auto":"none"}}>{toast}</span><button type="button" aria-label="关闭提示" onClick={() => setToast('')}><X /></button></div>}{!isNativeMobile && <div className="preview-label">{mobilePlatform} 界面预览 · 原生功能需安装应用</div>}{boot && <Suspense fallback={<div className="mobile-boot" role="status" aria-label="Zenix 正在启动"><div><Disc3 /><h1>Zenix<span>.</span></h1></div></div>}>{bootReady ? <ZenixIntro onFinish={finishBoot} /> : <div className="mobile-boot" role="status" aria-label="正在读取个人背景"><div><Disc3 /><h1>Zenix<span>.</span></h1></div></div>}</Suspense>}
   </div>;
 }
 

@@ -6,6 +6,7 @@ const FeatureHost = lazy(() => import('./FeatureLauncher').then(module => ({ def
 
 type InitialRequest = {
   tab?: string;
+  karaokeMode?: 'solo' | 'lan';
   conversation?: boolean;
   stats?: boolean;
 };
@@ -20,8 +21,12 @@ export default function MobileFeatureHost() {
 
   useEffect(() => {
     const openWorkbench = (event: Event) => {
-      const detail = (event as CustomEvent<{ tab?: string }>).detail;
-      setRequest(previous => ({ ...previous, tab: String(detail?.tab || 'personal') }));
+      const detail = (event as CustomEvent<{ tab?: string; karaokeMode?: 'solo' | 'lan' }>).detail;
+      setRequest(previous => ({
+        ...previous,
+        tab: String(detail?.tab || 'personal'),
+        karaokeMode: detail?.karaokeMode,
+      }));
     };
     const openConversation = () => setRequest(previous => ({ ...previous, conversation: true }));
     const openStats = () => setRequest(previous => ({ ...previous, stats: true }));
@@ -54,6 +59,7 @@ export default function MobileFeatureHost() {
       <FeatureHost
         mobile
         initialTab={request.tab}
+        openKaraokeMode={request.karaokeMode}
         openConversation={request.conversation}
         openStats={request.stats}
         suppressed={assistantSuppressed}

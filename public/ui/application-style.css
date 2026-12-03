@@ -38,7 +38,7 @@ html[data-bento-style] :is(.zenix-desktop-nav-label,.yz-setting-copy small,.yz-s
 html[data-bento-style] :is(.yz-shell--library:not(.has-personal-background),.default-universe,.mobile-backdrop,.mobile-boot){background:var(--zx-bg)}
 html[data-bento-style] :is(.yz-playerbar--home,.yz-playerbar,.mobile-mini){background:var(--bento-dock-bg);color:var(--zx-text);border-color:var(--zx-border)}
 html[data-bento-style] :is(.yz-home-search-dock form,.yz-search-large,.zenix-select-trigger,.zenix-select-menu,.yz-track-actions-menu){background:var(--zx-surface);color:var(--zx-text);border-color:var(--zx-border)}
-html[data-bento-style] :is(.yz-home-search-dock form,.yz-search-large) input{background:transparent}
+html[data-bento-style] :is(.yz-home-search-dock form,.yz-search,.yz-search-large) input{background:transparent;border:0;border-radius:0}
 html[data-bento-style] :is(.yz-switch.is-on,.toggle.on){background:var(--primary-500);border-color:var(--primary-500)}
 html[data-bento-style] :is(.yz-switch.is-on,.toggle.on)>span{background:#fff}
 html[data-bento-style] :is(.is-primary,.tool-primary,.zenix-onboarding-primary,.primary-play,.ui-primary){background:var(--primary-600);border-color:var(--primary-500);color:#fff}

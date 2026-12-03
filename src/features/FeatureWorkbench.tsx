@@ -22,14 +22,16 @@ import {useApplicationExperience} from '../ui/useApplicationExperience';
 const KaraokeModes=lazy(()=>import('./karaoke/KaraokeModes'));
 const emptyPersonal:PersonalState={liked:[],favorites:[],history:[],playlists:[]};
 const emptyPlayback:PlayerState={playing:false,position:0,duration:0,volume:.75,muted:false,shuffle:false,repeat:'all',queue:[],queueIndex:-1};
-export default function FeatureWorkbench({mobile,initialMobile,initialTab='personal',requestRevision,close,embedded=false,onNavigate}:{mobile:boolean;initialMobile?:MobileSnapshot;initialTab?:string;requestRevision?:number;close:()=>void;embedded?:boolean;onNavigate?:(tab:string)=>void}){
+const workbenchTab=(value:string)=>value==='karaoke-pk'?'karaoke':value;
+const karaokeMode=(tab:string,requested?:'solo'|'lan')=>requested??(tab==='karaoke-pk'?'lan':'solo');
+export default function FeatureWorkbench({mobile,initialMobile,initialTab='personal',initialKaraokeMode,requestRevision,close,embedded=false,onNavigate}:{mobile:boolean;initialMobile?:MobileSnapshot;initialTab?:string;initialKaraokeMode?:'solo'|'lan';requestRevision?:number;close:()=>void;embedded?:boolean;onNavigate?:(tab:string)=>void}){
   useApplicationExperience(mobile);
-  const [tab,setTab]=useState(initialTab),[personal,setPersonal]=useState(initialMobile?.personal||emptyPersonal),[playback,setPlayback]=useState(initialMobile?.playback||emptyPlayback),[sources,setSources]=useState<InstalledSource[]>(initialMobile?.sources||[]),[error,setError]=useState('');
+  const [tab,setTab]=useState(workbenchTab(initialTab)),[karaokeEntry,setKaraokeEntry]=useState<'solo'|'lan'>(karaokeMode(initialTab,initialKaraokeMode)),[personal,setPersonal]=useState(initialMobile?.personal||emptyPersonal),[playback,setPlayback]=useState(initialMobile?.playback||emptyPlayback),[sources,setSources]=useState<InstalledSource[]>(initialMobile?.sources||[]),[error,setError]=useState('');
   const [localTracks,setLocalTracks]=useState<Track[]>(initialMobile?.localTracks||[]);
   const [loadRevision,reload]=useState(0);
-  useEffect(()=>{setTab(initialTab);},[initialTab,requestRevision]);
+  useEffect(()=>{setTab(workbenchTab(initialTab));setKaraokeEntry(karaokeMode(initialTab,initialKaraokeMode));},[initialTab,initialKaraokeMode,requestRevision]);
   const focus=useDialogFocus(!embedded,close);
-  const navigate=(next:string)=>{setTab(next);onNavigate?.(next);};
+  const navigate=(next:string)=>{const normalized=workbenchTab(next);setTab(normalized);if(normalized==='karaoke')setKaraokeEntry(karaokeMode(next));onNavigate?.(normalized);};
   const opening=useRef<AbortController|null>(null);
   useEffect(()=>()=>opening.current?.abort(),[]);
   const space=useSpaceSettings();
@@ -62,7 +64,7 @@ export default function FeatureWorkbench({mobile,initialMobile,initialTab='perso
     <div className={`zenix-feature-content${tab==='karaoke'?' is-karaoke':''}`}>{error&&<p role="alert">{error}<button onClick={()=>reload(value=>value+1)}>重新读取</button><button onClick={()=>setError('')}>关闭提示</button></p>}
       {tab==='personal'&&<PersonalFeaturesPanel personal={personal} playback={playback} invoke={invoke} onOpen={open} readLyrics={lyrics} saveText={async(name,text)=>{const result=await invoke<{saved:boolean}>({operation:'featureTextSave',name,text});if(!result.saved)throw Error('已取消保存');}}/>}
       {tab==='playback'&&<><PlaybackFeaturesPanel playback={playback} sources={sources} invoke={playbackInvoke} diagnostics={mobile?()=>command('sourceDiagnostics'):()=>window.yzqxy!.sources.diagnostics()}/><LyricPractice track={playback.track} readLyrics={track=>lyrics(recordingFor(track,personal))} invoke={playbackInvoke}/></>}
-      {tab==='karaoke'&&<Suspense fallback={<div className="zenix-feature-karaoke-loading" role="status">正在准备 K 歌</div>}><KaraokeModes mobile={mobile} tracks={karaokeTracks} sources={sources} readLyrics={readKaraokeLyrics} reducedMotion={space.motion==='reduced'} playbackWasPlaying={playback.playing} onBack={()=>embedded?close():navigate('personal')}/></Suspense>}
+      {tab==='karaoke'&&<Suspense fallback={<div className="zenix-feature-karaoke-loading" role="status">正在准备 K 歌</div>}><KaraokeModes mobile={mobile} initialMode={karaokeEntry} tracks={karaokeTracks} sources={sources} readLyrics={readKaraokeLyrics} reducedMotion={space.motion==='reduced'} playbackWasPlaying={playback.playing} onBack={()=>embedded?close():navigate('personal')}/></Suspense>}
       {tab==='tasks'&&<><TasksPanel invoke={invoke} personal={personal} current={playback.track}/><ActivitiesPanel invoke={invoke}/></>}
       {tab==='space'&&<SpaceFeaturesPanel mobile={mobile} playback={playback} personal={personal} invoke={invoke}/>}
       {tab==='connections'&&<ConnectionsPanel mobile={mobile} playback={playback} personal={personal} invoke={invoke} onReceive={payload=>receiveTransfer(mobile,payload)} onPause={expected=>pauseHost(mobile,expected)} preferences={{version:versionPreferences.read(),roaming:space.roaming}}/>}

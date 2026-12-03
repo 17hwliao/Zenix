@@ -47,7 +47,7 @@ html.zenix-unified-ui { color-scheme: dark; color: var(--zx-text); font-family: 
 /* Search and queue use the same fields, divider rhythm and readable secondary text. */
 .zenix-unified-ui .yz-search-overlay { border-color: var(--zx-border-strong); animation: zenix-surface-arrive var(--zx-motion) var(--zx-ease) both; }
 .zenix-unified-ui .yz-search-large { background: var(--zx-bg); border-color: var(--zx-border-strong); border-radius: 10px; box-shadow: none; }
-.zenix-unified-ui .yz-search-large input { background: none; border: 0; }
+.zenix-unified-ui .yz-search-large input { background: none; border: 0; border-radius: 0; }
 .zenix-unified-ui .yz-search-large:focus-within { background: var(--zx-bg); border-color: var(--zx-focus); }
 .zenix-unified-ui :is(.yz-search-sources button,.yz-search-source-group h3,.yz-search-result-play,.zenix-queue-row,.zenix-tools>header,.zenix-tools>nav) { border-color: var(--zx-border); }
 .zenix-unified-ui :is(.yz-search-sources button.is-active,.zenix-queue-menu button.is-active,.zenix-select-menu button.is-highlighted) { background: var(--zx-surface-active); color: var(--zx-text); }
