@@ -51,7 +51,7 @@ test('completed model replies trigger presentation once; cancellation and disabl
  }finally{coordinator.dispose();if(descriptor)Object.defineProperty(globalThis,'localStorage',descriptor);else delete globalThis.localStorage;}
 });
 test('application companion physics stays in client coordinates, pauses, turns and settles without changing size',()=>{
- const {stepAppCompanion,companionPhysicsPlan,companionChatRight}=load(path.resolve('src/features/assistant/app-companion.ts'));
+ const {stepAppCompanion,companionPhysicsPlan,companionChatRight,findCompanionGround}=load(path.resolve('src/features/assistant/app-companion.ts'));
  const bounds={width:700,height:500,bodyWidth:112,bodyHeight:149};let state={x:585,y:351,vx:0,vy:0,mode:'idle',direction:1,restUntil:0};
  for(let n=0;n<200;n++)state=stepAppCompanion(state,bounds,.032,n*32,{walk:true,paused:false,reduced:false});
  assert(state.x>=0&&state.x<=588);assert.equal(state.y,351);assert.equal(state.direction,-1);
@@ -69,6 +69,12 @@ test('application companion physics stays in client coordinates, pauses, turns a
  assert.equal(companionChatRight({left:24,width:112,viewportWidth:1280}),766);
  assert.equal(companionChatRight({left:190,width:112,viewportWidth:320}),12);
  assert.equal(companionChatRight(null),22);
+ const surface=(top,kind,priority,hidden=false)=>({dataset:{companionGround:kind,companionGroundPriority:String(priority)},classList:{contains:value=>kind==='navigation'&&value==='mobile-nav'},closest:query=>hidden?{}:null,getBoundingClientRect:()=>({top,bottom:top+72,left:0,right:320,width:320,height:72})});
+ const playback=surface(640,'playback',30),navigation=surface(720,'navigation',20);
+ const ground=findCompanionGround({querySelectorAll:()=>[navigation,playback],defaultView:{innerHeight:800,getComputedStyle:()=>({display:'block',visibility:'visible',opacity:'1'})}});
+ assert.equal(ground.element,playback);assert.equal(ground.top,640);assert.equal(ground.bottomOffset,160);
+ const fallback=findCompanionGround({querySelectorAll:()=>[surface(700,'playback',30,true),navigation],defaultView:{innerHeight:800,getComputedStyle:()=>({display:'block',visibility:'visible',opacity:'1'})}});
+ assert.equal(fallback.element,navigation);assert.equal(fallback.kind,'navigation');assert.equal(fallback.top,720);assert.equal(fallback.bottomOffset,80);
 });
 test('companion movement integrates elapsed time consistently at 10, 60, 120 and 165 Hz',()=>{
  const {stepAppCompanion}=load(path.resolve('src/features/assistant/app-companion.ts'));

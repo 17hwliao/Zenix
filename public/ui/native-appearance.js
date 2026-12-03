@@ -1,39 +1,75 @@
 import {installAppearance,readAppearance,saveAppearance,defaults,appearanceKey} from './appearance.js';
 
 document.documentElement.classList.add('zenix-native-appearance');
-let context, voice, dispose, refreshControls = () => {};
+const soundKey = 'zenix.ui-sounds.v1';
+const soundDefaults = {enabled: true, hover: true, volume: .85, enter: 1, cancel: 1, slide: 1};
+const readSounds = () => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(soundKey) || '{}');
+    return {
+      enabled: saved.enabled !== false,
+      hover: saved.hover !== false,
+      volume: Number.isFinite(Number(saved.volume)) ? Math.max(0, Math.min(1, Number(saved.volume))) : soundDefaults.volume,
+      enter: 1,
+      cancel: 1,
+      slide: 1,
+    };
+  } catch { return {...soundDefaults}; }
+};
+const saveSounds = value => {
+  localStorage.setItem(soundKey, JSON.stringify(value));
+  window.dispatchEvent(new Event('zenix:sounds-changed'));
+};
+let context, voice, dispose, lastHover = -Infinity, refreshControls = () => {};
 const silence = () => {try {voice?.stop();} catch {} voice = undefined;};
 // Auxiliary windows have no React player. A bounded Web Audio tick supplies
 // optional feedback without a second media player or a remote resource.
-const click = event => {
+const playCue = (config, frequency = 820, level = .07, duration = .05) => {
+  if (!config.enabled || !config.volume) return;
+  context ??= new AudioContext({latencyHint:'interactive'});void context.resume().catch(()=>{});silence();
+  const oscillator = context.createOscillator(), gain = context.createGain(), now = context.currentTime;
+  oscillator.type = 'sine';oscillator.frequency.setValueAtTime(frequency,now);
+  gain.gain.setValueAtTime(0,now);gain.gain.linearRampToValueAtTime(config.volume*level,now+.004);gain.gain.exponentialRampToValueAtTime(.0001,now+duration);
+  oscillator.connect(gain);gain.connect(context.destination);voice=oscillator;
+  oscillator.onended=()=>{oscillator.disconnect();gain.disconnect();if(voice===oscillator)voice=undefined;};
+  oscillator.start(now);oscillator.stop(now+duration+.005);
+};
+const soundControl = event => {
   if (!(event.target instanceof Element)) return;
-  const button = event.target.closest('button,summary,input[type=checkbox],input[type=radio]');
-  if (!button || button.matches(':disabled,[aria-disabled=true],#voice') || button.closest('[data-ui-sound=off]') || event.defaultPrevented) return;
+  const control = event.target.closest('button,summary,select,input[type=checkbox],input[type=radio]');
+  if (!control || control.matches(':disabled,[aria-disabled=true],#voice') || control.closest('[data-ui-sound=off]')) return;
+  return control;
+};
+const click = event => {
+  const button = soundControl(event);
+  if (!button || event.defaultPrevented) return;
   try {
-    const config = JSON.parse(localStorage.getItem('zenix.ui-sounds.v1') || '{}');
-    if (config.enabled === false) return;
-    const volume = typeof config.volume === 'number' && Number.isFinite(config.volume) ? Math.max(0,Math.min(1,config.volume)) : .85;
-    if (!volume) return;
-    context ??= new AudioContext({latencyHint:'interactive'});void context.resume().catch(()=>{});silence();
-    const oscillator = context.createOscillator(), gain = context.createGain(), now = context.currentTime;
-    oscillator.type = 'sine';oscillator.frequency.setValueAtTime(/关闭|取消|返回|收起/.test(button.getAttribute('aria-label')||button.textContent||'') ? 540 : 820,now);
-    gain.gain.setValueAtTime(0,now);gain.gain.linearRampToValueAtTime(volume*.07,now+.004);gain.gain.exponentialRampToValueAtTime(.0001,now+.045);
-    oscillator.connect(gain);gain.connect(context.destination);voice=oscillator;oscillator.onended=()=>{oscillator.disconnect();gain.disconnect();if(voice===oscillator)voice=undefined;};oscillator.start(now);oscillator.stop(now+.05);
+    const cancel = /关闭|取消|返回|收起/.test(button.getAttribute('aria-label')||button.textContent||'');
+    playCue(readSounds(),cancel?540:820);
   } catch { /* Optional feedback cannot prevent the action. */ }
 };
+const hover = event => {
+  if (event.pointerType==='touch' || event.buttons) return;
+  const control = soundControl(event);
+  if (!control || event.relatedTarget instanceof Node && control.contains(event.relatedTarget)) return;
+  const config = readSounds(), now = performance.now();
+  if (!config.hover || now-lastHover<90) return;
+  lastHover = now;
+  try {playCue(config,760,.035,.04);} catch { /* Optional feedback cannot prevent the action. */ }
+};
 const storage = event => {
-  if (event.key === 'zenix.ui-sounds.v1' || event.key === null) silence();
-  if (event.key === appearanceKey || event.key === null) refreshControls();
+  if (event.key === soundKey || event.key === null) silence();
+  if (event.key === appearanceKey || event.key === soundKey || event.key === null) refreshControls();
 };
 const start = () => {
   if (dispose) return;
   dispose = installAppearance(document);
-  document.addEventListener('click',click);window.addEventListener('storage',storage);
+  document.addEventListener('click',click);document.addEventListener('pointerover',hover);window.addEventListener('storage',storage);
   refreshControls();
 };
 const stop = () => {
   dispose?.();dispose = undefined;
-  document.removeEventListener('click',click);window.removeEventListener('storage',storage);silence();
+  document.removeEventListener('click',click);document.removeEventListener('pointerover',hover);window.removeEventListener('storage',storage);silence();
   const previous = context;context = undefined;
   if(previous)void previous.close().catch(()=>{});
 };
@@ -44,13 +80,23 @@ window.addEventListener('pageshow',event=>{if(event.persisted)start();});
 // Remote browser clients own their preferences. They can adjust them without
 // gaining any new desktop or library permission.
 if (location.protocol === 'http:' || location.protocol === 'https:') {
-  const open = document.createElement('button');open.textContent='Style';open.className='zx-native-style-open';open.type='button';
+  const open = document.createElement('button');open.textContent='外观';open.className='zx-native-style-open';open.type='button';open.setAttribute('aria-label','调整界面外观');
   const dialog=document.createElement('dialog');dialog.className='zx-native-style-dialog';
-  dialog.innerHTML='<form method="dialog"><h2>Style.</h2><button type="submit" aria-label="关闭 Style 设置">关闭</button></form><p>此浏览器的独立外观设置</p><label>视觉模式<select data-key="mode"><option value="dark">黑色</option><option value="light">浅色</option><option value="system">跟随系统</option></select></label><label>材质<select data-key="style"><option value="default">Default</option><option value="glass">Glass</option><option value="neon">Neon</option><option value="paper">Paper</option><option value="sharp">Sharp</option></select></label><label>强调色<select data-key="accent"><option value="cyan">冰青</option><option value="red">绯红</option><option value="orange">暖橙</option><option value="blue">电蓝</option><option value="purple">极光紫</option><option value="green">松针绿</option></select></label><label>按钮设计<select data-key="button"><option value="blog">博客原版</option><option value="solid">实心</option><option value="outline">描边</option><option value="pixel">像素压边</option></select></label><label>圆角<input type="range" data-key="radius" min="0" max="24"><output></output></label><label>描边<input type="range" data-key="stroke" min="1" max="3" step="0.5"><output></output></label><label>按压厚度<input type="range" data-key="depth" min="0" max="8"><output></output></label><label>按钮高度<input type="range" data-key="height" min="36" max="52"><output></output></label><p class="zx-native-style-error" role="alert"></p><button class="zx-native-style-reset" type="button">恢复黑色 Neon 默认</button>';
+  dialog.setAttribute('aria-labelledby','zx-native-style-title');dialog.setAttribute('aria-describedby','zx-native-style-description');
+  dialog.innerHTML='<form method="dialog"><div><small>个性化设置</small><h2 id="zx-native-style-title">界面外观</h2></div><button type="submit" aria-label="关闭外观设置">关闭</button></form><p id="zx-native-style-description">选择适合你的配色与整体风格，并应用到当前浏览器界面。</p><label>明暗模式<select data-appearance-key="mode"><option value="dark">黑色</option><option value="light">浅色</option><option value="system">跟随系统</option></select></label><label>外观风格<select data-appearance-key="style"><option value="default">经典</option><option value="glass">玻璃</option><option value="neon">霓虹</option><option value="paper">纸质</option><option value="sharp">锐利</option></select></label><label>强调色<select data-appearance-key="accent"><option value="cyan">冰青</option><option value="red">绯红</option><option value="orange">暖橙</option><option value="blue">深海蓝</option><option value="purple">极光紫</option><option value="green">苔针绿</option></select></label><label>页面切换动效<input data-appearance-key="motion" type="checkbox"></label><div class="zx-native-sound-settings"><h3>界面音效</h3><p>按钮、触摸和键盘操作的轻声反馈，不改变音乐音量。</p><label>开启界面音效<input data-sound-key="enabled" type="checkbox"></label><label>鼠标悬停音效<input data-sound-key="hover" type="checkbox"></label><div data-sound-volume><label>音量<input aria-label="界面音效音量" data-sound-key="volume" type="range" min="0" max="1" step="0.05"><output></output></label><button data-ui-sound="off" data-sound-preview type="button">试听按键音效</button></div></div><p class="zx-native-style-error" role="alert"></p><button class="zx-native-style-reset" type="button">恢复默认外观</button>';
   document.body.append(open,dialog);
-  const refresh=()=>{const {value,error}=readAppearance();for(const control of dialog.querySelectorAll('[data-key]')){control.value=value[control.dataset.key];if(control.nextElementSibling?.tagName==='OUTPUT')control.nextElementSibling.textContent=control.value+' px';}dialog.querySelector('[role=alert]').textContent=error;};
+  const alert=dialog.querySelector('[role=alert]');
+  const refreshAppearance=()=>{const {value,error}=readAppearance();for(const control of dialog.querySelectorAll('[data-appearance-key]')){const key=control.dataset.appearanceKey;if(control.type==='checkbox')control.checked=Boolean(value[key]);else control.value=value[key];}return error;};
+  const refreshSounds=()=>{const settings=readSounds();for(const control of dialog.querySelectorAll('[data-sound-key]')){const key=control.dataset.soundKey;if(control.type==='checkbox')control.checked=Boolean(settings[key]);else control.value=settings[key];}dialog.querySelector('[data-sound-volume]').hidden=!settings.enabled;for(const control of dialog.querySelectorAll('[data-sound-key]:not([data-sound-key=enabled])'))control.disabled=!settings.enabled;dialog.querySelector('[data-sound-key=volume]').nextElementSibling.textContent=Math.round(settings.volume*100)+'%';};
+  const refresh=()=>{const error=refreshAppearance();refreshSounds();alert.textContent=error;};
   refreshControls=()=>{if(dialog.open)refresh();};
+  const playPreview=()=>{
+    const settings=readSounds();if(!settings.enabled||!settings.volume)return;
+    try{playCue(settings);}catch{}
+  };
   open.addEventListener('click',()=>{refresh();dialog.showModal();});
-  dialog.addEventListener('input',event=>{const key=event.target.dataset.key;if(!key)return;try{const value=event.target.type==='range'?Number(event.target.value):event.target.value;saveAppearance({...readAppearance().value,[key]:value});refresh();}catch(error){dialog.querySelector('[role=alert]').textContent=error.message;}});
-  dialog.querySelector('.zx-native-style-reset').addEventListener('click',()=>{try{saveAppearance({...defaults},{reset:true});refresh();}catch{dialog.querySelector('[role=alert]').textContent='外观未能保存，请重试。';}});
+  dialog.addEventListener('close',()=>open.focus());
+  dialog.addEventListener('change',event=>{const control=event.target;if(control.dataset.appearanceKey){try{saveAppearance({...readAppearance().value,[control.dataset.appearanceKey]:control.type==='checkbox'?control.checked:control.value});alert.textContent='';refresh();}catch{alert.textContent='外观未能保存，请重试。';}}else if(control.dataset.soundKey){try{const key=control.dataset.soundKey,value=key==='volume'?Number(control.value):control.checked;saveSounds({...readSounds(),[key]:value});alert.textContent='';refreshSounds();}catch{alert.textContent='音效设置未能保存，请重试。';}}});
+  dialog.querySelector('[data-sound-preview]').addEventListener('click',playPreview);
+  dialog.querySelector('.zx-native-style-reset').addEventListener('click',()=>{try{saveAppearance({...defaults},{reset:true});alert.textContent='';refresh();}catch{alert.textContent='外观未能保存，请重试。';}});
 }

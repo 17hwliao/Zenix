@@ -49,7 +49,7 @@ export default function PlaybackBar(props: PlaybackBarProps) {
   const open = usePlayerBarGesture(onOpenPlayer, onExpandPlayer);
 
   return (
-    <div className={`yz-playerbar yz-playerbar--${surface}`} onClick={event => { if (!(event.target as Element).closest('button,input,select,a,[role="button"]')) open(); }}>
+    <div className={`yz-playerbar yz-playerbar--${surface}`} data-companion-ground="playback" data-companion-ground-priority="30" onClick={event => { if (!(event.target as Element).closest('button,input,select,a,[role="button"]')) open(); }}>
       <div className="yz-playerbar-main">
         <button className="yz-playerbar-track" onClick={open} title="单击进入音乐空间，双击放大当前歌曲">
           <CoverArt title={track.title} coverUrl={trackCoverUrl(track)} className="yz-playerbar-art" />

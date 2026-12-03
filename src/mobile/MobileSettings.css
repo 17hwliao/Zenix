@@ -252,11 +252,6 @@
   accent-color: var(--zx-accent);
 }
 
-.mobile-settings .settings-card input#card-transparency {
-  width: 100%;
-  max-width: 100%;
-}
-
 .mobile-settings .mobile-settings-field {
   display: grid;
   gap: 8px;

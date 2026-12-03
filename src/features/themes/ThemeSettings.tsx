@@ -77,7 +77,7 @@ export default function ThemeSettings() {
             <span className="zenix-theme-card-copy">
               <strong>{theme.name}</strong>
               <small>{theme.source === 'builtin' ? '内置主题' : `${theme.author} · v${theme.version}`}</small>
-              <em>{theme.tokens.fontSize}px · {theme.tokens.maxWidth}px · {theme.tokens.motionMs}ms</em>
+              <em>{theme.source === 'builtin' ? '已适配纯歌词视觉与切换动效' : '本地导入 · 可随时删除'}</em>
             </span>
             {selected && <span className="zenix-theme-check" aria-hidden="true"><Check size={15}/></span>}
           </button>
@@ -94,7 +94,7 @@ export default function ThemeSettings() {
       <button type="button" onClick={() => file.current?.click()} disabled={busy}><Upload size={16}/>{busy ? '正在校验…' : '导入本地主题'}</button>
       <details>
         <summary><FileArchive size={15}/>主题包规范</summary>
-        <p>ZIP 内必须包含 theme.json 和白名单预览图，可加入 background、texture 与 fonts 资源。只接受声明字段与安全资源，不执行脚本，未知文件会被拒绝。</p>
+        <p>选择由 Zenix 主题设计器导出的 .zenuxtheme 主题包。主题只调整歌词外观、背景与字体，不会执行脚本。</p>
       </details>
     </div>
     {(message || error || library.error) && <div className={`zenix-theme-status${error || library.error ? ' is-error' : ''}`} role={error || library.error ? 'alert' : 'status'}>

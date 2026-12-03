@@ -28,11 +28,12 @@ type Phase = 'idle' | 'preparing' | 'listening' | 'thinking' | 'executing' | 'ta
   | 'shy' | 'greeting' | 'cheer' | 'success' | 'failure';
 
 /** Text, held speech and character entrances all submit to the same lifetime coordinator. */
-export default function AssistantConversation({mobile = false, invoke: provided, execute, openRequest = 0}: {
+export default function AssistantConversation({mobile = false, invoke: provided, execute, openRequest = 0, suppressed = false}: {
   mobile?: boolean;
   invoke?: Invoke;
   execute?: (action: string, args: Record<string, unknown>) => Promise<unknown>;
   openRequest?: number;
+  suppressed?: boolean;
 }) {
   const runtime = useMemo(() => getAssistantRuntime(mobile, provided, execute), [mobile, provided, execute]);
   const {session, invoke} = runtime;
@@ -315,6 +316,12 @@ export default function AssistantConversation({mobile = false, invoke: provided,
     setOpen(false);
   };
   useEffect(() => {
+    if (!suppressed) return;
+    if (active.current) {revision.current++; stopRecording();}
+    silence();
+    setOpen(false);
+  }, [suppressed, stopRecording, silence]);
+  useEffect(() => {
     if (!open) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (!active.current) document.querySelector<HTMLTextAreaElement>('.assistant-chat .zenix-chat-input textarea')?.focus({preventScroll: true});
@@ -342,8 +349,8 @@ export default function AssistantConversation({mobile = false, invoke: provided,
   const microphoneText = phase === 'listening' ? '松开发送' : phase === 'preparing' ? '准备中'
     : phase === 'thinking' && active.current ? '识别中' : snapshot.busy ? '处理中' : '按住说话';
 
-  return createPortal(<aside className={`assistant-conversation ${mobile ? 'is-mobile' : ''}`} data-open={open} data-phase={phase} aria-label="助手语音助手" style={!mobile && open ? {right: companionChatRight(companionAnchor)} : undefined} onKeyDown={event => {if (event.key === 'Escape' && !event.defaultPrevented) {event.preventDefault();event.stopPropagation();closePanel();}}}>
-    {!mobile && <AssistantCornerCharacter hidden={false} chatOpen={open} phase={phase} reaction={snapshot.reaction} invoke={invoke} onOpen={() => open ? closePanel() : setOpen(true)} onAnchor={updateAnchor}/>}
+  return createPortal(<aside className={`assistant-conversation ${mobile ? 'is-mobile' : ''}`} data-open={open} data-phase={phase} data-mobile-suppressed={mobile && suppressed || undefined} hidden={suppressed} aria-hidden={suppressed || undefined} aria-label="助手语音助手" style={!mobile && open ? {right: companionChatRight(companionAnchor)} : undefined} onKeyDown={event => {if (event.key === 'Escape' && !event.defaultPrevented) {event.preventDefault();event.stopPropagation();closePanel();}}}>
+    <AssistantCornerCharacter hidden={false} chatOpen={open} phase={phase} reaction={snapshot.reaction} invoke={invoke} onOpen={() => open ? closePanel() : setOpen(true)} onAnchor={updateAnchor}/>
     {open && <section className="assistant-chat" aria-label="与助手交流">
       <header className="assistant-conversation-header"><div><strong>你的音乐伙伴</strong><span>聊聊天，也一起听歌</span></div><button aria-label="关闭语音助手" title="收起聊天" onClick={closePanel}><X size={18}/></button></header>
       <div className="assistant-chat-character" data-state={phase} data-animated="true">
@@ -352,25 +359,7 @@ export default function AssistantConversation({mobile = false, invoke: provided,
       </div>
       <ChatWorkspace session={session} snapshot={snapshot} mobile={mobile} onStop={cancel} onSubmit={silence}/>
       {voiceMessage && <p role="status">{voiceMessage}</p>}
-
-      {phase === 'talking' && <button onClick={() => {silence(); experience('idle', '已停止朗读，文字结果保留。');}}>停止朗读</button>}
-      <details className="assistant-preferences"><summary>语音与连接<ChevronDown size={14}/></summary><div>
-      <label className="assistant-spoken"><input type="checkbox" checked={spoken} onChange={event => {
-        setSpoken(event.target.checked);
-        if (!event.target.checked) silence();
-        try {localStorage.setItem('zenix.assistant.spoken.v1', String(event.target.checked));} catch {}
-      }}/>语音回复</label>
-      {!provided && (!mobile || native) && <small>晓伊 · 在线音色，朗读文本会发送至微软语音服务；不可用时使用系统音色。</small>}
-      <details className="assistant-model-details"><summary>模型连接设置</summary>
-        <ModelSettings mobile={mobile} transport={runtime.transport} onConfigurationChanged={()=>session.configurationChanged()}/>
-      </details>
-      <small>{mobile ? '按住悬浮麦克风说话，松开发送，上滑取消。' : '在应用空白处按住空格说话；输入框中的空格照常输入。'}</small>
-      </div></details>
-      {(active.current || snapshot.busy) && <button onClick={cancel}>取消本次对话</button>}
-    </section>}
-    {mobile && <div className="assistant-voice-dock">
-      <button className="assistant-talk-toggle" aria-label="打开助手对话" onClick={() => open ? closePanel() : setOpen(true)}>助手</button>
-      <button className="assistant-hold-voice" disabled={snapshot.busy} data-phase={phase}
+      {mobile && <button className="assistant-hold-voice" disabled={snapshot.busy} data-phase={phase}
         aria-label="按住与助手说话" aria-pressed={phase === 'listening'}
         onContextMenu={event => event.preventDefault()}
         onPointerDown={event => {
@@ -393,7 +382,22 @@ export default function AssistantConversation({mobile = false, invoke: provided,
         onKeyUp={event => {if (event.code === 'Space' || event.key === 'Enter') {event.preventDefault(); void release();}}}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0014 0v-2M12 19v3M8 22h8"/></svg>
         <span>{microphoneText}</span>
-      </button>
-    </div>}
+      </button>}
+
+      {phase === 'talking' && <button onClick={() => {silence(); experience('idle', '已停止朗读，文字结果保留。');}}>停止朗读</button>}
+      <details className="assistant-preferences"><summary>语音与连接<ChevronDown size={14}/></summary><div>
+      <label className="assistant-spoken"><input type="checkbox" checked={spoken} onChange={event => {
+        setSpoken(event.target.checked);
+        if (!event.target.checked) silence();
+        try {localStorage.setItem('zenix.assistant.spoken.v1', String(event.target.checked));} catch {}
+      }}/>语音回复</label>
+      {!provided && (!mobile || native) && <small>晓伊 · 在线音色，朗读文本会发送至微软语音服务；不可用时使用系统音色。</small>}
+      <details className="assistant-model-details"><summary>模型连接设置</summary>
+        <ModelSettings mobile={mobile} transport={runtime.transport} onConfigurationChanged={()=>session.configurationChanged()}/>
+      </details>
+      <small>{mobile ? '按住悬浮麦克风说话，松开发送，上滑取消。' : '在应用空白处按住空格说话；输入框中的空格照常输入。'}</small>
+      </div></details>
+      {(active.current || snapshot.busy) && <button onClick={cancel}>取消本次对话</button>}
+    </section>}
   </aside>, document.body);
 }

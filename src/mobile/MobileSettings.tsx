@@ -31,6 +31,7 @@ type Entry = SearchableSetting & {
 
 const categoryIds = new Set<Category>(['playback','sources','space','assistant','devices','data']);
 const entries:readonly Entry[] = [
+  {title:'界面外观',category:'音乐空间',description:'调整明暗模式、五种外观风格、强调色与页面切换动效',keywords:'主题 外观 风格 颜色 明暗 强调色 动效 Neon Glass Paper Sharp 经典 霓虹 玻璃 纸质 锐利',key:'space',target:'application-style'},
   {title:'音乐源管理',category:'音乐源',description:'导入、分享和排列音乐源',keywords:'HTTP 网络 配置 平台 打包 来源',key:'sources',target:''},
   {title:'播放品质与缓存',category:'播放',description:'音质、完整缓存、容量及离线播放',keywords:'无损 flac 音质 自动 下载 清理 缓存',key:'playback',target:'cache'},
   {title:'均衡器与声音预设',category:'播放',description:'原声、人声、低音及自定义频段',keywords:'EQ 声音 音效',key:'playback',target:'eq',android:true},
@@ -40,9 +41,8 @@ const entries:readonly Entry[] = [
   {title:'悬浮歌词',category:'播放',description:'跨应用歌词、字体、颜色和布局',keywords:'歌词 授权 锁定 字号 桌面',key:'playback',target:'overlay',overlay:true},
   {title:'歌词主题',category:'音乐空间',description:'黑胶夜、影院幕布、CD 机、极简留白及本地主题',keywords:'主题 人物形象 theme 纯歌词 导入 背景',key:'space',target:'themes'},
   {title:'音乐空间展示',category:'音乐空间',description:'贴纸拼贴与简约列表',keywords:'歌曲 展示 风格 贴纸 列表 卡片',key:'space',target:'space-presentation'},
-  {title:'背景与外观',category:'音乐空间',description:'图片、动态视频和首页卡片透明度',keywords:'主题 壁纸 背景 卡片',key:'space',target:'appearance'},
+  {title:'背景与外观',category:'音乐空间',description:'选择图片或动态视频作为个人空间背景',keywords:'主题 壁纸 背景',key:'space',target:'appearance'},
   {title:'界面音效',category:'音乐空间',description:'按钮触摸音效与独立音量',keywords:'点击 按键 声音 触摸 音效',key:'space',target:'ui-sounds'},
-  {title:'简约列表视觉',category:'音乐空间',description:'黑白中性底、黑银边框与 44px 操作',keywords:'列表 歌曲 样式 银边',key:'space',target:'simple-list'},
   {title:'音乐助手',category:'助手',description:'打开Zenbot助手、人物形象、语音和远程模型设置',keywords:'Zenbot AI 桌宠 悬浮 语音',key:'assistant',target:'assistant'},
   {title:'歌单分享与迁移',category:'资料与更新',description:'平台歌单链接、文本导入、歌单文件与局域网迁移',keywords:'转移 歌单 导出 导入 平台 分享 LAN IP',key:'data',target:'tools'},
   {title:'听歌统计与回忆',category:'资料与更新',description:'聆听时长和音乐回忆卡',keywords:'回忆卡 统计 排行 记录',key:'data',target:'tools'},
@@ -61,8 +61,6 @@ type Props = {
   act:<T=unknown>(action:string,args?:Record<string,unknown>)=>Promise<T|undefined>;
   accept:(value:MobileUpdate)=>void;
   source:()=>void;
-  transparency:number;
-  changeTransparency:(value:number)=>void;
   clearCache:()=>void;
   licenses:(text:string)=>void;
   play:(track:Track,tracks:Track[])=>void;
@@ -75,8 +73,6 @@ export default function MobileSettings({
   act,
   accept,
   source,
-  transparency,
-  changeTransparency,
   clearCache,
   licenses,
   play,
@@ -228,14 +224,9 @@ export default function MobileSettings({
         <ApplicationStyleSettings/>
         <UiSoundSettings/>
         <ThemeSettings/>
-        <div data-mobile-setting="space-presentation"><SpaceAppearanceSettings allowOrbit={false}/></div>
-        <section className="settings-card" data-mobile-setting="simple-list">
-          <div className="mobile-setting-heading"><div><h3>简约列表</h3><p>沿用独立黑白银边 tokens，保留 44px 播放与管理操作。</p></div><span>紧凑行</span></div>
-        </section>
+        <div data-mobile-setting="space-presentation"><SpaceAppearanceSettings/></div>
         <section className="settings-card" data-mobile-setting="appearance">
           <div className="mobile-setting-heading"><div><h3>背景与外观</h3><p>{background?.name || '默认中性背景'}</p></div><ImagePlus size={19}/></div>
-          <label htmlFor="card-transparency">卡片透明度<output>{transparency}%</output></label>
-          <input id="card-transparency" type="range" min={0} max={90} step={5} value={transparency} onChange={event => changeTransparency(+event.target.value)}/>
           <div className="mobile-settings-actions"><button type="button" onClick={() => void act('pickBackground')}><ImagePlus/>选择图片或视频</button>{background && <button type="button" onClick={() => void act('clearBackground')}>恢复默认背景</button>}</div>
         </section>
       </>}
@@ -253,7 +244,7 @@ export default function MobileSettings({
       </>}
 
       {activeCategory === 'data' && <>
-        <div data-mobile-setting="backup"><BackupSettings invoke={tools} disabled={!isAndroid} browser={() => ({profile:{},transparency})} changed={async () => accept(await command<MobileSnapshot>('snapshot'))} pickLocal={() => command('pickLocal')}/></div>
+        <div data-mobile-setting="backup"><BackupSettings invoke={tools} disabled={!isAndroid} browser={() => ({profile: {...profile}, transparency: 0})} changed={async () => accept(await command<MobileSnapshot>('snapshot'))} pickLocal={() => command('pickLocal')}/></div>
         <section className="settings-card" data-mobile-setting="updates">
           <UpdateSettings/>
           <div className="mobile-setting-data"><span>Zenix {mobilePlatform}</span><span>{appVersion} · GPL-3.0</span></div>

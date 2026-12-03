@@ -33,11 +33,6 @@ html, body, #root { width: 100%; height: 100%; margin: 0; overflow: clip; }
 .yz-runtime-notice { position: fixed; z-index: 120; left: 50%; bottom: 20px; max-width: min(640px,calc(100vw - 32px)); padding: 11px 16px; border: 1px solid rgba(255,255,255,.2); border-radius: 14px; background: rgba(20,22,28,.88); color: #fff; box-shadow: 0 12px 35px rgba(0,0,0,.26); font: 12px/1.5 Inter,'Segoe UI',sans-serif; transform: translateX(-50%); cursor: pointer; }
 @media (max-width: 600px) { .yz-playback-error { align-items: stretch; flex-direction: column; gap: 9px; } }
 
-.yz-shader-background { position: absolute; z-index: -3; inset: 0; overflow: hidden; pointer-events: none; background: #09090b; }
-.yz-shader-mesh, .yz-shader-dither { position: absolute !important; inset: 0; width: 100% !important; height: 100% !important; }
-.yz-shader-dither { opacity: .55; mix-blend-mode: soft-light; }
-.yz-shader-veil { position: absolute; inset: 0; background: rgba(0,0,0,.35); }
-.yz-shader-background--home .yz-shader-veil { background: rgba(0,0,0,.2); backdrop-filter: blur(2px); }
 .yz-cover-backdrop { position: absolute; inset: -12%; z-index: -2; pointer-events: none; background-position: center; background-size: cover; filter: blur(95px) brightness(.4) saturate(.55); opacity: .54; transform: scale(1.2); }
 .yz-shell--player.has-personal-background .yz-cover-backdrop { opacity: .13; }
 .yz-grain { position: absolute; inset: -12%; z-index: -1; pointer-events: none; opacity: .035; background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.5'/%3E%3C/svg%3E"); }
@@ -322,13 +317,75 @@ html, body, #root { width: 100%; height: 100%; margin: 0; overflow: clip; }
 .yz-sticker.is-expanded .yz-lattice-lyrics { top: 130px; }
 .yz-sticker.is-expanded .yz-sticker-focus-meta, .yz-sticker.is-expanded .yz-sticker-focus-controls, .yz-sticker.is-expanded .yz-lattice-lyrics { animation: yz-sticker-reveal .3s .19s both; }
 @keyframes yz-sticker-reveal { from { opacity: 0; transform: translateY(11px); } to { opacity: 1; transform: translateY(0); } }
-.yz-sticker-focus-controls { position: absolute; z-index: 4; right: 38%; bottom: 20px; left: 28px; display: grid; grid-template-columns: 28px 1fr 28px; grid-template-rows: 24px 3px; align-items: center; gap: 6px; }
+.yz-sticker-focus-controls { position: absolute; z-index: 4; right: 38%; bottom: 20px; left: 28px; display: grid; grid-template-columns: minmax(0,max-content) minmax(0,1fr) 28px; grid-template-rows: minmax(24px,auto) 3px; align-items: center; gap: 6px; min-width: 0; }
 .yz-sticker-focus-controls button { display: grid; place-items: center; width: 27px; height: 24px; padding: 0; border: 0; background: none; color: #fff; }
+.yz-sticker-focus-controls .track-versions-trigger { display:inline-flex; align-items:center; justify-content:flex-start; width:auto; min-width:0; max-width:100%; height:auto; min-height:24px; padding:4px 9px; white-space:normal; overflow-wrap:anywhere; line-height:1.25; text-align:left; }
 .yz-sticker-focus-controls button:nth-child(2) { grid-column: 3; }
 .yz-sticker-focus-controls input { grid-column: 1 / -1; grid-row: 2; appearance: none; width: 100%; height: 2px; background: linear-gradient(to right,#fff var(--range-fill),rgba(255,255,255,.38) var(--range-fill)); }
 .yz-sticker-focus-controls input::-webkit-slider-thumb { appearance: none; width: 8px; height: 8px; border-radius: 50%; background: #fff; }
-.yz-sticker.is-expanded:not(.is-current) .yz-sticker-focus-controls { right: auto; bottom: 35px; }
+.yz-sticker.is-expanded:not(.is-current) .yz-sticker-focus-controls { right:auto; bottom:35px; grid-template-columns:minmax(0,max-content) 28px; grid-template-rows:auto; }
+.yz-sticker.is-expanded:not(.is-current) .yz-sticker-focus-controls>button:nth-child(2) { grid-column:2; grid-row:1; }
 @media (max-width: 640px) { .yz-sticker.is-expanded:not(.is-current) .yz-sticker-focus-meta h1 { font-size: 30px; } .yz-sticker.is-expanded .yz-lattice-lyrics { top: 105px; } }
+@media (max-width: 380px) {
+  .yz-sticker.is-expanded .yz-sticker-focus-controls { left:60px; }
+  .yz-sticker.is-expanded.is-current .yz-sticker-focus-meta {
+    max-height: calc(100% - 146px);
+    overflow: hidden;
+  }
+  .yz-sticker.is-expanded.is-current .yz-sticker-focus-meta small { margin-bottom: 12px; }
+  .yz-sticker.is-expanded.is-current .yz-sticker-focus-meta .listening-row { margin: 6px 0 0; }
+}
+@media (max-width: 640px), (max-height: 550px) {
+  .yz-sticker.is-expanded .yz-sticker-focus-meta {
+    top: 16px;
+    bottom: auto;
+    max-height: calc(100% - 172px);
+    overflow: hidden;
+  }
+
+  .yz-sticker.is-expanded:not(.is-current) .yz-sticker-focus-meta {
+    top: 16px;
+    bottom: auto;
+  }
+
+  .yz-sticker.is-expanded .yz-sticker-focus-meta small {
+    margin-bottom: 12px;
+  }
+
+  .yz-sticker.is-expanded:not(.is-current) .yz-sticker-focus-meta small {
+    position: static;
+    margin-bottom: 12px;
+  }
+
+  .yz-sticker.is-expanded:not(.is-current) .yz-sticker-focus-controls {
+    right: 24px;
+    bottom: 30px;
+    left: 24px;
+    grid-template-columns: minmax(0,1fr) 32px;
+    grid-template-rows: auto auto;
+    align-items: end;
+    gap: 8px;
+  }
+
+  .yz-sticker.is-expanded:not(.is-current) .track-versions-trigger {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    justify-self: start;
+    max-width: 100%;
+  }
+
+  .yz-sticker.is-expanded:not(.is-current) .yz-sticker-focus-controls > button:nth-child(2) {
+    grid-column: 2;
+    grid-row: 2;
+  }
+}
+@media (max-height: 550px) {
+  .yz-sticker.is-expanded { max-height: calc(100dvh - 4px); }
+  .yz-sticker.is-expanded .yz-sticker-focus-controls { bottom: 12px; }
+  .yz-sticker.is-expanded:not(.is-current) .yz-sticker-focus-controls { bottom: 20px; }
+  .yz-sticker.is-expanded .yz-sticker-focus-meta small { margin-bottom:18px; }
+  .yz-sticker.is-expanded .yz-sticker-focus-meta h1 { display:-webkit-box; max-height:2.1em; overflow:hidden; -webkit-box-orient:vertical; -webkit-line-clamp:2; font-size:clamp(28px,6vh,44px); line-height:1.05; }
+}
 
 .yz-lattice.is-immersive .yz-sticker-viewport, .yz-lattice.is-immersive .yz-sticker-viewport:active { cursor: default; }
 .yz-lattice.is-immersive .yz-sticker.is-expanded { border: 0; box-shadow: none; }
@@ -514,7 +571,6 @@ html, body, #root { width: 100%; height: 100%; margin: 0; overflow: clip; }
 .yz-roaming-strip>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}.yz-roaming-strip>svg{flex-shrink:0}.yz-roaming-strip>button{min-height:30px;padding:4px 10px;border-radius:999px;white-space:nowrap;background:#ffffff12}.yz-roaming-strip>button:disabled{opacity:.5}.yz-roaming-spin{animation:yz-roaming-turn 1s linear infinite}@keyframes yz-roaming-turn{to{transform:rotate(360deg)}}
 .yz-shell:has(.yz-space-presentation-stage) .yz-roaming-strip{top:62px;bottom:auto;max-width:calc(100vw - 40px);background:#171717;border-radius:12px;backdrop-filter:none}
 .yz-shell:has(.yz-space-presentation-stage):has(.yz-roaming-strip) .yz-space-presentation-shell{top:118px}
-#root:has(.assistant-voice-dock) .yz-shell:has(.yz-space-presentation-stage) .yz-space-presentation-shell{bottom:164px}
 .zenix-home-top>div{display:flex;align-items:center;gap:10px}.zenix-home-top button.zenix-home-roaming{background:#22283180;color:#f5f6fa;border:1px solid #ffffff36;backdrop-filter:blur(14px)}
 
 /* Error copy scrolls independently; dismiss actions remain reachable. */

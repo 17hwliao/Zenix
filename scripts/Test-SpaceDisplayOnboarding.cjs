@@ -58,7 +58,11 @@ test('space source has only sticker and list presentation entry points',()=>{
  assert.match(desktop,/presentation\.mode==='list'/);
  assert.doesNotMatch(mobile,/OrbitSongSpace|presentation\.mode==='orbit'/);
  for(const deleted of ['src/features/space/OrbitSongSpace.tsx','src/features/space/orbitGeometry.ts','src/features/space/orbitSongSpace.css'])assert.equal(fs.existsSync(path.join(root,deleted)),false,deleted);
- assert.match(fs.readFileSync(path.join(root,'src/ui/PersonalHome.tsx'),'utf8'),/zenix-orbit-ring/,'the separate personal-home card ring remains intact');
+ const personalHome=fs.readFileSync(path.join(root,'src/ui/PersonalHome.tsx'),'utf8');
+ const desktopHome=fs.readFileSync(path.join(root,'src/ui/DesktopLibraryHome.tsx'),'utf8');
+ assert.match(desktopHome,/BlogTurntable/,'the rendered desktop home composes the approved blog turntable');
+ assert.doesNotMatch(personalHome,/zenix-orbit-ring|ProfileImageCrop|zenix.profile.card/,'the retired personal-card system stays removed');
+ assert.doesNotMatch(desktopHome,/zenix-orbit-ring|ProfileImageCrop|zenix.profile.card/,'the retired personal-card system stays removed from the desktop home');
  assert.match(fs.readFileSync(path.join(root,'src/features/space/spacePresentation.css'),'utf8'),/@media\(prefers-reduced-motion:reduce\)/);
 });
 

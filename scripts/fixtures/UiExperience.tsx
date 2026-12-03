@@ -5,7 +5,6 @@ import {useApplicationExperience} from '../../src/ui/useApplicationExperience';
 import {getSoundSettings, playUiSound, setSoundSettings} from '../../src/core/sounds';
 import UiSoundSettings from '../../src/ui/UiSoundSettings';
 import PersonalHome from '../../src/ui/PersonalHome';
-import ShaderBackdrop from '../../src/ui/ShaderBackdrop';
 import {useMusicSearch} from '../../src/ui/useMusicSearch';
 const played: {url:string;volume:number}[]=[];
 const nativePlayed: number[] = [];
@@ -50,15 +49,8 @@ const motionHost=document.createElement('div');
 motionHost.id='motion-probe';
 Object.assign(motionHost.style,{position:'fixed',inset:'0',width:'1100px',height:'760px',pointerEvents:'none'});
 document.body.append(motionHost);
-const shaderHost=document.createElement('div');
-shaderHost.id='shader-probe';
-Object.assign(shaderHost.style,{position:'fixed',left:'0',top:'0',width:'320px',height:'240px',opacity:'0',pointerEvents:'none',zIndex:'-1'});
-document.body.append(shaderHost);
-const motionMetrics={rafRequests:0,styleWrites:0};
-const nativeRequestAnimationFrame=window.requestAnimationFrame.bind(window);
-window.requestAnimationFrame=callback=>{motionMetrics.rafRequests++;return nativeRequestAnimationFrame(callback);};
+const motionMetrics={styleWrites:0};
 let motionRoot:ReturnType<typeof createRoot>|undefined;
-let shaderRoot:ReturnType<typeof createRoot>|undefined;
 let motionObserver:MutationObserver|undefined;
 const emptyPersonal={liked:[],favorites:[],history:[],playlists:[]};
 const motionFixture={
@@ -67,38 +59,37 @@ const motionFixture={
     motionRoot=createRoot(motionHost);
     motionRoot.render(<PersonalHome personal={emptyPersonal} tracks={[]} onPlayTrack={()=>{}} onOpenManager={()=>{}} onOpenSettings={()=>{}} onImportFolder={()=>{}} libraryLayout={false} onSearch={()=>{}}/>);
     motionObserver?.disconnect();
-    motionObserver=new MutationObserver(records=>{motionMetrics.styleWrites+=records.length;});
+    motionObserver=new MutationObserver(records=>{
+      motionMetrics.styleWrites+=records.filter(record=>record.target instanceof HTMLElement&&record.target.classList.contains('zx-blog-turntable-sprite')).length;
+    });
     motionObserver.observe(motionHost,{subtree:true,attributes:true,attributeFilter:['style']});
   },
   reset(){
     motionObserver?.takeRecords();
-    motionMetrics.rafRequests=0;
     motionMetrics.styleWrites=0;
   },
-  async pointerMove(){
-    const stage=motionHost.querySelector<HTMLElement>('.zenix-space-stage');
-    if(!stage)throw Error('Motion probe is not mounted');
-    const box=stage.getBoundingClientRect();
-    stage.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerId:1,pointerType:'mouse',isPrimary:true,buttons:0,clientX:box.left+box.width/2,clientY:box.top+box.height/2}));
-    await new Promise<void>(resolve=>nativeRequestAnimationFrame(()=>resolve()));
+  reduced(value:boolean){
+    document.documentElement.dataset.uiMotion=value?'reduced':'full';
+    window.dispatchEvent(new CustomEvent('zenix-space-settings',{detail:{motion:value?'reduced':'full'}}));
+  },
+  pointerMove(distance:number){
+    const area=motionHost.querySelector<HTMLElement>('.zx-blog-turntable');
+    if(!area)throw Error('Turntable probe is not mounted');
+    area.dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse',pointerId:1,isPrimary:true,button:0,clientX:100,clientY:100}));
+    area.dispatchEvent(new PointerEvent('pointermove',{pointerType:'mouse',pointerId:1,isPrimary:true,button:0,clientX:100+distance,clientY:100}));
+    area.dispatchEvent(new PointerEvent('pointerleave',{pointerType:'mouse',pointerId:1,isPrimary:true,button:0,clientX:100+distance,clientY:100}));
   },
   snapshot(){
-    const stage=motionHost.querySelector<HTMLElement>('.zenix-space-stage');
-    const ring=motionHost.querySelector<HTMLElement>('.zenix-orbit-ring');
-    const animationState=(selector:string)=>{
-      const element=motionHost.querySelector<HTMLElement>(selector);
-      if(!element)return null;
-      const style=getComputedStyle(element);
-      return {name:style.animationName,state:style.animationPlayState};
-    };
+    const area=motionHost.querySelector<HTMLElement>('.zx-blog-turntable');
+    const sprite=motionHost.querySelector<HTMLElement>('.zx-blog-turntable-sprite');
     return {
-      rafRequests:motionMetrics.rafRequests,
       styleWrites:motionMetrics.styleWrites,
-      active:stage?.classList.contains('is-orbit-active')||false,
-      transform:ring?.style.transform||'',
-      aura:animationState('.zenix-stage-aura'),
-      sheen:animationState('.zenix-orbit-sheen'),
-      holo:animationState('.zenix-holo-card'),
+      mounted:Boolean(area&&sprite),
+      ready:sprite?.dataset.spriteReady==='true',
+      frame:Number(sprite?.dataset.frame??-1),
+      position:sprite?.style.backgroundPosition||'',
+      autoplay:area?.dataset.autoplay==='true',
+      dragging:area?.dataset.dragging==='true',
     };
   },
   unmount(){
@@ -106,24 +97,6 @@ const motionFixture={
     motionObserver=undefined;
     motionRoot?.unmount();
     motionRoot=undefined;
-  }
-};
-const shaderFixture={
-  mount(surface:'home'|'player',playing:boolean){
-    shaderRoot?.unmount();
-    shaderRoot=createRoot(shaderHost);
-    shaderRoot.render(<ShaderBackdrop surface={surface} playing={playing} reduceMotion={false}/>);
-  },
-  snapshot(){
-    return Array.from(shaderHost.querySelectorAll<HTMLElement>('[data-paper-shader]')).map(element=>{
-      const mount=(element as HTMLElement&{paperShaderMount?:{currentSpeed?:number;rafId?:number|null}}).paperShaderMount;
-      return {currentSpeed:mount?.currentSpeed??null,rafId:mount?.rafId??null};
-    });
-  },
-  unmount(){
-    shaderRoot?.unmount();
-    shaderRoot=undefined;
-    shaderHost.replaceChildren();
   }
 };
 const searchRequests: {source:string;query:string;resolve:(value:unknown)=>void}[] = [];
@@ -153,4 +126,4 @@ const searchFixture = {
   snapshot(){return searchState?{keyword:searchState.keyword,loading:searchState.loading,ids:searchState.visibleTracks.map(track=>track.id),localCount:searchState.localResults.length}:null;},
   unmount(){searchRoot?.unmount();delete (window as any).yzqxy;searchHost.remove();},
 };
-(window as any).feedbackFixture={played,nativePlayed,motion:motionFixture,shader:shaderFixture,search:searchFixture,get contexts(){return contexts;},get closedContexts(){return closedContexts;},get pendingDecode(){return Boolean(finishDecode);},holdDecode:()=>{holdDecode=true;},finishDecode:()=>finishDecode?.(),settings:getSoundSettings,configure:(patch:object)=>setSoundSettings({...getSoundSettings(),...patch}),unmountFirst:()=>first.unmount(),unmountSecond:()=>second.unmount()};
+(window as any).feedbackFixture={played,nativePlayed,motion:motionFixture,search:searchFixture,get contexts(){return contexts;},get closedContexts(){return closedContexts;},get pendingDecode(){return Boolean(finishDecode);},holdDecode:()=>{holdDecode=true;},finishDecode:()=>finishDecode?.(),settings:getSoundSettings,configure:(patch:object)=>setSoundSettings({...getSoundSettings(),...patch}),unmountFirst:()=>first.unmount(),unmountSecond:()=>second.unmount()};

@@ -218,7 +218,7 @@ export default function LatticePlayer({ assistantView,
   const focusedChoice = chosenVariants[focusedTrack.id] ? {...candidateChoice, preferredPlaybackProviderId:candidateChoice.providerId} : candidateChoice;
   const focusedChoiceIsCurrent = hasPlayback && (focusedChoice.id === track.id || containsTrack(focusedTrack,track.id) && !chosenVariants[focusedTrack.id]);
   const focusedIsCurrent = hasPlayback && containsTrack(focusedTrack, track.id);
-  const cellPitch = Math.max(72, Math.min(112, viewport.width / 14.5, viewport.height / 8.8));
+  const cellPitch = Math.max(44, Math.min(112, viewport.width / 7.1, viewport.height / 8.8));
   const total = duration || track.duration || 0;
   const [lyricDisplay,changeLyricDisplay]=useLyricDisplay(track);
   const expandedRects = useMemo(() => expandedStickerLayout(selectedSlot, slots), [selectedSlot, slots]);
@@ -449,7 +449,7 @@ export default function LatticePlayer({ assistantView,
     </div>
     <button className="yz-lattice-back" onClick={onBack} aria-label="个人主页" title="个人主页"><Home size={19} /></button>
     {searchAvailable && <div className={`yz-lattice-search-zone${searchRevealed ? ' is-revealed' : ''}`}><button onClick={onOpenSearch} title="搜索歌曲" aria-label="搜索歌曲"><Search size={17} /><span>搜索音乐</span><kbd>Ctrl K</kbd></button></div>}
-    <div className="yz-lattice-mini" onClick={event => { if (!(event.target as Element).closest('button,input,select,a,[role="button"]')) openBar(); }}>
+    <div className="yz-lattice-mini" data-companion-ground="playback" data-companion-ground-priority="30" onClick={event => { if (!(event.target as Element).closest('button,input,select,a,[role="button"]')) openBar(); }}>
       <button className="yz-lattice-mini-focus" onClick={openBar} title="单击定位，双击放大当前歌曲"><CoverArt title={track.title} coverUrl={trackCoverUrl(track)} /><span className="yz-lattice-mini-text"><strong>{track.title}</strong><em>{track.artist || '未知艺术家'}</em></span></button>
       <button className={`yz-lattice-mini-lyrics${desktopLyricsVisible ? ' is-active' : ''}`} onClick={onToggleDesktopLyrics} disabled={!onToggleDesktopLyrics} title={desktopLyricsVisible ? '关闭桌面歌词' : '打开桌面歌词'} aria-label={desktopLyricsVisible ? '关闭桌面歌词' : '打开桌面歌词'} aria-pressed={desktopLyricsVisible}><Captions size={18} /></button>
       <TrackQuickActions track={track} personal={personal} onToggleSaved={onToggleSaved} onAddToPlaylist={onAddToPlaylist} onCreatePlaylist={onCreatePlaylist} compact />

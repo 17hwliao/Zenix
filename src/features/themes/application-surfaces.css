@@ -14,30 +14,30 @@ html.zenix-unified-ui { color-scheme: dark; color: var(--zx-text); font-family: 
   border-radius: var(--bento-radius,20px); background: var(--zx-bg-elevated); color: var(--zx-text); box-shadow: var(--zx-shadow-dialog);
 }
 .zenix-unified-ui .yz-settings-category-tabs { background: var(--zx-bg-elevated); }
-.zenix-unified-ui :is(.yz-settings-backdrop,.zenix-tools-backdrop,.zenix-feature-backdrop,.yz-pl-backdrop,.zenix-onboarding,.zenix-profile-scrim) { background: var(--zx-overlay); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.zenix-unified-ui :is(.yz-settings-backdrop,.zenix-tools-backdrop,.zenix-feature-backdrop,.yz-pl-backdrop,.zenix-onboarding) { background: var(--zx-overlay); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 .zenix-unified-ui :is(.zenix-glass-dialog,.zenix-update-dialog)::backdrop { background: var(--zx-overlay); backdrop-filter: blur(8px); }
 
 /* Solid surfaces replace stacked glass/gradient chrome, including portal menus. */
-.zenix-unified-ui :is(.yz-search-overlay,.zenix-queue,.zenix-tools,.zenix-feature-workbench,.yz-pl-dialog,.zenix-glass-dialog-card,.zenix-update-dialog .zenix-updates,.zenix-profile-editor,.zenix-onboarding-card,.yz-track-actions-menu,.zenix-select-menu) {
+.zenix-unified-ui :is(.yz-search-overlay,.zenix-queue,.zenix-tools,.zenix-feature-workbench,.yz-pl-dialog,.zenix-glass-dialog-card,.zenix-update-dialog .zenix-updates,.zenix-onboarding-card,.yz-track-actions-menu,.zenix-select-menu) {
   color: var(--zx-text); background: var(--zx-bg-elevated); border-color: var(--zx-border);
   box-shadow: var(--zx-shadow-dialog); backdrop-filter: none; -webkit-backdrop-filter: none;
 }
-.zenix-unified-ui :is(.yz-search-overlay,.zenix-tools,.zenix-feature-workbench,.yz-pl-dialog,.zenix-glass-dialog-card,.zenix-profile-editor,.zenix-onboarding-card) { border-radius: 20px; }
+.zenix-unified-ui :is(.yz-search-overlay,.zenix-tools,.zenix-feature-workbench,.yz-pl-dialog,.zenix-glass-dialog-card,.zenix-onboarding-card) { border-radius: 20px; }
 .zenix-unified-ui :is(.yz-track-actions-menu,.zenix-select-menu,.zenix-queue-menu,.zenix-queue-add) { border: 1px solid var(--zx-border-strong); border-radius: 10px; background: var(--zx-surface); color: var(--zx-text); }
 .zenix-unified-ui :is(.zenix-feature-content:not(.is-karaoke) section,.zenix-tools-body section,.zenix-source-card,.zenix-bundle-import,.zenix-source-preview,.platform-replacement,.listening-panel,.zenix-source-empty) {
   border-color: var(--zx-border); border-radius: var(--zx-radius-lg); background: var(--zx-surface); color: var(--zx-text); box-shadow: none;
 }
-.zenix-unified-ui :is(.zenix-tools,.zenix-feature-workbench,.yz-search-overlay,.zenix-queue,.zenix-glass-dialog-card,.yz-pl-dialog,.zenix-profile-editor,.zenix-onboarding-card,.yz-track-actions-menu,.zenix-select-menu) :where(button,select,textarea,input:not([type=range]):not([type=checkbox]):not([type=radio])) {
+.zenix-unified-ui :is(.zenix-tools,.zenix-feature-workbench,.yz-search-overlay,.zenix-queue,.zenix-glass-dialog-card,.yz-pl-dialog,.zenix-onboarding-card,.yz-track-actions-menu,.zenix-select-menu) :where(button,select,textarea,input:not([type=range]):not([type=checkbox]):not([type=radio])) {
   font-family: inherit; color: var(--zx-text); border-color: var(--zx-border-strong); border-radius: var(--zx-radius-sm); background-color: var(--zx-surface);
 }
-.zenix-unified-ui :is(.zenix-tools,.zenix-feature-workbench,.yz-search-overlay,.zenix-queue,.zenix-glass-dialog-card,.yz-pl-dialog,.zenix-profile-editor,.zenix-onboarding-card,.yz-track-actions-menu,.zenix-select-menu) :where(button) {
+.zenix-unified-ui :is(.zenix-tools,.zenix-feature-workbench,.yz-search-overlay,.zenix-queue,.zenix-glass-dialog-card,.yz-pl-dialog,.zenix-onboarding-card,.yz-track-actions-menu,.zenix-select-menu) :where(button) {
   transition: background-color var(--zx-motion), border-color var(--zx-motion), color var(--zx-motion), transform var(--zx-motion) var(--zx-ease);
 }
-.zenix-unified-ui :is(.zenix-tools,.zenix-feature-workbench,.yz-search-overlay,.zenix-queue,.zenix-glass-dialog-card,.yz-pl-dialog,.zenix-profile-editor,.zenix-onboarding-card,.yz-track-actions-menu,.zenix-select-menu) :where(button:hover:not(:disabled)) {
+.zenix-unified-ui :is(.zenix-tools,.zenix-feature-workbench,.yz-search-overlay,.zenix-queue,.zenix-glass-dialog-card,.yz-pl-dialog,.zenix-onboarding-card,.yz-track-actions-menu,.zenix-select-menu) :where(button:hover:not(:disabled)) {
   background-color: var(--zx-surface-hover); border-color: var(--zx-text-muted);
 }
-.zenix-unified-ui :is(.zenix-tools,.zenix-feature-workbench,.yz-search-overlay,.zenix-queue,.zenix-glass-dialog-card,.yz-pl-dialog,.zenix-profile-editor,.zenix-onboarding-card) :where(button:active:not(:disabled)) { transform: translateY(1px); }
-.zenix-unified-ui :is(.zenix-tools,.zenix-feature-workbench,.zenix-queue,.zenix-glass-dialog-card,.yz-pl-dialog,.zenix-profile-editor) :where(input:not([type=range]):not([type=checkbox]):not([type=radio]),select,textarea) { background: var(--zx-bg); color: var(--zx-text); }
+.zenix-unified-ui :is(.zenix-tools,.zenix-feature-workbench,.yz-search-overlay,.zenix-queue,.zenix-glass-dialog-card,.yz-pl-dialog,.zenix-onboarding-card) :where(button:active:not(:disabled)) { transform: translateY(1px); }
+.zenix-unified-ui :is(.zenix-tools,.zenix-feature-workbench,.zenix-queue,.zenix-glass-dialog-card,.yz-pl-dialog) :where(input:not([type=range]):not([type=checkbox]):not([type=radio]),select,textarea) { background: var(--zx-bg); color: var(--zx-text); }
 .zenix-unified-ui :is(.zenix-tools,.zenix-feature-workbench,.zenix-queue,.zenix-glass-dialog-card,.yz-pl-dialog) :where(p,small) { color: var(--zx-text-secondary); }
 .zenix-unified-ui :is(.zenix-feature-workbench,.zenix-tools) :where(button[aria-pressed=true],nav>button.is-active) { color: var(--zx-bg); background: var(--zx-text); border-color: var(--zx-text); }
 .zenix-unified-ui :is(.zenix-glass-dialog-card .is-primary,.zenix-tools .tool-primary,.zenix-onboarding .zenix-onboarding-primary) { background: var(--zx-text); color: var(--zx-bg); border-color: var(--zx-text); }
@@ -60,24 +60,16 @@ html.zenix-unified-ui { color-scheme: dark; color: var(--zx-text); font-family: 
 .zenix-unified-ui :is(.zenix-queue-foot,.zenix-tools>header,.zenix-feature-workbench>header) { border-color: var(--zx-border); }
 .zenix-unified-ui .zenix-select-trigger { border-color: var(--zx-border-strong); background: var(--zx-bg-elevated); color: var(--zx-text); border-radius: 8px; }
 
-/* Home chrome follows the shared surfaces; profile artwork and card collages remain. */
+/* Home chrome follows the shared surfaces. */
 .zenix-unified-ui .yz-shell--library:not(.has-personal-background) { background: var(--zx-bg); }
 .zenix-unified-ui .yz-shell--library .yz-home-search-dock form { background: var(--zx-bg-elevated); border-color: var(--zx-border); }
-.zenix-unified-ui .zenix-desktop-identity button { background: var(--zx-surface); border-color: var(--zx-border-strong); }
 .zenix-unified-ui :is(.zenix-desktop-empty,.zenix-desktop-playlists,.zenix-desktop-playlists li) { border-color: var(--zx-border); }
 .zenix-unified-ui :is(.zenix-desktop-track-caption small,.zenix-desktop-playlist-open small) { color: var(--zx-text-secondary); }
-.zenix-unified-ui :is(.zenix-editor-body input,.zenix-editor-body textarea,.zenix-editor-mini-card,.zenix-editor-orbit-section,.zenix-editor-space-section) { border-color: var(--zx-border-strong); background: var(--zx-bg); color: var(--zx-text); }
-.zenix-unified-ui :is(.zenix-profile-editor,.zenix-onboarding-card) :where(p,small) { color: var(--zx-text-secondary); }
+.zenix-unified-ui .zenix-onboarding-card :where(p,small) { color: var(--zx-text-secondary); }
 .zenix-unified-ui .zenix-onboarding h1 em { color: var(--zx-text); }
 .zenix-unified-ui .zenix-onboarding-glow { opacity: .12; filter: grayscale(1); }
 .zenix-unified-ui :is(.yz-runtime-notice,.yz-playback-error,.zenix-source-callout,.mobile-toast) { background: var(--zx-surface); color: var(--zx-text); border-color: var(--zx-border-strong); box-shadow: var(--zx-shadow-dialog); }
 .zenix-unified-ui :is(.zenix-source-callout,.yz-playback-error) :where(span,small) { color: var(--zx-text-secondary); }
-.zenix-unified-ui .zenix-editor-modes { background: var(--zx-bg); border-color: var(--zx-border); }
-.zenix-unified-ui .zenix-editor-modes button[aria-pressed=true] { background: var(--zx-surface-active); color: var(--zx-text); }
-.zenix-unified-ui .zenix-crop-frame { background: var(--zx-bg); border-color: var(--zx-border-strong); }
-.zenix-unified-ui .zenix-crop-controls { color: var(--zx-text-secondary); }
-.zenix-unified-ui .zenix-crop-controls input { accent-color: var(--zx-text); }
-.zenix-unified-ui .zenix-profile-editor .zenix-crop-actions button:last-child:not(:disabled) { background: var(--zx-text); color: var(--zx-bg); }
 .zenix-unified-ui :is(.listening-panel,.listening-search-assist,.listening-lyric-controls,.listening-bulk) { color: var(--zx-text); background: var(--zx-bg-elevated); border-color: var(--zx-border); border-radius: 12px; }
 .zenix-unified-ui :is(.listening-panel,.listening-search-assist,.listening-lyric-controls) :where(small,p) { color: var(--zx-text-secondary); }
 .zenix-unified-ui :is(.yz-switch,.toggle) { background: var(--zx-surface-active); border-color: var(--zx-border-strong); }

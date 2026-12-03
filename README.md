@@ -206,7 +206,6 @@ The profile page also integrates card-layout references supplied by the project 
 | [React](https://github.com/react/react) | React / React DOM rendering and components. | MIT |
 | [Motion](https://github.com/motiondivision/motion) | Page and control animation through Framer Motion. | MIT |
 | [lottie-web](https://github.com/airbnb/lottie-web) | Startup animation playback. | MIT |
-| [Paper Shaders](https://github.com/paper-design/shaders) | MeshGradient, Dithering, and React shader components. | Apache-2.0 |
 | [Lucide](https://github.com/lucide-icons/lucide) | Window, playback, lyric, and management icons. | ISC |
 | [music-metadata](https://github.com/Borewit/music-metadata) | Audio metadata, embedded artwork, and lyrics. | MIT |
 

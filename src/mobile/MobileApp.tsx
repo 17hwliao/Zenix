@@ -3,14 +3,13 @@ import {useApplicationExperience} from '../ui/useApplicationExperience';
 import {useAssistantLibraryContext} from '../features/assistant/libraryContext';
 import type {AssistantNavigation} from '../features/assistant/libraryHost';
 import {inspectMobileReplacement,mutateMobileReplacement,refreshMobileReplacement} from './replacement';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ArrowLeft, ArrowRight, Captions, Check, Compass, Disc3, FolderOpen, Heart, Home, ImagePlus, ListMusic, LoaderCircle, Music2, Pause, Pencil, Play, Plus, Search, Settings2, SkipForward, Star, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Captions, Check, Compass, Disc3, FolderOpen, Heart, History, Home, ImagePlus, ListMusic, LoaderCircle, Music2, Pause, Pencil, Play, Plus, Search, Settings2, SkipForward, Star, Trash2, X } from 'lucide-react';
 import type { InstalledSource, SourcePreview, Track } from '../core/types';
 import { command, initialSnapshot, isNativeMobile, isAndroid, mobilePlatform, supportsOverlay, observe, observePlaybackProgress, type MobileSearchPage, type MobileSnapshot, type MobileUpdate } from './native';
 import { FullPlayer, PlaybackCacheBadge, Seek, Art, fileUrl } from './Player';
-import OrbitCards from './OrbitCards';
 import MobileButton from './MobileButton';
 import MobileRouteTransition, {
   MOBILE_ROUTE_COVER_MS,
@@ -44,6 +43,7 @@ import FeatureLauncherButton from '../features/FeatureLauncherButton';
 import {useSpaceSettings,writeSpace,type SpaceState} from '../features/space/state';
 import {versionPreferences} from '../features/playback/preferences';
 import {searchLocalTracks} from './localSearch';
+import {setMobileAssistantSuppressed} from './assistantVisibility';
 
 const mobileTool:ToolInvoke=args=>command('features',args);
 
@@ -61,7 +61,7 @@ const SourceSetupGuide = lazy(() => import('../ui/SourceSetupGuide'));
 const QueueEditor = lazy(() => import('../ui/QueueEditor'));
 
 type Page = 'home' | 'space' | 'sources' | 'settings';
-type Modal = 'profile' | 'add' | 'create' | 'lists' | 'welcome' | 'licenses' | 'queue' | 'songs' | 'songActions' | 'catalog' | null;
+type Modal = 'add' | 'create' | 'lists' | 'welcome' | 'licenses' | 'queue' | 'songs' | 'songActions' | 'catalog' | null;
 // The primary import confirmation grants compatibility access for new LX sources.
 // Reimporting must preserve an existing HTTPS-only choice and domain restrictions.
 function importNetworkPolicy(preview: SourcePreview, sources: InstalledSource[]): SourceNetworkPolicy {
@@ -132,7 +132,7 @@ export default function MobileApp() {
   const [searchOpen, setSearchOpen] = useState(false), [keyword, setKeyword] = useState(''), [sourceId, setSourceId] = useState('all');
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [more, setMore] = useState<Record<string, string>>({});
   const [toast, setToast] = useState(''), [modal, setModal] = useState<Modal>(null), [adding, setAdding] = useState<Track>();
-  const [name, setName] = useState(''), [bio, setBio] = useState(''), [email, setEmail] = useState(''), [editing, setEditing] = useState('');
+  const [name, setName] = useState(''), [editing, setEditing] = useState('');
   const [url, setUrl] = useState(''), [importing, setImporting] = useState(false), [preview, setPreview] = useState<SourcePreview>();
   const [permission, setPermission] = useState<SourceNetworkPolicy>(DEFAULT_SOURCE_POLICY);
   // Keep the backdrop idle through the exit frames, including a quick reopen.
@@ -160,6 +160,11 @@ export default function MobileApp() {
   const fullDialogOpen = full && !overlayOpen;
   const fullFocus = useDialogFocus<HTMLElement>(fullDialogOpen, () => { setFull(false); setAssistantView(undefined); });
   const routeBlocked = routePhase !== 'idle';
+  const assistantSuppressed = overlayOpen || fullVisible || routeBlocked || boot;
+  useEffect(() => {
+    setMobileAssistantSuppressed(assistantSuppressed);
+    return () => setMobileAssistantSuppressed(false);
+  }, [assistantSuppressed]);
   const sheetLabel = preview
     ? '添加音乐源'
     : modal === 'queue'
@@ -170,8 +175,6 @@ export default function MobileApp() {
           ? '快捷保存'
           : modal === 'lists'
             ? '我的歌单'
-            : modal === 'profile'
-              ? '个人名片'
               : modal === 'catalog'
                 ? '歌手与专辑'
                 : modal === 'add'
@@ -217,19 +220,7 @@ export default function MobileApp() {
   const openBar = usePlayerBarGesture(openPlayingSpace, () => setFull(true));
   const enabled = useMemo(() => state.sources.filter(source => source.enabled), [state.sources]);
   const roamingAttention = Boolean(state.roaming?.active && (state.roaming.phase === 'failed' || state.roaming.phase === 'exhausted'));
-  const profile = state.profile || { name: 'Zenix', bio: '你的音乐，自成宇宙。' };
   const background = state.appearance?.background;
-  const cardTransparency = Math.max(0, Math.min(90, profile.cardTransparency || 0));
-  const profileRef = useRef(profile); profileRef.current = profile;
-  const opacitySave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(opacitySave.current), []);
-  function changeCardTransparency(value: number) {
-    const next = { ...profileRef.current, cardTransparency: value };
-    profileRef.current = next;
-    setState(previous => ({ ...previous, profile: next }));
-    clearTimeout(opacitySave.current);
-    opacitySave.current = setTimeout(() => { void act('profile', { ...profileRef.current }); }, 300);
-  }
   useEffect(() => { if (backdropVideo.current) { if (fullVisible || boot || document.hidden) backdropVideo.current.pause(); else void backdropVideo.current.play().catch(() => {}); } }, [fullVisible, boot, background?.url]);
   useEffect(() => { const update = () => { document.documentElement.classList.toggle('mobile-suspended', document.hidden); if (backdropVideo.current) { if (document.hidden || fullVisible || boot) backdropVideo.current.pause(); else void backdropVideo.current.play().catch(() => {}); } if (!document.hidden && isNativeMobile) void command<MobileSnapshot>('snapshot').then(snapshot => { if (document.hidden) return; updateMobilePlaybackProgress(snapshot.playback, true); setState(previous => mergeMobileSnapshot(previous,snapshot)); }).catch(() => {}); }; document.addEventListener('visibilitychange', update); return () => { document.removeEventListener('visibilitychange', update); document.documentElement.classList.remove('mobile-suspended'); }; }, [fullVisible, boot]);
   useEffect(() => {
@@ -386,8 +377,15 @@ export default function MobileApp() {
   function actions(song: Track) { return <div className="track-actions">{(['liked', 'favorites'] as const).map(kind => { const selected = personal[kind].some(item => item.id === song.id), Icon = kind === 'liked' ? Heart : Star; return <button key={kind} aria-label={kind === 'liked' ? '喜欢' : '收藏'} aria-pressed={selected} className={selected ? kind : ''} onClick={() => void toggleSaved(song,kind,selected)}><Icon fill={selected ? 'currentColor' : 'none'} /></button>; })}<button aria-label="加入歌单" onClick={() => add(song)}><ListMusic /></button></div>; }
   async function importSource() { setImporting(true); const value = await act<SourcePreview>('importUrl', { url: url.trim() }); if (value) { setPermission(importNetworkPolicy(value, state.sources)); setPreview(value); } setImporting(false); }
   async function moveSource(id:string,direction:number){const value=await act<InstalledSource[]>('sourceMove',{id,direction});if(value)setState(previous=>({...previous,sources:value}));}
-  const cards = useMemo(() => [{ title: '我的喜欢', icon: Heart, songs: personal.liked }, { title: '我的收藏', icon: Star, songs: personal.favorites }, { title: '听歌历史', icon: Disc3, songs: personal.history.map(item => item.track) }, { title: '我的歌单', icon: ListMusic, songs: personal.playlists[0]?.tracks || [] }, { title: '本地曲库', icon: FolderOpen, songs: state.localTracks || [] }, { title: '播放器设置', icon: Settings2, songs: [] }], [personal.liked, personal.favorites, personal.history, personal.playlists, state.localTracks]);
-  function openCard(index: number) { if (index === 5) setPage('settings'); else if (index === 3) setModal('lists'); else collection(cards[index].title, cards[index].songs, ['liked','favorites','history','','local'][index]); }
+  const historyTracks = personal.history.map(item => item.track);
+  const homeShortcuts = [
+    { id: 'liked', title: '我的喜欢', caption: `${personal.liked.length} 首歌曲`, icon: Heart, open: () => collection('我的喜欢', personal.liked, 'liked') },
+    { id: 'favorites', title: '我的收藏', caption: `${personal.favorites.length} 首歌曲`, icon: Star, open: () => collection('我的收藏', personal.favorites, 'favorites') },
+    { id: 'history', title: '听歌历史', caption: `${historyTracks.length} 首歌曲`, icon: History, open: () => collection('听歌历史', historyTracks, 'history') },
+    { id: 'playlists', title: '我的歌单', caption: `${personal.playlists.length} 个歌单`, icon: ListMusic, open: () => setModal('lists') },
+    { id: 'local', title: '本地曲库', caption: `${state.localTracks?.length || 0} 首音乐`, icon: FolderOpen, open: () => collection('本地曲库', state.localTracks || [], 'local') },
+    { id: 'settings', title: '播放器设置', caption: '声音、歌词与动效', icon: Settings2, open: () => setPage('settings') },
+  ];
   const homeContent = useMemo(() => (page === 'home' && <section className="personal-home mobile-home-dashboard">
     <header className="mobile-home-hero bento-card">
       <div className="home-hero-copy">
@@ -409,17 +407,13 @@ export default function MobileApp() {
       <span className="home-grid-corner home-grid-corner--b" aria-hidden="true"/>
     </header>
     <div className="home-metrics" aria-label="音乐资料概览">
-      <button type="button" onClick={() => openCard(0)}><span>喜欢</span><strong>{personal.liked.length}</strong><Heart aria-hidden="true"/></button>
-      <button type="button" onClick={() => openCard(1)}><span>收藏</span><strong>{personal.favorites.length}</strong><Star aria-hidden="true"/></button>
+      <button type="button" onClick={() => collection('我的喜欢', personal.liked, 'liked')}><span>喜欢</span><strong>{personal.liked.length}</strong><Heart aria-hidden="true"/></button>
+      <button type="button" onClick={() => collection('我的收藏', personal.favorites, 'favorites')}><span>收藏</span><strong>{personal.favorites.length}</strong><Star aria-hidden="true"/></button>
       <button type="button" onClick={() => setModal('lists')}><span>歌单</span><strong>{personal.playlists.length}</strong><ListMusic aria-hidden="true"/></button>
     </div>
-    <section className="home-orbit-panel bento-card">
-      <div className="home-section-title"><div><span>YOUR ORBIT</span><h2>收藏轨道</h2></div><small>拖动切换 · 上抛名片</small></div>
-      <OrbitCards cards={cards} onOpen={openCard} onEditGold={() => { setName(profile.name); setBio(profile.bio); setEmail(profile.email || ""); setModal("profile"); }} gold={<motion.button className="gold-card mobile-profile-card" whileTap={{ scale: .97 }} onClick={() => { setName(profile.name); setBio(profile.bio); setEmail(profile.email || ''); setModal('profile'); }}>{background?.kind === 'image' && <img src={fileUrl(background.url)} alt="" />}<div className="gold-signature"><span>ZENIX / {mobilePlatform.toUpperCase()}</span><Disc3 size={15} /></div><div className="gold-profile"><small>Music belongs to your universe.</small><h1>{profile.name}</h1><p>{profile.bio}</p>{profile.email && <small>{profile.email}</small>}<span className="edit-label"><Pencil size={12} />编辑个人名片</span></div></motion.button>} />
-    </section>
-    <div className="home-collections">{cards.slice(0, 4).map((card, index) => <MobileButton variant="secondary" className="collection-card" key={card.title} onClick={() => openCard(index)}><card.icon /><span>{card.title}</span><small>{index === 3 ? `${personal.playlists.length} 个歌单` : `${card.songs.length} 首歌曲`}</small><ArrowRight/></MobileButton>)}</div>
-<section className="home-recent bento-card"><div className="home-section-title"><div><span>RECENT SIGNAL</span><h2>最近播放</h2></div><MobileButton variant="icon" aria-label="进入最近播放" onClick={enter}><ArrowRight /></MobileButton></div><div className="recent-strip">{personal.history.slice(0, 12).map(({ track: song }) => <button key={song.id} onClick={() => { collection('最近播放', personal.history.map(item => item.track), 'history'); void play(song, personal.history.map(item => item.track), 'history'); }}><Art track={song} /><strong>{song.title}</strong><small>{song.artist}</small></button>)}</div>{!personal.history.length && <MobileButton variant="secondary" className="empty" onClick={() => setSearchOpen(true)}><Search />搜索你的第一首音乐</MobileButton>}</section>
-  </section>), [page, personal, profile, background, state.roaming, track?.id, player.playing, cardTransparency]);
+    <div className="home-collections">{homeShortcuts.map(item => <MobileButton variant="secondary" className="collection-card" key={item.id} onClick={item.open}><item.icon /><span>{item.title}</span><small>{item.caption}</small><ArrowRight/></MobileButton>)}</div>
+<section className="home-recent bento-card"><div className="home-section-title"><div><span>RECENT SIGNAL</span><h2>最近播放</h2></div><MobileButton variant="icon" aria-label="进入最近播放" onClick={enter}><ArrowRight /></MobileButton></div><div className="recent-strip">{personal.history.slice(0, 12).map(({ track: song }) => <button key={song.id} onClick={() => { collection('最近播放', historyTracks, 'history'); void play(song, historyTracks, 'history'); }}><Art track={song} /><strong>{song.title}</strong><small>{song.artist}</small></button>)}</div>{!personal.history.length && <MobileButton variant="secondary" className="empty" onClick={() => setSearchOpen(true)}><Search />搜索你的第一首音乐</MobileButton>}</section>
+  </section>), [page, personal, background, state.roaming, state.localTracks, track?.id, player.playing]);
   const sourcesContent = useMemo(() => (page === 'sources' && <section><div className="section-heading"><div><span>YOUR SOURCES</span><h1>音乐源</h1></div></div><p className="muted">按排列顺序尝试，可在播放诊断中开启流畅优先。脚本由你自行配置。</p><form className="source-import glass" onSubmit={event => { event.preventDefault(); void importSource(); }}><strong>通过链接添加音乐源</strong><input type="url" autoCapitalize="none" autoCorrect="off" enterKeyHint="go" aria-label="音乐源地址" value={url} onChange={event => setUrl(event.target.value)} placeholder="HTTP / HTTPS 音乐源脚本或完整源地址" /><button className="pill" disabled={importing || !url.trim()} type="submit">{importing ? <LoaderCircle className="spin" /> : <Plus />}导入链接</button></form><Suspense fallback={<MobileAsyncFallback label="正在加载高级音乐源工具" />}><SourceSetupGuide sources={state.sources} configure={async (id, platform) => {
       const snapshot = await command<MobileSnapshot>('snapshot');
       const source = snapshot.sources.find(item => item.id === id);
@@ -428,8 +422,8 @@ export default function MobileApp() {
       const sources = await command<InstalledSource[]>('sourceConfigure', { id, values: { ...values, lxCatalog: platform } });
       setState(previous => ({ ...previous, sources }));
     }} search={(text,id) => {setKeyword(text);setSourceId(id);void search(false,{keyword:text,sourceId:id});}}/>{mobilePlatform==='Android'&&<SourceBundleExport count={state.sources.length} disabled={importing||Boolean(preview)||!isNativeMobile} onBusy={setImporting} save={()=>command('exportSourceBundle')}/>}<SourceBundleImport localScripts importNotice="新兼容源随本次添加允许 HTTP 公网连接（传输不加密），无需另行开启；已有源保留原网络权限。" disabled={importing || Boolean(preview) || !isNativeMobile} onBusy={setImporting} pickFile={() => command('pickSourceBundle')} digest={text => command<string>('sourceDigest', { text })} install={async entry => { const next = await command<SourcePreview>(entry.script !== undefined ? 'previewSourceText' : 'importUrl', entry.script !== undefined ? { text: entry.script, url: entry.local ? entry.name : entry.url, originKind: entry.local ? 'file' : 'url' } : { url: entry.url }); await command('install', { token: next.token, networkPolicy: importNetworkPolicy(next, state.sources) }); }} /><SourceDiagnosticsPanel sources={state.sources} load={loadDiagnostics} configure={configureDiagnostics}/></Suspense>{state.sources.map((source, index) => <article key={source.id} className="source-card glass"><div className="source-title"><span>{String(index + 1).padStart(2, '0')}</span><div><h3>{source.manifest.name}</h3><small>v{source.manifest.version} · {Object.values(source.manifest.lxPlatforms || {}).map(platform => platform.name).join(' / ') || '完整源协议'}</small></div><button className={`toggle ${source.enabled ? 'on' : ''}`} aria-label="启用音乐源" aria-pressed={source.enabled} onClick={() => void act('sourceEnable', { id: source.id, enabled: !source.enabled })}><span /></button></div><div className="source-priority"><button disabled={index===0} aria-label={`上移 ${source.manifest.name}`} onClick={()=>void moveSource(source.id,-1)}>↑ 上移</button><button disabled={index===state.sources.length-1} aria-label={`下移 ${source.manifest.name}`} onClick={()=>void moveSource(source.id,1)}>↓ 下移</button></div>{source.manifest.settings.map(field => { const values = (source as InstalledSource & { settings?: Record<string, string> }).settings || {}; return <label className="source-setting" key={field.key}>{field.label}{field.type === 'select' ? <select value={values[field.key] || field.default} onChange={event => void act('sourceConfigure', { id: source.id, values: { ...values, [field.key]: event.target.value } })}>{field.options.map(value => <option key={value}>{value}</option>)}</select> : <input defaultValue={values[field.key] || field.default} onBlur={event => void act('sourceConfigure', { id: source.id, values: { ...values, [field.key]: event.target.value } })} />}</label>; })}<SourceNetworkEditor compatible={source.kind === 'lx'} policy={source.networkPolicy || DEFAULT_SOURCE_POLICY} save={networkPolicy => act('sourceConfigure', { id: source.id, networkPolicy })} /><button className="source-delete zx-btn zx-btn--danger" onClick={async () => { if (await confirm({title:'移除音乐源',message:`移除「${source.manifest.name}」？歌曲与歌单将保留。`,confirmLabel:'移除',danger:true})) void act('sourceRemove', { id: source.id }); }}><Trash2 size={15} />移除</button></article>)}{!state.sources.length && <div className="empty"><Disc3 /><p>还未配置音乐源</p><small>支持兼容脚本及 Zenix 完整源包</small></div>}</section>), [page, state.sources, importing, preview, url]);
-const settingsContent = useMemo(() => (page === 'settings' && <MobileSettings state={state} category={settingsCategory} setCategory={setSettingsCategory} act={act} accept={acceptSnapshot} source={()=>setPage('sources')} transparency={cardTransparency} changeTransparency={changeCardTransparency} clearCache={async()=>{if(await confirm({title:'清理音频缓存',message:'清理后需要重新联网加载歌曲。喜欢、收藏、歌单与本地文件会保留。',confirmLabel:'清理缓存',danger:true}))void act('cacheClear');}} licenses={text=>{setLegal(text);setModal('licenses');}} play={(song,tracks)=>void play(song,tracks,undefined)}/>), [page,settingsCategory,personal,profile,state.appearance,state.cache,state.overlay,state.sources,player.quality,player.audioSettings,player.queue,player.track,state.localTracks]);
-  return <div className={`zenix-mobile page-${page}`} style={{ "--home-card-alpha": 1 - cardTransparency / 100 } as CSSProperties}>
+const settingsContent = useMemo(() => (page === 'settings' && <MobileSettings state={state} category={settingsCategory} setCategory={setSettingsCategory} act={act} accept={acceptSnapshot} source={()=>setPage('sources')} clearCache={async()=>{if(await confirm({title:'清理音频缓存',message:'清理后需要重新联网加载歌曲。喜欢、收藏、歌单与本地文件会保留。',confirmLabel:'清理缓存',danger:true}))void act('cacheClear');}} licenses={text=>{setLegal(text);setModal('licenses');}} play={(song,tracks)=>void play(song,tracks,undefined)}/>), [page,settingsCategory,personal,state.appearance,state.cache,state.overlay,state.sources,player.quality,player.audioSettings,player.queue,player.track,state.localTracks]);
+  return <div className={`zenix-mobile page-${page}`}>
     <MobileRouteTransition phase={routePhase}/>
     <div className="mobile-backdrop" aria-hidden="true">{background ? background.kind === 'video' ? <video ref={backdropVideo} src={fileUrl(background.url)} muted loop playsInline /> : <img src={fileUrl(background.url)} alt="" /> : <div className="default-universe" />}</div>
     {dialog}
@@ -462,7 +456,6 @@ const settingsContent = useMemo(() => (page === 'settings' && <MobileSettings st
       {modal === 'songActions' && adding && <><h2>快捷保存</h2><div className="song-action-summary"><Art track={adding}/><div><strong>{adding.title}</strong><small>{adding.artist}</small></div></div><div className="song-quick-actions"><button onClick={async () => {if(adding){try{await command('queueEdit',{operation:'next',track:adding});setModal(null);}catch(e){setToast(String(e));}}}}>下一首播放</button><button onClick={async () => {if(adding){try{await command('queueEdit',{operation:'enqueue',track:adding});setModal(null);}catch(e){setToast(String(e));}}}}>加入播放队列</button><button onClick={()=>void quickSave(adding,['liked'])}><Heart className="liked"/>加入喜欢</button><button onClick={()=>void quickSave(adding,['favorites'])}><Star className="favorites"/>加入收藏</button><button className="pill" onClick={()=>void quickSave(adding,['liked','favorites'])}><Heart/><Star/>同时加入喜欢和收藏</button><button onClick={()=>add(adding)}><ListMusic/>加入歌单</button></div></>}
       {modal === 'licenses' && <><h2>开源许可与致谢</h2><pre className="mobile-legal">{legal}</pre></>}
       {modal === 'welcome' && <><h2>让这里成为你的音乐空间</h2><p>选择照片或视频作为背景，之后可以在个人空间中修改。</p><button className="pill" onClick={async () => { if (await act('pickBackground')) setModal(null); }}><ImagePlus />选择背景</button><button onClick={() => { void act('completeWelcome'); setModal(null); }}>暂时跳过</button></>}
-      {modal === 'profile' && <form onSubmit={event => { event.preventDefault(); void act('profile', { ...profile, name: name.trim() || 'Zenix', bio: bio.trim(), email: email.trim() }); setModal(null); }}><h2>个人名片</h2><label>名字<input value={name} maxLength={30} onChange={event => setName(event.target.value)} /></label><label>签名<textarea value={bio} maxLength={120} onChange={event => setBio(event.target.value)} /></label><label>联系方式<input value={email} maxLength={80} onChange={event => setEmail(event.target.value)} /></label><button type="button" onClick={() => void act('pickBackground')}><ImagePlus />修改照片或视频</button><button className="pill" type="submit"><Check />保存名片</button></form>}
       {modal === 'add' && <><h2>加入歌单</h2>{personal.playlists.map(list => <button key={list.id} className="list-row" onClick={() => { if (adding) saved('addToPlaylist', { id: list.id, track: adding }); setModal(null); }}><Art track={list.tracks[0]} /><span>{list.name}<small>{list.tracks.length} 首</small></span><Plus /></button>)}<button className="pill" onClick={() => newList(adding)}><Plus />新建歌单</button></>}
       {modal === 'create' && <form onSubmit={async event => { event.preventDefault(); if (await act('personal', { operation: editing ? 'renamePlaylist' : 'createPlaylist', id: editing, name, ...(adding ? { track: adding } : {}) })) { setModal('lists'); setAdding(undefined); } }}><h2>{editing ? '重命名歌单' : '新建歌单'}</h2><input autoFocus maxLength={100} value={name} placeholder="给歌单起个名字" onChange={event => setName(event.target.value)} /><button className="pill" disabled={!name.trim()} type="submit"><Check />保存</button></form>}
       {modal === 'lists' && <><h2>我的歌单</h2><MusicToolsButton personal={personal} invoke={mobileTool} platform={mobilePlatform}/>{personal.playlists.map(list => <div className="list-row" key={list.id}><button onClick={() => { collection(list.name, list.tracks, list.id); setModal(null); }}><Art track={list.tracks[0]} /><span>{list.name}<small>{list.tracks.length} 首</small></span></button><button aria-label="重命名" onClick={() => { setName(list.name); setEditing(list.id); setAdding(undefined); setModal('create'); }}><Pencil /></button><button aria-label="删除歌单" onClick={async () => { if (await confirm({title:'删除歌单',message:`删除歌单「${list.name}」？歌曲文件与其他歌单将保留。`,confirmLabel:'删除歌单',danger:true})) saved('deletePlaylist', { id: list.id }); }}><Trash2 /></button></div>)}<button className="pill" onClick={() => newList()}><Plus />新建歌单</button></>}

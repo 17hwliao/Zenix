@@ -4,7 +4,7 @@ import {useDocumentVisible} from '../../core/useDocumentVisible';
 import SkinCharacter from './SkinCharacter';
 import {createCharacterReaction,readReactionSettings,validReaction,type CharacterReaction} from './companion-reactions';
 import {useSpaceSettings} from '../space/state';
-import {clamp,companionPhysicsPlan,stepAppCompanion,useAppCompanion,type CompanionAnchor,type CompanionPoint} from './app-companion';
+import {clamp,companionPhysicsPlan,findCompanionGround,stepAppCompanion,useAppCompanion,type CompanionAnchor,type CompanionPoint} from './app-companion';
 type Drag={id:number;x:number;y:number;origin:CompanionPoint;events:AbortController;lastX:number;lastY:number;lastAt:number};
 const arrows:Record<string,{x:number;y:number}>={ArrowLeft:{x:-16,y:0},ArrowRight:{x:16,y:0},ArrowUp:{x:0,y:-16},ArrowDown:{x:0,y:16}};
 export default function AssistantCornerCharacter({hidden=false,chatOpen=false,phase,invoke,onOpen,onAnchor,reaction:modelReaction}:{hidden?:boolean;chatOpen?:boolean;phase:string;invoke:<T=unknown>(args:Record<string,unknown>)=>Promise<T>;onOpen:()=>void;onAnchor?:(anchor:CompanionAnchor|null)=>void;reaction?:CharacterReaction}){
@@ -28,7 +28,36 @@ export default function AssistantCornerCharacter({hidden=false,chatOpen=false,ph
   // character's expression/direction on transitions, never on every movement.
   const apply=(value:CompanionPoint)=>{const b=bounds(),before=current.current;value={...value,x:clamp(value.x,b.width-b.bodyWidth),y:clamp(value.y,b.height-b.bodyHeight)};current.current=value;if(character.current)character.current.style.transform=`translate3d(${value.x}px,${value.y}px,0)`;if(value.mode!==before.mode||value.direction!==before.direction)setPresentation({mode:value.mode,direction:value.direction});};
   const finish=(id:number,cancel=false)=>{const gesture=drag.current;if(!gesture||gesture.id!==id)return;gesture.events.abort();drag.current=null;const body=character.current;if(body?.hasPointerCapture(id))body.releasePointerCapture(id);apply({...current.current,mode:moved.current?'falling':'idle',vx:cancel||!moved.current?0:current.current.vx,vy:cancel||!moved.current?0:current.current.vy,restUntil:performance.now()+1500});wakePhysics.current();reportAnchor();};
-  useLayoutEffect(()=>{if(invisible||!layer.current||!character.current){anchorCallback.current?.(null);return;}const area=layer.current,body=character.current;const resize=()=>{const previous=bounds(),point=current.current,grounded=initialized.current&&!drag.current&&point.mode!=='falling'&&point.y>=Math.max(0,previous.height-previous.bodyHeight)-.5,rect=area.getBoundingClientRect();measured.current={width:area.clientWidth,height:area.clientHeight,bodyWidth:body.offsetWidth,bodyHeight:body.offsetHeight,layerLeft:rect.left,viewportWidth:document.documentElement.clientWidth||window.innerWidth};const b=bounds(),floor=Math.max(0,b.height-b.bodyHeight);apply(initialized.current?{...point,y:grounded?floor:Math.min(point.y,floor)}:{...point,x:b.width-b.bodyWidth-10,y:floor});initialized.current=true;reportAnchor();};resize();const observer=new ResizeObserver(resize);observer.observe(area);observer.observe(body);return()=>{observer.disconnect();if(drag.current)finish(drag.current.id,true);};},[invisible]);
+  useLayoutEffect(()=>{
+    if(invisible||!layer.current||!character.current){anchorCallback.current?.(null);return;}
+    const area=layer.current,body=character.current;
+    let groundElement:HTMLElement|null=null,groundFrame=0;
+    const resize=()=>{const previous=bounds(),point=current.current,grounded=initialized.current&&!drag.current&&point.mode!=='falling'&&point.y>=Math.max(0,previous.height-previous.bodyHeight)-.5,rect=area.getBoundingClientRect();measured.current={width:area.clientWidth,height:area.clientHeight,bodyWidth:body.offsetWidth,bodyHeight:body.offsetHeight,layerLeft:rect.left,viewportWidth:document.documentElement.clientWidth||window.innerWidth};const b=bounds(),floor=Math.max(0,b.height-b.bodyHeight);apply(initialized.current?{...point,y:grounded?floor:Math.min(point.y,floor)}:{...point,x:b.width-b.bodyWidth-10,y:floor});initialized.current=true;reportAnchor();};
+    const surfaceObserver=new ResizeObserver(()=>scheduleGround());
+    const syncGround=()=>{
+      groundFrame=0;
+      const ground=findCompanionGround();
+      if(groundElement!==ground?.element){
+        surfaceObserver.disconnect();
+        groundElement=ground?.element||null;
+        if(groundElement)surfaceObserver.observe(groundElement);
+      }
+      const nextBottom=ground?.bottomOffset??0;
+      const currentBottom=Number.parseFloat(area.style.getPropertyValue('--assistant-ground-bottom'))||0;
+      if(Math.abs(nextBottom-currentBottom)>.25)area.style.setProperty('--assistant-ground-bottom',`${nextBottom}px`);
+      resize();
+    };
+    const scheduleGround=()=>{if(!groundFrame)groundFrame=requestAnimationFrame(syncGround);};
+    const observer=new ResizeObserver(resize);
+    observer.observe(area);
+    observer.observe(body);
+    const mutations=new MutationObserver(scheduleGround);
+    mutations.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','aria-hidden','inert','data-companion-ground','data-companion-ground-priority']});
+    window.addEventListener('resize',scheduleGround);
+    resize();
+    scheduleGround();
+    return()=>{observer.disconnect();surfaceObserver.disconnect();mutations.disconnect();window.removeEventListener('resize',scheduleGround);if(groundFrame)cancelAnimationFrame(groundFrame);if(drag.current)finish(drag.current.id,true);};
+  },[invisible]);
   useLayoutEffect(()=>{if(invisible)return;reportAnchor();if(!chatOpen||drag.current)return;const m=measured.current,point=current.current;if(!m.viewportWidth||!m.bodyWidth)return;const face:(1|-1)=m.layerLeft+point.x+m.bodyWidth/2>=m.viewportWidth/2?-1:1;const nextMode=point.mode==='walk'?'idle':point.mode;if(point.direction!==face||point.mode!==nextMode)apply({...point,direction:face,mode:nextMode});},[chatOpen,invisible]);
   useEffect(()=>{
     if(invisible)return;
