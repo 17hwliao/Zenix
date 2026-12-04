@@ -1566,18 +1566,9 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
   bottom: calc(var(--zx-mobile-dock-top) + 2px);
 }
 
-.zenix-mobile.page-space:has(.mobile-roaming) .mobile-space {
-  top: calc(70px + 70px);
-}
+
 
 .zenix-mobile .mobile-roaming {
-  position: relative;
-  inset: auto;
-  width: 100%;
-  max-width: 760px;
-  right: auto;
-  margin: 4px auto 10px;
-  transform: none;
   min-height: 48px;
   padding: 5px 7px 5px 12px;
   overflow: hidden;

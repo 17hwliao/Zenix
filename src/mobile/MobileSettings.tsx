@@ -218,6 +218,10 @@ export default function MobileSettings({
       </>}
 
       {activeCategory === 'assistant' && <div className="mobile-assistant-settings" data-mobile-setting="assistant">
+        <section className="settings-card">
+          <div className="mobile-setting-heading"><div><h3>音乐助手</h3><p>Zenbot 外观、语音、桌宠和远程模型设置集中在音乐工作台。</p></div><Sparkles size={19}/></div>
+          <FeatureLauncherButton tab="assistant">打开音乐助手</FeatureLauncherButton>
+        </section>
         <AssistantPanel mobile playback={player} invoke={tools} execute={(action,args)=>executeAssistant(true,action,args,tools,()=>{ setCategory('devices'); setTarget(''); })}/>
       </div>}
 

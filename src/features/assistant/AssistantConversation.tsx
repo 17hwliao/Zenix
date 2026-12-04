@@ -316,11 +316,11 @@ export default function AssistantConversation({mobile = false, invoke: provided,
     setOpen(false);
   };
   useEffect(() => {
-    if (!suppressed) return;
+    if (!suppressed || open) return;
     if (active.current) {revision.current++; stopRecording();}
     silence();
     setOpen(false);
-  }, [suppressed, stopRecording, silence]);
+  }, [suppressed, open, stopRecording, silence]);
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -349,7 +349,7 @@ export default function AssistantConversation({mobile = false, invoke: provided,
   const microphoneText = phase === 'listening' ? '松开发送' : phase === 'preparing' ? '准备中'
     : phase === 'thinking' && active.current ? '识别中' : snapshot.busy ? '处理中' : '按住说话';
 
-  return createPortal(<aside className={`assistant-conversation ${mobile ? 'is-mobile' : ''}`} data-open={open} data-phase={phase} data-mobile-suppressed={mobile && suppressed || undefined} hidden={suppressed} aria-hidden={suppressed || undefined} aria-label="助手语音助手" style={!mobile && open ? {right: companionChatRight(companionAnchor)} : undefined} onKeyDown={event => {if (event.key === 'Escape' && !event.defaultPrevented) {event.preventDefault();event.stopPropagation();closePanel();}}}>
+  return createPortal(<aside className={`assistant-conversation ${mobile ? 'is-mobile' : ''}`} data-open={open} data-phase={phase} data-mobile-suppressed={mobile && suppressed && !open || undefined} hidden={suppressed && !open} aria-hidden={suppressed && !open || undefined} aria-label="助手语音助手" style={!mobile && open ? {right: companionChatRight(companionAnchor)} : undefined} onKeyDown={event => {if (event.key === 'Escape' && !event.defaultPrevented) {event.preventDefault();event.stopPropagation();closePanel();}}}>
     <AssistantCornerCharacter hidden={false} chatOpen={open} phase={phase} reaction={snapshot.reaction} invoke={invoke} onOpen={() => open ? closePanel() : setOpen(true)} onAnchor={updateAnchor}/>
     {open && <section className="assistant-chat" aria-label="与助手交流">
       <header className="assistant-conversation-header"><div><strong>你的音乐伙伴</strong><span>聊聊天，也一起听歌</span></div><button aria-label="关闭语音助手" title="收起聊天" onClick={closePanel}><X size={18}/></button></header>

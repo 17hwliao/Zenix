@@ -2,13 +2,9 @@ import { useSyncExternalStore } from 'react';
 const listeners = new Set<() => void>();
 let nativeVisible = true;
 let stopNative: (() => void) | undefined;
+let stopReads: (() => void) | undefined;
 let generation = 0;
 const notify = () => listeners.forEach(callback => callback());
-const recheckNative = () => {
-  void window.yzqxy?.window?.isVisible?.().then(visible => {
-    nativeVisibility(visible);
-  }).catch(() => {});
-};
 const nativeVisibility = (visible: boolean) => {
   nativeVisible = visible;
   document.documentElement.dataset.zenixWindowHidden = String(!visible);
@@ -17,33 +13,41 @@ const nativeVisibility = (visible: boolean) => {
 };
 const subscribe = (callback: () => void) => {
   listeners.add(callback);
-  let onDocumentVisibilityChange: () => void;
-  let fallbackTimer: number | undefined;
   if (listeners.size === 1) {
     const current = ++generation;
-    let receivedEvent = false;
-    onDocumentVisibilityChange = () => {
-      notify();
-      if (document.visibilityState !== 'hidden') recheckNative();
+    let nativeEvents = 0;
+    // A read that started before a newer native event must not override it.
+    const readNative = () => {
+      const seen = nativeEvents;
+      void window.yzqxy?.window?.isVisible?.().then(visible => {
+        if (generation === current && nativeEvents === seen) nativeVisibility(visible);
+      }).catch(() => {});
     };
-    window.addEventListener('focus', recheckNative);
+    const onDocumentVisibilityChange = () => {
+      notify();
+      if (document.visibilityState !== 'hidden') readNative();
+    };
+    window.addEventListener('focus', readNative);
     document.addEventListener('visibilitychange', onDocumentVisibilityChange);
     stopNative = window.yzqxy?.window?.onVisibilityChanged?.(visible => {
-      receivedEvent = true;
+      nativeEvents++;
       nativeVisibility(visible);
     });
-    void window.yzqxy?.window?.isVisible?.().then(visible => {
-      if (generation === current && !receivedEvent) nativeVisibility(visible);
-    }).catch(() => {});
-    fallbackTimer = window.setTimeout(recheckNative, 1500);
+    readNative();
+    // A host that never emits visibility events still converges once.
+    const fallbackTimer = window.setTimeout(readNative, 1500);
+    stopReads = () => {
+      window.clearTimeout(fallbackTimer);
+      window.removeEventListener('focus', readNative);
+      document.removeEventListener('visibilitychange', onDocumentVisibilityChange);
+    };
   }
   return () => {
     listeners.delete(callback);
     if (!listeners.size) {
       generation++;
-      window.clearTimeout(fallbackTimer);
-      document.removeEventListener('visibilitychange', onDocumentVisibilityChange);
-      window.removeEventListener('focus', recheckNative);
+      stopReads?.();
+      stopReads = undefined;
       stopNative?.();
       stopNative = undefined;
     }

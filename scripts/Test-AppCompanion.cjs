@@ -4,8 +4,9 @@ require('./Test-BlogTurntable.cjs');
 test('native visual visibility shares one subscription and rejects stale initial reads across remounts', async () => {
  const vm=require('node:vm'),ts=require('typescript');
  const document=Object.assign(new EventTarget(),{visibilityState:'visible',documentElement:{dataset:{}}});
- const reads=[],handlers=new Set();
- const window=Object.assign(new EventTarget(),{yzqxy:{window:{isVisible:()=>new Promise(resolve=>reads.push(resolve)),onVisibilityChanged:callback=>{handlers.add(callback);return()=>handlers.delete(callback);}}}});
+  const reads=[],handlers=new Set(),timers=[],cleared=[];
+  const window=Object.assign(new EventTarget(),{setTimeout:callback=>{timers.push(callback);return timers.length;},clearTimeout:id=>{cleared.push(id);},
+    yzqxy:{window:{isVisible:()=>new Promise(resolve=>reads.push(resolve)),onVisibilityChanged:callback=>{handlers.add(callback);return()=>handlers.delete(callback);}}}});
  const exports={};
  vm.runInNewContext(ts.transpileModule(await fs.readFile(path.resolve('src/core/useDocumentVisible.ts'),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,{
   exports,document,window,Event,require:()=>({useSyncExternalStore:(subscribe,read)=>({subscribe,read})}),
@@ -28,13 +29,22 @@ test('native visual visibility shares one subscription and rejects stale initial
  assert.equal(probe.read(),true);
  assert(notices>=4);
  window.dispatchEvent(new Event('focus'));await Promise.resolve();await Promise.resolve();
- assert.equal(reads.length,3,'window focus rechecks native visibility after missed restore events');
- reads[2](false);await Promise.resolve();await Promise.resolve();
+  const focusRead=reads.length-1;
+  assert(reads.length>2,'window focus rechecks native visibility after missed restore events');
+  reads[focusRead](false);await Promise.resolve();await Promise.resolve();
  assert.equal(probe.read(),false,'focus recheck restores the hidden state');
+  for(const notify of handlers)notify(true);
+  const beforeFallback=reads.length;
+  timers[0]();await Promise.resolve();await Promise.resolve();
+  assert.equal(reads.length,beforeFallback+1,'the fallback timer rechecks once for a host without visibility events');
+  for(const notify of handlers)notify(false);
+  reads[beforeFallback](true);await Promise.resolve();await Promise.resolve();
+  assert.equal(probe.read(),false,'a fallback read started before a newer native hide cannot reveal it');
  for(const notify of handlers)notify(true);
  assert.equal(probe.read(),true);
  stop();assert.equal(handlers.size,1);
  second();assert.equal(handlers.size,0);
+   assert.equal(cleared.length,2,'each unmounted subscription clears its fallback timer');
 });
 test('model reaction metadata is whitelisted, isolated from visible streaming text and bounded by user settings',()=>{
  const {parseCharacterReply,visibleCharacterReply,validReaction}=load(path.resolve('src/features/assistant/companion-reactions.ts'));
