@@ -27,6 +27,8 @@ for (const native of [false, true]) test(`${native ? 'portable' : 'desktop'} cat
   assert.equal(api.readInfo(track.remoteId).img, null, 'cover hints cannot change saved song IDs'); assert.equal(calls.length, 1);
   assert.equal(await api.artwork({ source: 'kg', hash: 'HASH', songmid: 12 }), track.coverUrl); assert.equal(calls.length, 2);
   assert.equal(await api.artwork({ source: 'wy', img: 'http://p1.music.126.net/album.jpg' }), 'https://p1.music.126.net/album.jpg');
+  assert.equal(await api.artwork({ source: 'kw', img: 'https://img1.kwcdn.kuwo.cn/star/albumcover/500/s4s41/52/1.jpg' }), 'https://img1.kuwo.cn/star/albumcover/500/s4s41/52/1.jpg', 'kwcdn certificate-invalid host is normalised to kuwo.cn');
+  assert.equal(await api.artwork({ source: 'mg', img: '/data/oss/service213/00/5g/q7/abc.jpg' }), 'https://d.musicapp.migu.cn/data/oss/service213/00/5g/q7/abc.jpg', 'migu bare OSS path is served from the app CDN');
 });
 async function service(t, fetcher, resolve) {
   let artwork,metadataCache;const root = await folder(t,async()=>{artwork?.close();clearTimeout(metadataCache?.timer);await metadataCache?.pending;});metadataCache = new MetadataCache(root); await metadataCache.probeWritable();

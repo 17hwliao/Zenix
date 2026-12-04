@@ -4,16 +4,25 @@ export const appearanceKey = 'zenix.ui-appearance.v1';
 export const styles = ['default', 'glass', 'neon', 'paper', 'sharp'];
 export const accents = ['cyan', 'red', 'orange', 'blue', 'purple', 'green'];
 export const defaults = Object.freeze({version: 1, mode: 'dark', style: 'neon', accent: 'red', frame: true, button: 'blog', buttonFrame: false, radius: 10, stroke: 1, depth: 2, height: 40, motion: true});
+// Legacy button fields remain readable so existing preference files stay valid.
+// Product-facing presets derive their presentation from the selected style.
+export const styleProfiles = Object.freeze({
+  default: Object.freeze({frame: true, button: 'blog', buttonFrame: false, radius: 10, stroke: 1, depth: 2, height: 40}),
+  glass: Object.freeze({frame: false, button: 'blog', buttonFrame: false, radius: 14, stroke: 1, depth: 2, height: 40}),
+  neon: Object.freeze({frame: false, button: 'blog', buttonFrame: false, radius: 8, stroke: 1, depth: 2, height: 40}),
+  paper: Object.freeze({frame: false, button: 'outline', buttonFrame: false, radius: 12, stroke: 1, depth: 1, height: 40}),
+  sharp: Object.freeze({frame: true, button: 'pixel', buttonFrame: false, radius: 0, stroke: 1.5, depth: 3, height: 42}),
+});
 export function parseAppearance(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || value.version !== 1) throw Error('外观设置格式不受支持');
+  if (!value || typeof value !== 'object' || Array.isArray(value) || value.version !== 1) throw Error('外观设置格式无效');
   const next = {...defaults, ...value};
   for (const [key, allowed] of Object.entries({mode: ['dark','light','system'], style: styles, accent: accents, button: ['blog','solid','outline','pixel']})) {
-    if (!allowed.includes(next[key])) throw Error('外观设置包含无效选项');
+    if (!allowed.includes(next[key])) throw Error('外观设置包含无法识别的选项');
   }
   for (const [key, min, max] of [['radius',0,24],['stroke',1,3],['depth',0,8],['height',36,52]]) {
-    if (typeof next[key] !== 'number' || !Number.isFinite(next[key]) || next[key] < min || next[key] > max) throw Error('按钮参数超出范围');
+    if (typeof next[key] !== 'number' || !Number.isFinite(next[key]) || next[key] < min || next[key] > max) throw Error('外观设置包含超出范围的选项');
   }
-  for (const key of ['frame','buttonFrame','motion']) if (typeof next[key] !== 'boolean') throw Error('外观开关格式无效');
+  for (const key of ['frame','buttonFrame','motion']) if (typeof next[key] !== 'boolean') throw Error('外观设置格式无效');
   return Object.fromEntries(Object.keys(defaults).map(key => [key,next[key]]));
 }
 export function readAppearance(storage) {
@@ -29,9 +38,10 @@ export function saveAppearance(value, {reset = false, storage = localStorage} = 
 }
 export function applyAppearance(root, value, darkSystem = false) {
   const current = parseAppearance(value);
-  Object.assign(root.dataset, {theme: current.mode === 'system' ? darkSystem ? 'dark' : 'light' : current.mode, bentoStyle: current.style, bentoAccent: current.accent, bentoBorder: current.frame ? 'custom' : 'normal', buttonStyle: current.button, buttonFrame: current.buttonFrame ? 'custom' : 'normal', appearanceMotion: current.motion ? 'full' : 'reduced'});
-  const vars = {...CARD_FRAME, ...frameVars('bt', {cornerSize: 10 + current.radius * .5, borderWidth: 3 + current.stroke * 3})};
-  for (const name of ['radius','stroke','depth','height']) vars['--zx-button-'+name] = current[name] + 'px';
+  const profile = styleProfiles[current.style];
+  Object.assign(root.dataset, {theme: current.mode === 'system' ? darkSystem ? 'dark' : 'light' : current.mode, bentoStyle: current.style, bentoAccent: current.accent, bentoBorder: profile.frame ? 'custom' : 'normal', buttonStyle: profile.button, buttonFrame: profile.buttonFrame ? 'custom' : 'normal', appearanceMotion: current.motion ? 'full' : 'reduced'});
+  const vars = {...CARD_FRAME, ...frameVars('bt', {cornerSize: 10 + profile.radius * .5, borderWidth: 3 + profile.stroke * 3})};
+  for (const name of ['radius','stroke','depth','height']) vars['--zx-button-'+name] = profile[name] + 'px';
   for (const [key,value] of Object.entries(vars)) root.style.setProperty(key,value);
 }
 // Shared by React owners and auxiliary native windows. Storage events synchronize
@@ -53,7 +63,7 @@ export function installAppearance(doc = document, options = {}) {
     // Preserve only the inline properties this owner changes.
     for (const key of [...Object.keys(CARD_FRAME),...Object.keys(frameVars('bt')), ...['radius','stroke','depth','height'].map(k=>'--zx-button-'+k)]) oldStyle.set(key,root.style.getPropertyValue(key));
     const storage = event => {if (event.key === appearanceKey || event.key === null) update();};
-    const structural = 'nav button,[role=switch],[role=tab],[data-style-option],[data-destination],.yz-switch,.toggle,.zenix-orbit-card,.zenix-holo-card,.zenix-desktop-track,.zenix-desktop-playlist-open,.zenix-desktop-playlist-play,.zenix-manager-track,.zenix-local-track,.zenix-desktop-brand,.assistant-corner-character,.assistant-hold-voice,.zx-home-counts button,.zx-style-quick button,.zenix-style-settings button:not(.zx-button-sample),.yz-window-controls button,.yz-track-actions-menu button,.zenix-select-menu button,.zenix-chat-history-list button,.zenix-workspace-breadcrumb button,.yz-playerbar button,.mobile-mini button,.mobile-nav button,.mobile-lyrics button,.yz-lattice-lyrics button,.space-sticker button,.space-poster,.mini-info,.full-song button';
+    const structural = 'nav button,[role=switch],[role=tab],[data-style-option],[data-destination],.yz-switch,.toggle,.zenix-desktop-track,.zenix-desktop-playlist-open,.zenix-desktop-playlist-play,.zenix-manager-track,.zenix-local-track,.zenix-desktop-brand,.assistant-corner-character,.assistant-hold-voice,.zx-style-quick button,.zenix-style-settings button:not(.zx-button-sample),.yz-window-controls button,.yz-track-actions-menu button,.zenix-select-menu button,.zenix-chat-history-list button,.zenix-workspace-breadcrumb button,.yz-playerbar button,.mobile-mini button,.mobile-nav button,.mobile-lyrics button,.yz-lattice-lyrics button,.space-sticker button,.space-poster,.mini-info,.full-song button';
     const ownedControls = new WeakSet();
     const tag = button => {
       if (button.textContent.trim() && !button.matches(structural)) {

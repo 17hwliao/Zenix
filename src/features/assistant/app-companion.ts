@@ -32,6 +32,42 @@ export function companionPhysicsPlan(state:CompanionPoint,bounds:CompanionBounds
   return{active:true,delayMs:0};
 }
 export type CompanionAnchor={left:number;width:number;viewportWidth:number};
+export type CompanionGround={element:HTMLElement;kind:string;top:number;bottomOffset:number};
+const companionGroundSelector='[data-companion-ground],.mobile-mini,.mobile-nav';
+const companionGroundKind=(element:HTMLElement)=>{
+  if(element.dataset.companionGround)return element.dataset.companionGround;
+  if(element.classList.contains('mobile-nav'))return'navigation';
+  return'playback';
+};
+/**
+ * Resolve the visible application surface under the companion's feet. A
+ * playback dock outranks navigation, while a mounted mobile mini player
+ * outranks the nav that sits beneath it.
+ */
+export function findCompanionGround(doc:Document=document):CompanionGround|null{
+  const viewportHeight=doc.defaultView?.innerHeight||window.innerHeight;
+  const candidates:[HTMLElement,DOMRect,number][] = [];
+  for(const element of doc.querySelectorAll<HTMLElement>(companionGroundSelector)){
+    if(element.closest('[inert],[hidden],[aria-hidden="true"]'))continue;
+    const style=doc.defaultView?.getComputedStyle(element);
+    if(!style||style.display==='none'||style.visibility==='hidden'||style.visibility==='collapse'||Number(style.opacity)===0)continue;
+    const rect=element.getBoundingClientRect();
+    if(rect.width<1||rect.height<1||rect.bottom<=0||rect.top>=viewportHeight)continue;
+    const kind=companionGroundKind(element);
+    const declared=Number(element.dataset.companionGroundPriority);
+    const priority=Number.isFinite(declared)?declared:kind==='playback'?30:kind==='navigation'?20:10;
+    candidates.push([element,rect,priority]);
+  }
+  candidates.sort((left,right)=>right[2]-left[2]||left[1].top-right[1].top);
+  const [element,rect]=candidates[0]||[];
+  if(!element||!rect)return null;
+  return{
+    element,
+    kind:companionGroundKind(element),
+    top:Math.max(0,Math.min(viewportHeight,rect.top)),
+    bottomOffset:Math.max(0,Math.min(viewportHeight,viewportHeight-rect.top)),
+  };
+}
 export function companionChatRight(anchor:CompanionAnchor|null|undefined,panelWidth=366,margin=12,gap=12):number{
   if(!anchor||anchor.viewportWidth<=0||anchor.width<=0)return 22;
   const vw=anchor.viewportWidth,actualWidth=Math.min(panelWidth,Math.max(0,vw-margin*2));

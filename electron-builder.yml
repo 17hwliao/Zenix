@@ -33,7 +33,6 @@ files:
   - '!**/*.log'
   # Renderer libraries are compiled into dist; only main-process dependencies
   # need a second copy in node_modules.
-  - '!node_modules/@paper-design/**/*'
   - '!node_modules/framer-motion/**/*'
   - '!node_modules/fflate/**/*'
   - '!node_modules/lottie-web/**/*'

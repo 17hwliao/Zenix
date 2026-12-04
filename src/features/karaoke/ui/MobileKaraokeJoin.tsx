@@ -78,7 +78,7 @@ export default function MobileKaraokeJoin({
   }
 
   return (
-    <KaraokePageFrame title="加入 K 歌房间" eyebrow="局域网 K 歌" phase={phase} onBack={onBack} mobile>
+    <KaraokePageFrame title="加入歌曲 PK 房间" eyebrow="局域网红蓝对战" phase={phase} onBack={onBack} mobile>
       {waiting ? <KaraokeWaitingPanel roomCode={roomCode} /> : (
         phase === 'loading' || phase === 'reconnecting' || phase === 'rejected' || phase === 'host-stopped' ? (
           <KaraokeStatusNotice phase={phase} title={statusTitle} message={statusMessage} onDismiss={onDismissStatus} />
@@ -93,7 +93,7 @@ export default function MobileKaraokeJoin({
           onKeyDown={(event) => {
             if (event.key === 'Enter' && event.nativeEvent.isComposing) event.preventDefault();
           }} noValidate>
-          <p>与房主电脑连接同一个局域网，再输入房主分享的信息。</p>
+          <p>与房主电脑连接同一个局域网，再输入房主分享的信息，加入红蓝歌曲 PK。</p>
           <label htmlFor={`${formId}-address`}>房主地址</label>
           <input id={`${formId}-address`} name="address" type="text" inputMode="url" autoComplete="off"
             autoCapitalize="none" spellCheck={false} value={address} maxLength={128} placeholder="粘贴房主的完整连接地址"

@@ -15,8 +15,6 @@ DeepSeek 鲸鱼娘的 PNG、分件模型与人物清单来自用户本地 codex-
 | 组件 | 版本 | 许可证 | 保留的原文 |
 | --- | --- | --- | --- |
 | @borewit/text-codec | 0.2.2 | MIT | [LICENSE.txt](licenses/_borewit_text-codec/LICENSE.txt) |
-| @paper-design/shaders | 0.0.80 | Apache-2.0 | [LICENSE](licenses/_paper-design_shaders/LICENSE)、[NOTICE](licenses/_paper-design_shaders/NOTICE) |
-| @paper-design/shaders-react | 0.0.80 | Apache-2.0 | [LICENSE](licenses/_paper-design_shaders-react/LICENSE)、[NOTICE](licenses/_paper-design_shaders-react/NOTICE) |
 | @tokenizer/inflate | 0.4.1 | MIT | [LICENSE](licenses/_tokenizer_inflate/LICENSE) |
 | @tokenizer/token | 0.3.0 | MIT | 安装包的 `package.json` 声明 MIT；[上游项目](https://github.com/Borewit/tokenizer-token) |
 | @types/react | 19.3.0 | MIT | [LICENSE](licenses/_types_react/LICENSE) |

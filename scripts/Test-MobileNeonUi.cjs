@@ -63,7 +63,8 @@ test('mobile controls default safely, expose loading feedback and keep 44px touc
   assert.match(button, /data-loading=\{loading \|\| undefined\}/);
   assert.match(redesign, /\.mobile-button\[aria-busy="true"\]::before/);
   assert.match(redesign, /\.source-chips > button\s*\{[^}]*min-height:\s*44px/);
-  assert.match(redesign, /\.sticker-toolbar button\s*\{[^}]*min-width:\s*44px[^}]*min-height:\s*44px/);
+  assert.match(redesign, /\.sticker-toolbar button:not\(\.track-versions-trigger\)\s*\{[^}]*min-width:\s*44px[^}]*min-height:\s*44px/);
+  assert.match(redesign, /\.sticker-toolbar \.track-versions-trigger\s*\{[^}]*min-height:\s*44px[^}]*white-space:\s*normal/s);
   assert.match(redesign, /\.mobile-mini > button:not\(\.mini-info\)\s*\{[^}]*min-width:\s*44px/);
   assert.match(redesign, /\.mobile-roaming > button\s*\{[^}]*min-height:\s*44px/);
   assert.match(redesign, /backdrop-filter:\s*none !important/);

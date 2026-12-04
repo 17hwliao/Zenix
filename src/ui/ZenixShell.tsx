@@ -13,7 +13,7 @@ import PlaybackBar from './PlaybackBar';
 import SearchOverlay from './SearchOverlay';
 import { useMusicSearch } from './useMusicSearch';
 import PersonalHome from './PersonalHome';
-import {DesktopLibraryNavigation, desktopHomeStyleKey, readDesktopHomeStyle, type DesktopHomeStyle} from './DesktopLibraryHome';
+import {DesktopLibraryNavigation} from './DesktopLibraryHome';
 import PersonalLibraryManager from './PersonalLibraryManager';
 import DesktopWorkspace, {desktopToolPages, WorkspaceLoading} from './DesktopWorkspace';
 import SourceCallout from './SourceCallout';
@@ -31,7 +31,6 @@ import {useApplicationExperience} from './useApplicationExperience';
 import ApplicationTransition from './ApplicationTransition';
 import {useDialogFocus} from './useDialogFocus';
 
-const ShaderBackdrop = lazy(() => import('./ShaderBackdrop'));
 const DesktopTools = lazy(() => import('../features/FeatureWorkbench'));
 const DesktopLocalLibrary = lazy(() => import('./DesktopLocalLibrary'));
 const SettingsModal = lazy(() => import('./SettingsModal'));
@@ -66,11 +65,6 @@ export default function ZenixShell(props: ZenixShellProps) {
   useEffect(()=>{if(!playbackError)setDismissedError('');},[playbackError]);
   useEffect(()=>{const open=(event:Event)=>{const detail=(event as CustomEvent).detail;if(detail&&['artist','album'].includes(detail.kind))setCatalog(detail);};window.addEventListener('zenix-browse',open);return()=>window.removeEventListener('zenix-browse',open);},[]);
   const [view, setView] = useState<'home' | 'player'>('home');
-  const [homeStyle, setHomeStyle] = useState(readDesktopHomeStyle);
-  const changeHomeStyle = (style: DesktopHomeStyle) => {
-    localStorage.setItem(desktopHomeStyleKey, style);
-    setHomeStyle(style);
-  };
   const [playerWallMode, setPlayerWallMode] = useState<'recent' | 'queue' | 'search' | 'roaming'>('recent');
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -263,7 +257,6 @@ export default function ZenixShell(props: ZenixShellProps) {
       const overAction = Boolean(target.closest('button,a,input,select,textarea,[role="button"],.yz-window-controls-zone'));
       setHomeSearchRevealed(overSearch || (!overAction && event.clientY >= 32 && event.clientY <= 148));
     }} onPointerLeave={() => setHomeSearchRevealed(false)}>
-      {documentVisible && homeStyle === 'cards' && !showPersonalBackground && view === 'home' && !workspace && <Suspense fallback={null}><ShaderBackdrop surface={view} playing={playing} reduceMotion={reduceMotion||spaceSettings.motion==='light'} /></Suspense>}
       {showPersonalBackground && <PersonalBackdrop background={appearanceBackground} scene={personalScene} />}
       {trackCoverUrl(currentTrack) && view === 'player' && <div className="yz-cover-backdrop" style={{ backgroundImage: `url("${trackCoverUrl(currentTrack)?.replaceAll('"', '%22')}")` }} aria-hidden="true" />}
       <div className="yz-grain" aria-hidden="true" />
@@ -308,7 +301,7 @@ export default function ZenixShell(props: ZenixShellProps) {
           </motion.div>
         ) : view === 'home' ? (
           <motion.div key="home" className="yz-page yz-home" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reduceMotion ? 0 : 0.32 }}>
-            <PersonalHome onSpace={() => enterPlayer('recent')} onTool={id => openWorkspace('tool',id)} libraryLayout={homeStyle === 'library'} onSearch={() => openSearch()} personal={personal} tracks={tracks} appearanceBackground={appearanceBackground} appearanceBusy={appearanceBusy} onPlayTrack={onPlayTrack} onOpenManager={id=>openWorkspace('collection',id)} onOpenSettings={() => setSettingsOpen(true)} onChooseBackground={onChooseBackground} onClearBackground={onClearBackground} onReplayIntro={onReplayIntro} onImportFolder={onImportFolder} onAddFiles={onAddFiles} onImportPlaylist={onImportPlaylist} onOpenLocalLibrary={() => openWorkspace('library','library')} />
+            <PersonalHome onSpace={() => enterPlayer('recent')} onTool={id => openWorkspace('tool',id)} onSearch={() => openSearch()} personal={personal} onPlayTrack={onPlayTrack} onOpenManager={id=>openWorkspace('collection',id)} onImportFolder={onImportFolder} onAddFiles={onAddFiles} onImportPlaylist={onImportPlaylist} />
           </motion.div>
         ) : (
           <motion.div key="player" className="yz-page yz-player" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reduceMotion ? 0 : 0.34 }}>
@@ -340,7 +333,7 @@ export default function ZenixShell(props: ZenixShellProps) {
         {searchOpen && <motion.div key="search" className={`yz-search-layer yz-search-layer--${view}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reduceMotion ? 0 : .18 }}><SearchOverlay query={query} onQueryChange={setQuery} search={musicSearch} onPlayTrack={(track, queue) => { onPlayTrack(track, queue); enterPlayer('queue'); }} onShowResults={showSearchResults} onClose={() => setSearchOpen(false)} onOpenSources={() => { setSearchOpen(false); setSettingsInitialTab('sources'); setSettingsOpen(true); }} background={appearanceBackground} /></motion.div>}
         {catalog&&<CatalogDialog onClose={()=>setCatalog(undefined)}><CatalogBrowser initialKind={catalog.kind} initialName={catalog.name} tracks={[...tracks,...personal.liked,...personal.favorites,...personal.history.map(item=>item.track),...queue]} play={(tracks,index)=>{onPlayTrack(tracks[index],tracks);setCatalog(undefined);}}/></CatalogDialog>}
         {queueOpen && <motion.div className="yz-scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setQueueOpen(false)}><Suspense fallback={null}><QueuePanel onPlayRoaming={roaming?.active?onPlayRoaming:undefined} personal={personal} tracks={tracks} playlists={playlists} queue={queue} currentTrack={currentTrack} onPlayTrack={onPlayTrack} onToggleSaved={(kind, track) => onToggleSaved?.(kind, track)} onAddToPlaylist={(id, track) => onAddToPersonalPlaylist?.(id, track)} onCreatePlaylist={(name, track) => onCreatePersonalPlaylist?.(name, track) ?? Promise.resolve(null)} onOpenManager={() => { setQueueOpen(false); setManagerSection('playlists'); }} onClose={() => setQueueOpen(false)} /></Suspense></motion.div>}
-        {settingsOpen && <motion.div key="settings" className="yz-settings-layer" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}><Suspense fallback={null}><SettingsModal tracks={[...tracks,...personal.liked,...personal.favorites,...personal.history.map(item=>item.track),...queue]} initialTab={settingsInitialTab} homeStyle={homeStyle} onHomeStyleChange={changeHomeStyle} reduceMotion={reduceMotion} libraryBusy={libraryBusy} appearanceBackground={appearanceBackground} appearanceBusy={appearanceBusy} desktopLyricsVisible={desktopLyricsVisible} onToggleDesktopLyrics={onToggleDesktopLyrics ? toggleDesktopLyrics : undefined} onChooseBackground={onChooseBackground} onClearBackground={onClearBackground} onReduceMotionChange={setReduceMotion} onImportFolder={onImportFolder} onRefreshLibrary={onRefreshLibrary} onClose={() => { setSettingsOpen(false); setSettingsInitialTab('options'); }} /></Suspense></motion.div>}
+        {settingsOpen && <motion.div key="settings" className="yz-settings-layer" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}><Suspense fallback={null}><SettingsModal tracks={[...tracks,...personal.liked,...personal.favorites,...personal.history.map(item=>item.track),...queue]} initialTab={settingsInitialTab} reduceMotion={reduceMotion} libraryBusy={libraryBusy} appearanceBackground={appearanceBackground} appearanceBusy={appearanceBusy} desktopLyricsVisible={desktopLyricsVisible} onToggleDesktopLyrics={onToggleDesktopLyrics ? toggleDesktopLyrics : undefined} onChooseBackground={onChooseBackground} onClearBackground={onClearBackground} onReduceMotionChange={setReduceMotion} onImportFolder={onImportFolder} onRefreshLibrary={onRefreshLibrary} onReplayIntro={onReplayIntro} onClose={() => { setSettingsOpen(false); setSettingsInitialTab('options'); }} /></Suspense></motion.div>}
       </AnimatePresence>
     </div>
   );

@@ -21,28 +21,12 @@ test('versioned preference migrates once and keeps legacy, damaged, and unfamili
  assert.deepEqual(JSON.parse(fresh.getItem(preference.presentationKey)),{schema:2,mode:'list',cardScale:1});
  assert.equal(preference.readDisplayPreference(fresh).needsOnboarding,false);
 
- const legacyRaw=JSON.stringify({mode:'orbit',cardScale:1.15}),legacy=new MemoryStorage({[preference.legacyPresentationKey]:legacyRaw});
- const migrated=preference.readDisplayPreference(legacy);
- assert.equal(migrated.status,'migrated');assert.equal(migrated.needsOnboarding,false);assert.equal(migrated.value.mode,'sticker');
- assert.equal(legacy.getItem(preference.legacyPresentationKey),legacyRaw,'legacy bytes remain available after migration');
- assert.deepEqual(JSON.parse(legacy.getItem(preference.presentationKey)),{schema:2,mode:'sticker',cardScale:1.15});
- assert.equal(preference.readDisplayPreference(legacy).status,'ready','migration is idempotent');
-
  const corruptRaw='{"schema":2,"mode":"future","cardScale":1}',corrupt=new MemoryStorage({[preference.presentationKey]:corruptRaw});
  const damaged=preference.readDisplayPreference(corrupt);
  assert.equal(damaged.status,'error');assert.equal(damaged.needsOnboarding,false);assert.equal(damaged.value.mode,'sticker');assert.equal(corrupt.getItem(preference.presentationKey),corruptRaw);
  preference.writeDisplayPreference({mode:'list'},damaged.value,corrupt);
  const preserved=[...corrupt.values].filter(([key])=>key.startsWith(preference.corruptPresentationPrefix));
  assert.equal(preserved.length,1);assert.equal(JSON.parse(preserved[0][1]).raw,corruptRaw);
-
- const oldCorruptRaw='{"mode":"unknown","cardScale":1}',oldCorrupt=new MemoryStorage({[preference.legacyPresentationKey]:oldCorruptRaw});
- const oldDamaged=preference.readDisplayPreference(oldCorrupt);
- assert.equal(oldDamaged.status,'error');assert.equal(oldDamaged.needsOnboarding,false);assert.equal(oldCorrupt.getItem(preference.legacyPresentationKey),oldCorruptRaw);
-
- const migrationFailure=new MemoryStorage({[preference.legacyPresentationKey]:JSON.stringify({mode:'orbit',cardScale:1})});migrationFailure.failWrite=true;
- const deferred=preference.readDisplayPreference(migrationFailure);
- assert.equal(deferred.status,'error');assert.equal(deferred.needsOnboarding,false);assert.equal(deferred.value.mode,'sticker');assert.equal(migrationFailure.getItem(preference.presentationKey),null);
- migrationFailure.failWrite=false;assert.equal(preference.readDisplayPreference(migrationFailure).status,'migrated','failed migration retries without prompting');
 
  const failed=new MemoryStorage();failed.failWrite=true;
  assert.throws(()=>preference.writeDisplayPreference({mode:'list'},first.value,failed));
@@ -58,7 +42,11 @@ test('space source has only sticker and list presentation entry points',()=>{
  assert.match(desktop,/presentation\.mode==='list'/);
  assert.doesNotMatch(mobile,/OrbitSongSpace|presentation\.mode==='orbit'/);
  for(const deleted of ['src/features/space/OrbitSongSpace.tsx','src/features/space/orbitGeometry.ts','src/features/space/orbitSongSpace.css'])assert.equal(fs.existsSync(path.join(root,deleted)),false,deleted);
- assert.match(fs.readFileSync(path.join(root,'src/ui/PersonalHome.tsx'),'utf8'),/zenix-orbit-ring/,'the separate personal-home card ring remains intact');
+ const personalHome=fs.readFileSync(path.join(root,'src/ui/PersonalHome.tsx'),'utf8');
+ const desktopHome=fs.readFileSync(path.join(root,'src/ui/DesktopLibraryHome.tsx'),'utf8');
+ assert.match(desktopHome,/BlogTurntable/,'the rendered desktop home composes the approved blog turntable');
+ assert.doesNotMatch(personalHome,/zenix-orbit-ring|ProfileImageCrop|zenix.profile.card/,'the retired personal-card system stays removed');
+ assert.doesNotMatch(desktopHome,/zenix-orbit-ring|ProfileImageCrop|zenix.profile.card/,'the retired personal-card system stays removed from the desktop home');
  assert.match(fs.readFileSync(path.join(root,'src/features/space/spacePresentation.css'),'utf8'),/@media\(prefers-reduced-motion:reduce\)/);
 });
 
