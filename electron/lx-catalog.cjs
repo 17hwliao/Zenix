@@ -117,7 +117,7 @@ async function searchWy(keyword, page, size) {
     total: Number(result.songCount) || 0,
     items: (result.songs || []).map(song => {
       const types = [{ type: '128k', size: '' }, { type: '320k', size: '' }, { type: 'flac', size: '' }];
-      const info = { source: 'wy', songmid: song.id == null ? '' : String(song.id), name: song.name, singer: (song.artists || []).map(item => item.name).join('、'), albumName: song.album?.name, albumId: song.album?.id, types, _types: defaultTypes(types) };
+      const info = { source: 'wy', songmid: song.id, name: song.name, singer: (song.artists || []).map(item => item.name).join('、'), albumName: song.album?.name, albumId: song.album?.id, types, _types: defaultTypes(types) };
       return info.songmid ? normalize(info.name, info.singer, info.albumName, (song.duration || 0) / 1000, song.album?.picUrl, info) : null;
     }).filter(Boolean),
   };
