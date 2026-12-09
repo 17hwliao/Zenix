@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {RawLyrics, Track} from '../../core/types';
-import {command} from '../../mobile/native';
+import {requestKaraokeMicrophonePermission} from './microphone-permission';
 import {KARAOKE_LIMITS, type KaraokeLineScore, type KaraokeTrackDescriptor, type KaraokeLyricLine, type PitchFrame} from './contracts';
 import {scoreSoloLine, summarizeSolo, type SoloResult} from './solo-score';
 import {practiceRecord, savePractice, type PracticeRecord} from './solo-history';
@@ -15,8 +15,14 @@ import {
 import {prepareSoloAudio, type SoloAudio} from './solo-audio';
 import type {KaraokeUiError} from './ui';
 import {setKaraokeVoiceLock} from './voice-lock';
+import type {ReferencePackage} from './reference';
+import {captureAnalyzer} from './capture-analysis';
+import {openLyricCapture,prepareLyrics,type LyricCapture} from './lyric-capture';
+import {applyLyricEvidence,lyricLanguage,type ScoreProfileId} from './lyrics-score';
+import {checkCaptureLoop} from './capture-preflight';
+import {bindReferenceRecording} from './playback-recording';
 
-export type KaraokeSessionStatus = 'idle' | 'requesting' | 'singing' | 'paused' | 'complete' | 'failed';
+export type KaraokeSessionStatus = 'idle' | 'requesting' | 'singing' | 'paused' | 'evaluating' | 'complete' | 'failed';
 export type VocalMode = 'original' | 'instrumental';
 
 interface Microphone extends KaraokeCaptureResources {
@@ -24,6 +30,7 @@ interface Microphone extends KaraokeCaptureResources {
   context: AudioContext;
   analyser: AnalyserNode;
   samples: Float32Array<ArrayBuffer>;
+  source:MediaStreamAudioSourceNode;
 }
 
 interface SoloRun {
@@ -37,16 +44,20 @@ interface SoloRun {
   checkedLines: number;
   lines: KaraokeLineScore[];
   scoreLines: readonly KaraokeLyricLine[];
+  reference?: ReferencePackage;
+  analyzer?:ReturnType<typeof captureAnalyzer>;
+  lyricCapture?:LyricCapture;
+  profile:ScoreProfileId;
+  pendingLyrics:Promise<void>[];
+  finishing?:boolean;
+  ending?:{ms:number;at:number};
   microphone?: Microphone;
   timer?: ReturnType<typeof setInterval>;
   frames: PitchFrame[];
 }
 
 async function openMicrophone(mobile: boolean, signal: AbortSignal): Promise<Microphone> {
-  if (mobile) {
-    const permission = await command<{permitted: boolean}>('assistant', {action: 'speechPermission'});
-    if (!permission.permitted) throw new DOMException('麦克风权限未开启', 'NotAllowedError');
-  }
+  await requestKaraokeMicrophonePermission(mobile, signal);
   signal.throwIfAborted();
   if (!navigator.mediaDevices?.getUserMedia || typeof AudioContext === 'undefined') {
     throw Error('当前环境不支持麦克风实时音高分析');
@@ -74,7 +85,7 @@ async function openMicrophone(mobile: boolean, signal: AbortSignal): Promise<Mic
     source.connect(analyser);
     await context.resume();
     signal.throwIfAborted();
-    return {...capture, stream, context, analyser, samples: new Float32Array(analyser.fftSize)};
+    return {...capture, stream, context, source,analyser, samples: new Float32Array(analyser.fftSize)};
   } catch (error) {
     cancel();
     throw error;
@@ -83,12 +94,13 @@ async function openMicrophone(mobile: boolean, signal: AbortSignal): Promise<Mic
   }
 }
 
-export function useKaraokeSession({track, accompaniment, readLyrics, mobile, otherAudioPlaying = false}: {
+export function useKaraokeSession({track, accompaniment, readLyrics, mobile, otherAudioPlaying = false,profile='pitch-coverage-v2'}: {
   track?: Track;
   accompaniment?: Track;
   readLyrics(track: Track): Promise<RawLyrics | null>;
   mobile: boolean;
   otherAudioPlaying?: boolean;
+  profile?:ScoreProfileId;
 }) {
   const [sessionTrack] = useState(() => track ? {...track} : undefined);
   const [descriptor, setDescriptor] = useState<KaraokeTrackDescriptor | null>(null);
@@ -147,6 +159,8 @@ export function useKaraokeSession({track, accompaniment, readLyrics, mobile, oth
     run.audioController?.abort();
     clearInterval(run.timer);
     run.audio?.dispose();
+    run.analyzer?.close();
+    run.lyricCapture?.close();
     if (run.microphone) releaseKaraokeCapture(run.microphone);
     setKaraokeVoiceLock(false, mobile);
     if (mounted.current) {
@@ -168,8 +182,17 @@ export function useKaraokeSession({track, accompaniment, readLyrics, mobile, oth
   const scoreThrough = useCallback((run: SoloRun, elapsed: number) => {
     const lines = run.scoreLines;
     while (run.checkedLines < lines.length && lines[run.checkedLines].endMs <= elapsed) {
-      const score = scoreSoloLine(lines[run.checkedLines++],run.frames);
-      if (score) {run.lines.push(score); setLatestLine(score);}
+      const line=lines[run.checkedLines++];
+      const score = scoreSoloLine(line,run.frames,run.reference);
+      if(!score)continue;
+      if(run.profile==='lyrics-v2'){
+        const pending=run.lyricCapture?.recognize(line.startMs,line.endMs,lyricLanguage(line.text),run.controller.signal).then(evidence=>{
+          if(run.controller.signal.aborted)return;
+          const result=applyLyricEvidence(score,line,evidence);run.lines.push(result);
+          if(active.current===run&&mounted.current)setLatestLine(result);
+        }).catch(()=>{if(active.current===run&&mounted.current)setError({code:'LYRICS_UNASSESSED',message:'部分唱词未能可靠识别，对应句保留为未评估。',recoverable:false});});
+        if(pending)run.pendingLyrics.push(pending);
+      }else{run.lines.push(score);setLatestLine(score);}
     }
   }, []);
 
@@ -188,6 +211,20 @@ export function useKaraokeSession({track, accompaniment, readLyrics, mobile, oth
 
   const finishRun = useCallback((run: SoloRun, positionMs: number) => {
     if (active.current !== run) return;
+    if(run.finishing)return;
+    if(run.profile==='lyrics-v2'&&run.phase!=='requesting'){
+      run.finishing=true;
+      scoreThrough(run,positionMs+50);clearInterval(run.timer);run.audio?.dispose();run.lyricCapture?.close();
+      run.analyzer?.close();if(run.microphone)releaseKaraokeCapture(run.microphone);
+      setStatus('evaluating');setAudioProgress('正在完成本机唱词识别');
+      void Promise.all(run.pendingLyrics).then(()=>{
+        if(active.current!==run)return;
+        release(run);setElapsedMs(positionMs);
+        const summary=summarizeSolo(run.scoreLines,run.lines,run.reference);setResult(summary);
+        if(summary&&sessionTrack){savedRecord.current=practiceRecord(sessionTrack,summary,run.scoreLines);pendingSave.current=false;persist();}
+        setStatus('complete');
+      });return;
+    }
     release(run);
     if (run.phase === 'requesting') {
       setStatus('idle');
@@ -195,10 +232,10 @@ export function useKaraokeSession({track, accompaniment, readLyrics, mobile, oth
     }
     setElapsedMs(positionMs);
     scoreThrough(run,positionMs + 50);
-    const summary = summarizeSolo(run.scoreLines,run.lines);
+    const summary = summarizeSolo(run.scoreLines,run.lines,run.reference);
     setResult(summary);
     if (summary && sessionTrack) {
-      savedRecord.current = practiceRecord(sessionTrack,summary);
+      savedRecord.current = practiceRecord(sessionTrack,summary,run.scoreLines);
       pendingSave.current = false;
       persist();
     }
@@ -214,20 +251,26 @@ export function useKaraokeSession({track, accompaniment, readLyrics, mobile, oth
 
   const startTimer = useCallback((run: SoloRun) => {
     run.timer = setInterval(() => {
-      const position = run.audio?.position();
+      const tail=run.ending?Math.max(0,performance.now()-run.ending.at):0;
+      if(run.ending&&tail>=200){finishRun(run,run.ending.ms);return;}
+      const position = run.ending?{ms:run.ending.ms+tail,playing:true}:run.audio?.position();
       if (!position || active.current !== run || run.changingPlayback) return;
       setElapsedMs(position.ms);
       const microphone = run.microphone;
+      run.lyricCapture?.position(position.ms,position.playing&&!otherAudio.current);
       if (!position.playing) return;
-      if (microphone && run.mode === 'instrumental' && run.scoreLines.length && !otherAudio.current) {
+      if (microphone && run.scoreLines.length && !otherAudio.current) {
         microphone.analyser.getFloatTimeDomainData(microphone.samples);
-        const frame = analyzePitchSamples(microphone.samples, microphone.context.sampleRate, position.ms);
-        if (run.frames.length < KARAOKE_LIMITS.maxPitchFrames && frame.atMs > (run.frames.at(-1)?.atMs ?? -1)) run.frames.push(frame);
-        setLatestFrame(frame);
+        run.analyzer??=captureAnalyzer(frame=>{
+          if(active.current!==run||run.phase!=='singing'||run.changingPlayback)return;
+          if(run.frames.length<KARAOKE_LIMITS.maxPitchFrames&&frame.atMs>(run.frames.at(-1)?.atMs??-1))run.frames.push(frame);
+          setLatestFrame(frame);
+        },Math.max(0,Math.min(500,Number((microphone.stream.getAudioTracks()[0]?.getSettings?.() as MediaTrackSettings&{latency?:number})?.latency??0)*1000)));
+        run.analyzer.push(microphone.samples,microphone.context.sampleRate,position.ms);
       }
       scoreThrough(run,position.ms - 150);
     }, 50);
-  }, [scoreThrough]);
+  }, [scoreThrough,finishRun]);
 
   const prepareAudio = useCallback(async (run: SoloRun, selected: Track, positionMs: number, mode:VocalMode) => {
     run.audioController?.abort();
@@ -236,13 +279,17 @@ export function useKaraokeSession({track, accompaniment, readLyrics, mobile, oth
     const controller = new AbortController();
     run.audioController = controller;
     const current = () => active.current === run && !controller.signal.aborted;
-    const audio = await prepareSoloAudio(selected,mobile,controller.signal,{
-      ended: ms => {if (current()) finishRun(run,ms);},
+    const bound=await bindReferenceRecording(selected,mobile,mode==='original'?run.reference:undefined,controller.signal);
+    let audio:SoloAudio;
+    try{audio = await prepareSoloAudio(bound.track,mobile,controller.signal,{
+      ended: ms => {if (current()) {if(run.microphone&&run.scoreLines.length)run.ending={ms,at:performance.now()};else finishRun(run,ms);}},
       stopped: () => {if (current() && !run.changingPlayback) fail(run,'练唱音频已停止，可以重新开始。');},
       failed: message => {if (current() && !run.changingPlayback) fail(run,message);},
       progress: progress => {if (current()) setAudioProgress(progress.message);},
       playing: () => {if (current()) setAudioProgress('');},
-    },positionMs,mode === 'instrumental');
+    },positionMs,mode === 'instrumental' || run.scoreLines.length > 0);}
+    catch(error){bound.release();throw error;}
+    const dispose=audio.dispose;audio.dispose=()=>{dispose();bound.release();};
     if (!current()) {audio.dispose();controller.signal.throwIfAborted(); throw Error('已取消');}
     run.audio = audio;
     return audio;
@@ -253,8 +300,8 @@ export function useKaraokeSession({track, accompaniment, readLyrics, mobile, oth
     const mode = accompaniment ? vocalMode ?? 'instrumental' : 'original';
     const selected = mode === 'instrumental' ? accompaniment : sessionTrack;
     if (!selected) return;
-    const scoreLines = scoreAllowed && accompaniment && importedReference.current ? descriptorRef.current?.pitchTrack?.lines ?? [] : [];
-    const run: SoloRun = {controller:new AbortController(),phase:'requesting',changingPlayback:false,frames:[],mode,checkedLines:0,lines:[],scoreLines};
+    const scoreLines = scoreAllowed && importedReference.current ? descriptorRef.current?.pitchTrack?.lines ?? [] : [];
+    const run: SoloRun = {controller:new AbortController(),phase:'requesting',changingPlayback:false,frames:[],mode,checkedLines:0,lines:[],scoreLines,reference:descriptorRef.current?.reference,profile,pendingLyrics:[]};
     active.current = run;
     const {signal} = run.controller;
     setElapsedMs(0);
@@ -268,6 +315,7 @@ export function useKaraokeSession({track, accompaniment, readLyrics, mobile, oth
     setAudioProgress('正在加载练唱音频');
     setStatus('requesting');
     try {
+      if(profile==='lyrics-v2'&&scoreLines.length)await prepareLyrics(mobile,lyricLanguage(scoreLines.map(line=>line.text).join(' ')),signal);
       const audio = await prepareAudio(run,selected,0,mode);
       if (signal.aborted) return;
       setKaraokeVoiceLock(true, mobile);
@@ -280,6 +328,17 @@ export function useKaraokeSession({track, accompaniment, readLyrics, mobile, oth
             return;
           }
           run.microphone = microphone;
+          if(run.scoreLines.length){
+            setAudioProgress('正在检测收音串音，请先不要演唱');
+            let allowed=false;try{allowed=await checkCaptureLoop(microphone.context,microphone.source,signal);}catch{signal.throwIfAborted();}
+            signal.throwIfAborted();
+            if(!allowed){run.scoreLines=[];setError({code:'CAPTURE_LOOP',message:'收音检查未通过，本轮可跟唱但不计分。请接入耳机、关闭外放后重新开始。',recoverable:true});}
+          }
+          if(profile==='lyrics-v2'&&run.scoreLines.length){
+            try{run.lyricCapture=await openLyricCapture(microphone.context,microphone.source,mobile);}
+            catch{if(active.current===run)setError({code:'LYRICS_CAPTURE_UNAVAILABLE',message:'唱词采样不可用，本轮相关句将保留为未评估。',recoverable:true});}
+            if(signal.aborted){run.lyricCapture?.close();return;}
+          }
           const onEnded = () => {
             if (active.current !== run || run.microphone !== microphone) return;
             run.microphone = undefined;
@@ -292,6 +351,13 @@ export function useKaraokeSession({track, accompaniment, readLyrics, mobile, oth
             input.addEventListener('ended', onEnded);
             return () => input.removeEventListener('ended', onEnded);
           });
+          const routeChanged=()=>{
+            if(active.current!==run||run.microphone!==microphone)return;
+            onEnded();
+            setError({code:'MIC_ROUTE_CHANGED',message:'音频设备已变化，本轮后续不计分。请重新开始以检查收音。',recoverable:true});
+          };
+          navigator.mediaDevices?.addEventListener?.('devicechange',routeChanged);
+          microphone.listeners=[...microphone.listeners,()=>navigator.mediaDevices?.removeEventListener?.('devicechange',routeChanged)];
           setMicrophoneGranted(true);
         } catch (cause) {
           if (signal.aborted) return;
@@ -303,7 +369,7 @@ export function useKaraokeSession({track, accompaniment, readLyrics, mobile, oth
           if (active.current === run) setMicrophonePending(false);
         }
       };
-      if (mobile) await connectMicrophone();
+      if (mobile||scoreAllowed) await connectMicrophone();
       else void connectMicrophone();
       if (signal.aborted) return;
       await audio.play();
@@ -314,7 +380,7 @@ export function useKaraokeSession({track, accompaniment, readLyrics, mobile, oth
     } catch (cause) {
       fail(run, cause instanceof Error ? cause.message : '无法启动练唱音频。');
     }
-  }, [accompaniment,fail,mobile,prepareAudio,sessionTrack,startTimer,vocalMode]);
+  }, [accompaniment,fail,mobile,prepareAudio,sessionTrack,startTimer,vocalMode,profile]);
 
   const changeVocalMode = useCallback(async (mode: VocalMode) => {
     const target = mode === 'instrumental' ? accompaniment : sessionTrack;
@@ -423,7 +489,7 @@ export function useKaraokeSession({track, accompaniment, readLyrics, mobile, oth
     importedReference.current = false;
     descriptorRef.current = originalDescriptor.current;
     setDescriptor(originalDescriptor.current);
-    setSourceLabel('请选择与当前伴奏对齐的曲谱');
+    setSourceLabel('请选择与当前演唱音轨对齐的曲谱');
   },[]);
 
   const importPitchReference = async (file: KaraokeImportFile, signal?: AbortSignal) => {
@@ -445,7 +511,7 @@ export function useKaraokeSession({track, accompaniment, readLyrics, mobile, oth
     result,
     elapsedMs,
     latestFrame,
-    pitchTrail: status === 'singing' && active.current?.mode === 'instrumental' ? active.current.frames.slice(-120) : [],
+    pitchTrail: status === 'singing' && active.current ? active.current.frames.slice(-120) : [],
     latestLine,
     sourceLabel,
     microphoneGranted,
@@ -463,6 +529,7 @@ export function useKaraokeSession({track, accompaniment, readLyrics, mobile, oth
     resume: () => changePlayback('singing'),
     finish: () => {
       const run = active.current;
+      if(run?.finishing){release(run);setResult(summarizeSolo(run.scoreLines,run.lines,run.reference));setStatus('complete');return;}
       if (run) finishRun(run, run.audio?.position().ms ?? 0);
     },
     importPitchReference,

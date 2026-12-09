@@ -98,7 +98,7 @@ html.zenix-unified-ui[data-bento-style][data-button-style] button[data-appearanc
 @media(prefers-reduced-motion:reduce){html[data-bento-style] :is(button,summary,.bento-card){animation:none!important;transition:none!important}}
 @media(pointer:coarse){html[data-bento-style] :is(.zx-action,.zenix-feature-content button,.zenix-tools-body button,.yz-setting-control>button){min-height:max(44px,var(--zx-button-height))}}
 @media(pointer:coarse){html[data-bento-style] button[data-appearance-action],html.zenix-unified-ui[data-bento-style][data-button-style] button[data-appearance-action]{min-height:max(44px,var(--zx-button-height))}}
-.zx-route-transition{position:absolute;inset:32px 0 var(--desktop-dock-height,0px) var(--desktop-nav-width,0px);width:calc(100% - var(--desktop-nav-width,0px));height:calc(100% - 32px - var(--desktop-dock-height,0px));z-index:19;pointer-events:none;opacity:0}
+.zx-route-transition{position:absolute;inset:32px 0 var(--desktop-dock-height,0px) var(--desktop-nav-width,0px);width:calc(100% - var(--desktop-nav-width,0px));height:calc(100% - 32px - var(--desktop-dock-height,0px));z-index:19;pointer-events:none;opacity:0;contain:strict;will-change:opacity}
 .zx-route-transition.is-mobile{position:fixed;inset:0;width:100%;height:100dvh;z-index:21}
 @media(prefers-reduced-motion:reduce){.zx-route-transition{display:none}}
 html[data-ui-motion=reduced] .zx-route-transition,html[data-appearance-motion=reduced] .zx-route-transition{display:none}

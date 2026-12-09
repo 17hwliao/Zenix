@@ -26,20 +26,16 @@ function CoverImage({ url }: { url: string }) {
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
-    const image = new Image();
-    image.onload = () => setFailed(false);
-    image.onerror = () => setFailed(true);
-    image.src = coverRequestUrl(url, retry);
-    return () => { image.onload = null; image.onerror = null; };
-  }, [url, retry]);
-  useEffect(() => {
     if (!failed || retry >= 2) return;
     const timer = window.setTimeout(() => { setRetry(value => value + 1); setFailed(false); }, retry === 0 ? 750 : 2000);
     return () => window.clearTimeout(timer);
   }, [failed, retry]);
   useEffect(() => {
-    if (!failed || retry >= 2) return;
-    const recover = () => { setRetry(0); setFailed(false); };
+    if (!failed) return;
+    const recover = () => {
+      if (document.hidden || document.documentElement.dataset.zenixWindowHidden === 'true') return;
+      setRetry(0); setFailed(false);
+    };
     document.addEventListener('zenix-visual-visibility', recover);
     return () => document.removeEventListener('zenix-visual-visibility', recover);
   }, [failed, retry]);

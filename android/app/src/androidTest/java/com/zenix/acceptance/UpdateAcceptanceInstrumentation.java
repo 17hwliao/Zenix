@@ -190,6 +190,26 @@ public final class UpdateAcceptanceInstrumentation extends Instrumentation {
                 call(engine,"call",new Class<?>[]{String.class,Object.class,JSONObject.class,long.class},"resolvePlayback",new JSONObject(),new JSONObject(),0L);
                 out.getJSONObject("cacheNetwork").put("idleScriptHttpRejectedBeforeTransport",true).put("warmEngineReusable",true);
             }finally{call(engine,"close",new Class<?>[]{});}
+        } else if (mode.equals("mobileFixes")) {
+            Intent launch=target.getPackageManager().getLaunchIntentForPackage(target.getPackageName());launch.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);runOnMainSync(()->target.startActivity(launch));
+            long until=android.os.SystemClock.elapsedRealtime()+20000;
+            while(foregroundActivity==null&&android.os.SystemClock.elapsedRealtime()<until)Thread.sleep(100);
+            if(foregroundActivity==null)throw new IOException("Target Activity not resumed");
+            android.webkit.WebView view=((com.getcapacitor.BridgeActivity)foregroundActivity).getBridge().getWebView();
+            while(!evaluate(view,"!!document.querySelector('.mobile-nav')&&!document.querySelector('.mobile-boot')&&!document.querySelector('.zenix-intro')").equals("true")){if(android.os.SystemClock.elapsedRealtime()>until)throw new IOException("UI not ready");Thread.sleep(150);}
+            String script;try(InputStream stream=getContext().getAssets().open("mobile-fixes.js")){script=new String(stream.readAllBytes(),StandardCharsets.UTF_8);}
+            evaluate(view,"window.__zenixFixScenario="+JSONObject.quote(arguments.getString("scenario","assistant"))+";"+script);
+            until=android.os.SystemClock.elapsedRealtime()+180000;String report;boolean overlayTapped=false;
+            while((report=evaluate(view,"JSON.stringify(window.__zenixMobileFixes?.report||null)")).equals("\"null\"")){
+                if(arguments.getString("scenario","").equals("overlay")&&!overlayTapped){
+                    Class<?> overlayType=target.getClassLoader().loadClass("com.zenix.musicplayer.AssistantOverlayService");java.lang.reflect.Field instanceField=overlayType.getDeclaredField("instance");instanceField.setAccessible(true);Object overlay=instanceField.get(null);
+                    if(overlay!=null){android.view.View character=(android.view.View)field(overlay,"view");if(character!=null){int[] point=new int[2];runOnMainSync(()->{character.getLocationOnScreen(point);point[0]+=character.getWidth()/2;point[1]+=character.getHeight()/2;});long down=android.os.SystemClock.uptimeMillis();for(int action:new int[]{android.view.MotionEvent.ACTION_DOWN,android.view.MotionEvent.ACTION_UP}){android.view.MotionEvent event=android.view.MotionEvent.obtain(down,android.os.SystemClock.uptimeMillis(),action,point[0],point[1],0);event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);try{getUiAutomation().injectInputEvent(event,true);}finally{event.recycle();}Thread.sleep(80);}overlayTapped=true;out.put("nativeOverlayTouch",true);}}
+                }
+                if(android.os.SystemClock.elapsedRealtime()>until)throw new IOException("Targeted mobile scenario timed out");
+                Thread.sleep(500);
+            }
+            JSONObject result=new JSONObject(String.valueOf(new org.json.JSONTokener(report).nextValue()));out.put("scenario",result);if(!result.optBoolean("ok"))out.put("ok",false);
+            File screenshots=target.getExternalFilesDir(null);if(screenshots!=null){screenshots.mkdirs();android.graphics.Bitmap screenshot=getUiAutomation().takeScreenshot();if(screenshot!=null){try(FileOutputStream stream=new FileOutputStream(new File(screenshots,"mobile-"+arguments.getString("scenario","assistant")+".png"))){screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG,100,stream);}finally{screenshot.recycle();}}}
         } else if (mode.equals("uiPerformance")) {
             Intent launch=target.getPackageManager().getLaunchIntentForPackage(target.getPackageName());
             launch.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);runOnMainSync(()->target.startActivity(launch));

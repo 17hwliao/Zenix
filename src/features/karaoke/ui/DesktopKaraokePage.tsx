@@ -1,7 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Copy, Radio, Users } from 'lucide-react';
+import { Check, ClipboardPaste, Copy, Link2, Radio, Users } from 'lucide-react';
 import { KaraokeBattle, KaraokeGradeNotice, type KaraokeGradeFeedback } from './KaraokeBattle';
-import { formatKaraokeInviteText, KARAOKE_INVITE_ADDRESS_LIMIT, readKaraokeInviteText } from './karaoke-invitation';
+import {
+  extractKaraokeEndpoint,
+  formatKaraokeInviteLink,
+  formatKaraokeInviteMessage,
+  KARAOKE_INVITE_ADDRESS_LIMIT,
+  readKaraokeInviteText,
+} from './karaoke-invitation';
 import {
   activeKaraokeRecordingIds,
   currentQueueItem,
@@ -56,6 +62,22 @@ export interface DesktopKaraokeLanProps extends DesktopKaraokePageProps {
   onRestart?: KaraokeUiAction;
 }
 
+function readSavedKaraokeNickname(): string {
+  try {
+    return localStorage.getItem('zenix.karaoke.nickname')?.trim().slice(0, 40) || '';
+  } catch {
+    return '';
+  }
+}
+
+function saveKaraokeNickname(name: string): void {
+  try {
+    if (name.trim()) localStorage.setItem('zenix.karaoke.nickname', name.trim().slice(0, 40));
+  } catch {
+    // Ignore storage unavailability in restricted contexts.
+  }
+}
+
 function LanSetup({
   mode,
   waiting,
@@ -69,7 +91,9 @@ function LanSetup({
 }) {
   const id = useId();
   const host = mode === 'host';
-  const [displayName, setDisplayName] = useState('');
+  const [displayName, setDisplayName] = useState(readSavedKaraokeNickname);
+  const [inviteInput, setInviteInput] = useState('');
+  const [inviteHint, setInviteHint] = useState('');
   const [address, setAddress] = useState('');
   const [roomCode, setRoomCode] = useState('');
   const [password, setPassword] = useState('');
@@ -78,14 +102,43 @@ function LanSetup({
   const [invalidAddress, setInvalidAddress] = useState(false);
   const submitting = useRef(false);
   const fieldId = (field: string) => `${id}-${field}`;
+  const parsedCurrentAddress = useMemo(() => (host ? null : readKaraokeInviteText(address)), [host, address]);
+  const recognizedInvite = Boolean(!host && parsedCurrentAddress && /^\d{6}$/.test(roomCode));
   const canSubmit = Boolean(displayName.trim()) && (host
     ? Boolean(onCreate)
     : Boolean(onJoin && address.trim() && /^\d{6}$/.test(roomCode)));
+
+  const applyInviteText = (raw: string): boolean => {
+    const invite = readKaraokeInviteText(raw);
+    if (!invite) return false;
+    setAddress(invite.address);
+    if (invite.roomCode) setRoomCode(invite.roomCode);
+    setInvalidAddress(false);
+    setInviteHint(`已识别房间${invite.roomCode ? ` ${invite.roomCode}` : ''} · ${extractKaraokeEndpoint(invite.address)}`);
+    return true;
+  };
+
+  const pasteFromClipboard = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text.trim()) {
+        setInviteHint('剪贴板为空，请先复制房主发送的邀请链接。');
+        return;
+      }
+      setInviteInput(text);
+      if (!applyInviteText(text)) {
+        setInviteHint('未识别到有效的 Zenix 房间邀请链接，请核对后重试。');
+      }
+    } catch {
+      setInviteHint('无法读取剪贴板，请直接点击上方输入框按 Ctrl+V 粘贴。');
+    }
+  };
+
   return (
     <section className="zenix-karaoke-setup zenix-karaoke-lan-setup" aria-labelledby={fieldId('heading')}>
       <div>
         <h2 id={fieldId('heading')}>{host ? '创建 K 歌房间' : '加入 K 歌房间'}</h2>
-        <p>{host ? '把邀请发给同一局域网的朋友。' : '在地址栏粘贴主持人复制的完整邀请，地址和房号会自动填入。'}</p>
+        <p>{host ? '创建后会生成房间信息与可复制的文字链接，转发给同一局域网的朋友即可直接粘贴加入。' : '粘贴房主转发的文字链接或完整邀请文案，自动填入房间信息后即可直接加入。'}</p>
       </div>
       <form onKeyDown={(event) => {
         if (event.key === 'Enter' && event.nativeEvent.isComposing) event.preventDefault();
@@ -101,6 +154,7 @@ function LanSetup({
         setPending(true);
         setError(null);
         const name = displayName.trim();
+        saveKaraokeNickname(name);
         try {
           if (host) await onCreate?.({hostDisplayName: name, password: password || undefined});
           else if (parsedAddress) await onJoin?.({address: parsedAddress.address, roomCode, displayName: name, password: password || undefined});
@@ -111,6 +165,53 @@ function LanSetup({
           setPending(false);
         }
       }}>
+        {!host && (
+          <div className="zenix-karaoke-quick-invite">
+            <label htmlFor={fieldId('invite')}><Link2 aria-hidden="true" />粘贴邀请链接快速加入</label>
+            <div className="zenix-karaoke-quick-invite-row">
+              <input
+                id={fieldId('invite')}
+                value={inviteInput}
+                maxLength={4096}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder="粘贴房主转发的邀请链接或邀请文案"
+                onChange={(event) => {
+                  const text = event.target.value;
+                  setInviteInput(text);
+                  if (!text.trim()) {
+                    setInviteHint('');
+                    return;
+                  }
+                  if (!applyInviteText(text)) {
+                    setInviteHint('请粘贴完整的 zenix://karaoke-join 链接或完整邀请文案。');
+                  }
+                }}
+                onPaste={(event) => {
+                  const text = event.clipboardData.getData('text');
+                  if (!text) return;
+                  event.preventDefault();
+                  setInviteInput(text);
+                  if (!applyInviteText(text)) {
+                    setInviteHint('未识别到有效的房间邀请链接，请核对后重试。');
+                  }
+                }}
+              />
+              <button type="button" onClick={() => void pasteFromClipboard()}>
+                <ClipboardPaste aria-hidden="true" />粘贴识别
+              </button>
+            </div>
+            {inviteHint && (
+              <small
+                className={recognizedInvite ? 'zenix-karaoke-invite-parsed' : 'zenix-karaoke-invite-hint'}
+                role="status"
+              >
+                {inviteHint}
+              </small>
+            )}
+          </div>
+        )}
         <label htmlFor={fieldId('name')}>昵称</label>
         <input id={fieldId('name')} value={displayName} maxLength={40} autoComplete="nickname" required onChange={(event) => setDisplayName(event.target.value)} />
         {!host && (
@@ -123,24 +224,24 @@ function LanSetup({
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
-              placeholder="粘贴完整邀请或地址"
+              placeholder="粘贴完整邀请链接或地址"
               aria-invalid={invalidAddress || undefined}
               aria-describedby={invalidAddress ? fieldId('address-error') : undefined}
               required
               onChange={(event) => {
-                setAddress(event.target.value);
+                const value = event.target.value;
+                if (applyInviteText(value)) return;
+                setAddress(value);
                 setInvalidAddress(false);
               }}
               onPaste={(event) => {
-                const invite = readKaraokeInviteText(event.clipboardData.getData('text'));
-                if (!invite) return;
+                const text = event.clipboardData.getData('text');
+                if (!applyInviteText(text)) return;
                 event.preventDefault();
-                setAddress(invite.address);
-                if (invite.roomCode) setRoomCode(invite.roomCode);
-                setInvalidAddress(false);
+                setInviteInput(text);
               }}
             />
-            {invalidAddress && <small id={fieldId('address-error')} role="alert">请粘贴主持人复制的完整邀请或地址。</small>}
+            {invalidAddress && <small id={fieldId('address-error')} role="alert">请粘贴主持人复制的邀请链接或完整地址。</small>}
             <label htmlFor={fieldId('code')}>六位房间码</label>
             <input id={fieldId('code')} value={roomCode} maxLength={9} inputMode="numeric" autoComplete="off" required onChange={(event) => setRoomCode(event.target.value.replace(/\D/g, '').slice(0, 6))} />
           </>
@@ -149,39 +250,113 @@ function LanSetup({
         <input id={fieldId('password')} type="password" value={password} maxLength={128} autoComplete="off" onChange={(event) => setPassword(event.target.value)} />
         {error && <KaraokeErrorNotice error={error} onDismiss={() => setError(null)} />}
         <button className="zenix-karaoke-primary" type="submit" disabled={waiting || pending || !canSubmit}>
-          {waiting ? '等待房主批准' : pending ? '正在连接…' : host ? '创建房间' : '申请加入'}
+          {waiting ? '等待房主批准' : pending ? '正在连接…' : host ? '创建房间' : recognizedInvite ? '直接加入房间' : '申请加入'}
         </button>
       </form>
     </section>
   );
 }
 
-function InviteDetails({invite, roomCode, onCopy}: {
+function InviteDetails({invite, roomCode, hostName, onCopy}: {
   invite: NonNullable<DesktopKaraokeLanProps['invite']>;
   roomCode: string;
+  hostName?: string;
   onCopy?: DesktopKaraokeLanProps['onCopyInvite'];
 }) {
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [copiedMode, setCopiedMode] = useState<'link' | 'message' | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const safeIndex = selectedIndex < invite.addresses.length ? selectedIndex : 0;
+  const activeAddress = invite.addresses[safeIndex];
+  const endpoint = activeAddress ? extractKaraokeEndpoint(activeAddress) : '';
+  const inviteLink = useMemo(() => {
+    if (!activeAddress) return '';
+    try {
+      return formatKaraokeInviteLink(activeAddress, roomCode);
+    } catch {
+      return activeAddress;
+    }
+  }, [activeAddress, roomCode]);
+
+  const copyPayload = async (mode: 'link' | 'message') => {
+    if (!activeAddress || !onCopy) return;
+    const payload = mode === 'link'
+      ? inviteLink
+      : formatKaraokeInviteMessage(activeAddress, roomCode, {hostName, passwordRequired: invite.passwordRequired});
+    try {
+      await onCopy(payload);
+      setCopiedMode(mode);
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => setCopiedMode(null), 2000);
+    } catch {
+      setCopiedMode(null);
+    }
+  };
+
   return (
     <section className="zenix-karaoke-lan-invite" aria-label="房间连接地址">
-      <strong>局域网连接地址</strong>
-      {invite.addresses.length > 0 ? (
-        <ul>
-          {invite.addresses.map((address) => {
-            const endpoint = address.split('#', 1)[0];
-            return (
-              <li key={address}>
-                <code>{endpoint}</code>
-                {onCopy && (
-                  <button type="button" aria-label={`复制连接信息 ${endpoint}`} onClick={() => void onCopy(formatKaraokeInviteText(address, roomCode))}>
-                    <Copy aria-hidden="true" />复制邀请
+      <div className="zenix-karaoke-lan-invite-head">
+        <strong>房间邀请信息与链接</strong>
+        <span className="zenix-karaoke-invite-code">房号 {roomCode}</span>
+      </div>
+      {invite.addresses.length > 0 && activeAddress ? (
+        <>
+          {invite.addresses.length > 1 && (
+            <div className="zenix-karaoke-invite-endpoints" role="group" aria-label="选择局域网地址">
+              {invite.addresses.map((address, index) => {
+                const label = extractKaraokeEndpoint(address);
+                return (
+                  <button
+                    key={address}
+                    type="button"
+                    aria-pressed={index === safeIndex}
+                    onClick={() => setSelectedIndex(index)}
+                  >
+                    {label}
                   </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                );
+              })}
+            </div>
+          )}
+          <div className="zenix-karaoke-invite-meta">
+            <span>局域网地址</span>
+            <code>{endpoint}</code>
+          </div>
+          <label className="zenix-karaoke-invite-link-box">
+            <span>可转发邀请链接（对方粘贴到「加入房间」即可直接加入）</span>
+            <input
+              type="text"
+              readOnly
+              value={inviteLink}
+              aria-label="可复制的 K 歌房间邀请链接"
+              onFocus={(event) => event.currentTarget.select()}
+              onClick={(event) => event.currentTarget.select()}
+            />
+          </label>
+          {onCopy && (
+            <div className="zenix-karaoke-invite-actions">
+              <button
+                type="button"
+                className="zenix-karaoke-primary"
+                aria-label={`复制连接信息 ${endpoint}`}
+                onClick={() => void copyPayload('link')}
+              >
+                {copiedMode === 'link' ? <Check aria-hidden="true" /> : <Link2 aria-hidden="true" />}
+                {copiedMode === 'link' ? '已复制链接' : '复制邀请链接'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void copyPayload('message')}
+              >
+                {copiedMode === 'message' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+                {copiedMode === 'message' ? '已复制转发文案' : '复制转发文案'}
+              </button>
+            </div>
+          )}
+        </>
       ) : <p>没有找到可用的局域网地址。</p>}
-      {invite.passwordRequired && <small>加入时需要房间口令。</small>}
+      {invite.passwordRequired && <small>该房间已设置口令，请另外告知朋友口令。</small>}
     </section>
   );
 }
@@ -314,7 +489,7 @@ export default function DesktopKaraokePage({
     && (phase !== 'loading' || lan);
   const canSetSide = room?.status === 'lobby' || room?.status === 'results';
   const activeRound = room?.status === 'countdown' || room?.status === 'singing' || room?.status === 'paused';
-  const inviteDetails = isHost && invite && room && <InviteDetails invite={invite} roomCode={room.roomCode} onCopy={onCopyInvite} />;
+  const inviteDetails = isHost && invite && room && <InviteDetails invite={invite} roomCode={room.roomCode} hostName={viewer?.displayName} onCopy={onCopyInvite} />;
 
   return (
     <KaraokePageFrame

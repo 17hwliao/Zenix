@@ -52,7 +52,7 @@ export function useMusicSearch(query: string, active: boolean, localTracks: Trac
   const submit = useCallback(() => { setSearchText(keyword); setAttempt(value => value + 1); }, [keyword]);
 
   useEffect(() => {
-    if (!active || !sourcesLoaded) return;
+    if (!active || !sourcesLoaded || searchText !== keyword) return;
     const token = ++serial.current;
     const controller = new AbortController(); searchAbort.current = controller;
     const initial = Object.fromEntries(enabled.map(source => [source.id, { items: [], nextCursor: null, loading: Boolean(searchText), error: '' }])) as Record<string, SearchPage>;

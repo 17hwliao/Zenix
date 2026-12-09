@@ -29,13 +29,16 @@ public final class PlaybackService extends MediaSessionService {
     private final MusicEqualizer equalizer=new MusicEqualizer();private boolean equalizerApplied;private String equalizerError="";
     private ExoPlayer player; private MediaSession session; private SimpleCache cache;
     private final Handler main=new Handler(Looper.getMainLooper());
-    private final ExecutorService resolver=Executors.newSingleThreadExecutor();
+    private static ExecutorService newResolutionExecutor(){return new ThreadPoolExecutor(0,4,30,TimeUnit.SECONDS,new SynchronousQueue<>(),new ThreadPoolExecutor.AbortPolicy());}
+    private final ExecutorService resolver=newResolutionExecutor();
+    private final ExecutorService cacheExecutor=Executors.newSingleThreadExecutor();
     private ZenixRuntime runtime; private JSONArray queue=new JSONArray(); private int index=-1;
     private JSONObject track,activity,error; private String repeat="all",quality="high";private boolean shuffle,readyRecorded,cacheEnabled=true;private volatile long generation;private volatile boolean wanted;
     private Set<String> attempted=new HashSet<>();private JSONObject resolution;
     private final Set<String> skippedReplacements=new HashSet<>();
     private DataSource.Factory http;
     private Future<?> resolutionTask;
+    private MusicSources.PlaybackResolution resolutionScope;
     private boolean loadingForeground;
     private PowerManager.WakeLock sourceWake;
     private boolean playbackEstablished;
@@ -62,7 +65,7 @@ public final class PlaybackService extends MediaSessionService {
         resetShuffle();if(track!=null)rememberShuffle(track.optString("id"));
         budget=new CacheBudget(saved.optLong("cacheLimitMiB",512)*1024*1024,key->NetworkPreferences.pinned(runtime.store,key));
         cache=new SimpleCache(new File(getCacheDir(),"audio"),budget,new StandaloneDatabaseProvider(this));
-        resolver.execute(()->{try{pruneCacheMappings(null,null);}catch(Exception ignored){}});
+        cacheExecutor.execute(()->{try{pruneCacheMappings(null,null);}catch(Exception ignored){}});
         http=new OkHttpDataSource.Factory(SourceHttp.client(null,10000)).setUserAgent("Zenix Android");
         cacheFactory=new CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(http).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
         // Audio-only streaming: bound allocator growth; disk cache is independent.
@@ -72,13 +75,14 @@ public final class PlaybackService extends MediaSessionService {
         player.addListener(new Player.Listener() {
             @Override public void onAudioSessionIdChanged(int id){try{equalizerApplied=equalizer.apply(id,runtime.store.object("audioSettings"));equalizerError="";}catch(Exception failure){equalizerError="此设备无法应用均衡器："+Json.message(failure);equalizerApplied=false;}runtime.emit();}
             @Override public void onPlaybackStateChanged(int state) {
+                if(state==Player.STATE_READY&&rejectShortAudio())return;
                 if(state==Player.STATE_ENDED&&practiceStart>=0&&track!=null&&practiceTrack.equals(track.optString("id"))){player.seekTo((long)(practiceStart*1000));if(wanted)player.play();return;}
-                if(state==Player.STATE_READY) {finishLoading();resumePosition=0;activity=null;error=null;if(roaming!=null&&wanted)roaming.ready(track);if(!readyRecorded&&wanted&&track!=null){readyRecorded=true;JSONObject value=Json.copy(track);resolver.execute(() -> {try{runtime.store.personal("record",Json.obj("track",value));runtime.emit();}catch(Exception ignored){}});} }
+                if(state==Player.STATE_READY) {finishLoading();resumePosition=0;activity=null;error=null;if(roaming!=null&&wanted)roaming.ready(track);if(!readyRecorded&&wanted&&track!=null){readyRecorded=true;JSONObject value=Json.copy(track);cacheExecutor.execute(() -> {try{runtime.store.personal("record",Json.obj("track",value));runtime.emit();}catch(Exception ignored){}});} }
                 else if(state==Player.STATE_BUFFERING){activity=Json.obj("phase","buffering","message",resolution!=null&&resolution.optString("cacheHit").equals("complete")?"正在读取本地音频缓存":"音频正在缓冲"+(resolution==null?"":" · "+resolution.optString("providerName")),"startedAt",activityStartedAt());if(wanted){beginRecovery();beginLoading();}}
-                else if(state==Player.STATE_ENDED) {accountListening();flushListening(false);if(roaming!=null&&roaming.isActive())roaming.next(true);else if(repeat.equals("one")){listenSeconds=0;countedPlay=false;if(resolution!=null&&!resolution.optString("cacheHit").equals("complete")&&cacheStatus().equals("complete")){JSONObject local=Json.copy(resolution);Json.put(local,"cacheHit","complete");start(local,generation);}else{player.seekTo(0);player.play();}}else advance(1); }
+                else if(state==Player.STATE_ENDED) {accountListening();flushListening(false);if(repeat.equals("one")){listenSeconds=0;countedPlay=false;replayRoamingCurrent();}else if(roaming!=null&&roaming.isActive())roaming.next(true);else advance(1); }
                 runtime.emit();
             }
-            @Override public void onIsPlayingChanged(boolean playing) {schedulePracticeTick();if(playing){skippedReplacements.clear();playbackEstablished=true;finishLoading();runtime.sources.playbackReady(track,resolution);if(resolution!=null&&resolution.has("replacementKey")){JSONObject selected=Json.copy(track);String key=resolution.optString("replacementKey");resolver.execute(()->{try{new PlaylistReplacement(runtime.store,runtime.sources).played(selected,key);runtime.emit();}catch(Exception ignored){}});}}accountListening();listening=playing;listenClock=SystemClock.elapsedRealtime();if(!playing)flushListening(false);if(roaming!=null)roaming.playingChanged(playing);MusicWidget.updateAll(PlaybackService.this);runtime.emit();}
+            @Override public void onIsPlayingChanged(boolean playing) {schedulePracticeTick();if(playing){skippedReplacements.clear();playbackEstablished=true;finishLoading();runtime.sources.playbackReady(track,resolution);if(resolution!=null&&resolution.has("replacementKey")){JSONObject selected=Json.copy(track);String key=resolution.optString("replacementKey");cacheExecutor.execute(()->{try{new PlaylistReplacement(runtime.store,runtime.sources).played(selected,key);runtime.emit();}catch(Exception ignored){}});}}accountListening();listening=playing;listenClock=SystemClock.elapsedRealtime();if(!playing)flushListening(false);if(roaming!=null)roaming.playingChanged(playing);MusicWidget.updateAll(PlaybackService.this);runtime.emit();}
             @Override public void onPlayerError(PlaybackException failure) {
                 if(!wanted)return;
                 if(track!=null&&!track.optString("source").equals("local")&&wanted){runtime.sources.playbackFailed(resolution,failure.errorCode>=2000&&failure.errorCode<3000);if(player.getCurrentPosition()>0)resumePosition=player.getCurrentPosition();discardFailedCache();beginRecovery();resolveNext(generation);}
@@ -155,24 +159,34 @@ public final class PlaybackService extends MediaSessionService {
     }
     private long activityStartedAt(){return activity==null||activity.optString("phase").equals("failed")?System.currentTimeMillis():activity.optLong("startedAt",System.currentTimeMillis());}
     private void beginRecovery(){if(playbackEstablished){attempted=new HashSet<>();attempted.add("cache");playbackEstablished=false;}}
+    private boolean rejectShortAudio(){
+        double expected=track==null?0:track.optDouble("duration");long actual=player.getDuration();
+        if(!wanted||track==null||!track.optString("source").equals("custom")||!Double.isFinite(expected)||expected<60||actual<=0||actual>=Math.min(35000,expected*350))return false;
+        player.pause();discardFailedCache();player.stop();player.clearMediaItems();resumePosition=0;playbackEstablished=false;
+        attempted.add("cache");runtime.sources.playbackFailed(resolution,false);cancelResolution();resolveNext(generation);return true;
+    }
     private void discardFailedCache(){
         if(resolution==null||resolution.optString("cacheKey").isEmpty()||!resolution.optString("cacheHit").equals("complete")&&!cacheStatus().equals("complete"))return;
         String key=resolution.optString("cacheKey");long token=generation;
-        resolver.execute(()->{if(token==generation&&!clearingCache)try{cache.removeResource(key);}catch(Exception ignored){}});
+        cacheExecutor.execute(()->{if(token==generation&&!clearingCache)try{cache.removeResource(key);}catch(Exception ignored){}});
     }
     private void resolveNext(long token) {
         if(token!=generation||track==null)return;JSONObject current=Json.copy(track);Set<String> failures=attempted;
         activity=Json.obj("phase","cache","message","正在查找本地缓存","startedAt",activityStartedAt());runtime.emit();
         beginLoading();
         final String requestedQuality=quality;
-        resolutionTask=resolver.submit(() -> {
+        final MusicSources.PlaybackResolution scope=runtime.sources.newPlaybackResolution();resolutionScope=scope;
+        try{resolutionTask=resolver.submit(() -> {
             try {
-                if(token!=generation||!wanted)return;
+                scope.run(()->{
+                if(token!=generation||!wanted)return null;
                 JSONObject cached=failures.contains("cache")?null:reusableCache(current);if(cached!=null)failures.add("cache");if(cached==null||!cached.optString("cacheHit").equals("complete"))NetworkPreferences.require(this,runtime.store,"audio");JSONObject result=cached!=null?cached:new PlaylistReplacement(runtime.store,runtime.sources).resolve(current,failures,requestedQuality,(phase,message)->main.post(() -> {if(token==generation&&wanted){activity=Json.obj("phase",phase,"message",message,"startedAt",activityStartedAt());runtime.emit();}}),()->token!=generation||!wanted||Thread.currentThread().isInterrupted());
                 if(result.has("replacementKey"))failures.add("replacement-active");
                 main.post(() -> {if(token==generation&&wanted)start(result,token);});
+                return null;});
             } catch(Exception e){main.post(() -> {if(token==generation&&wanted){if(e instanceof PlaylistReplacement.Unavailable&&skipUnavailableReplacement())return;wanted=false;finishLoading();activity=Json.obj("phase","failed","message",e instanceof PlaylistReplacement.Unavailable?"当前队列没有可播放的歌曲，请更换音乐源后重试":"资源暂不可用，请更换音乐源或重试","detail",SourceDiagnostics.reason(e),"startedAt",activityStartedAt());error=Json.obj("message",SourceDiagnostics.reason(e)+"，请重试或更换音乐源");if(roaming!=null&&roaming.isActive())roaming.failed();runtime.emit();}});}
-        });
+            finally{scope.close();}
+        });}catch(RejectedExecutionException busy){scope.close();resolutionScope=null;wanted=false;finishLoading();activity=null;error=Json.obj("message","先前连接仍在退出，请稍后重试");runtime.emit();}
     }
     private boolean skipUnavailableReplacement(){
         if(track==null)return false;skippedReplacements.add(track.optString("id"));
@@ -216,6 +230,12 @@ public final class PlaybackService extends MediaSessionService {
         }
         return null;
     }
+    JSONObject completeKaraokeCache(JSONObject song,boolean exactRecording){
+        JSONObject saved=exactRecording?completeKaraokeCache(song):completePreviewCache(song);
+        if(saved==null)saved=reusableCache(song);
+        if(saved!=null&&exactRecording){JSONObject recording=saved.optJSONObject("playbackRecording");if(recording==null||!runtime.sources.currentRecordingKey(song).equals(runtime.sources.persistedRecordingKey(recording)))return null;}
+        return saved;
+    }
     private String cacheStatus(){if(track==null)return "none";boolean local=track.optString("source").equals("local");String key=resolution==null?"":resolution.optString("cacheKey"),url=resolution==null?"":resolution.optString("url");if(url.toLowerCase(Locale.ROOT).contains(".m3u8"))return "stream";if(cache==null||key.isEmpty())return AudioCachePlan.status(cacheEnabled,local,url.toLowerCase(Locale.ROOT).contains(".m3u8"),0,-1,false);long length=ContentMetadata.getContentLength(cache.getContentMetadata(key));return AudioCachePlan.status(cacheEnabled,local,false,cache.getCachedBytes(key,0,Long.MAX_VALUE),length,length>0&&cache.isCached(key,0,length));}
     private void start(JSONObject result,long token) {
         if(token!=generation)return;if(practiceStart>=0&&(!track.optString("playbackProviderId").equals(result.optString("providerId"))||!track.optString("replacementPlayback").equals(result.optString("replacementKey")))){practiceStart=-1;practiceEnd=-1;practiceTrack="";player.setPlaybackSpeed(1);schedulePracticeTick();}resolution=result;http=new OkHttpDataSource.Factory(SourceHttp.playbackClient(result.optJSONArray("mediaHosts"),result.optBoolean("allowHttp"))).setUserAgent("Zenix Android").setDefaultRequestProperties(headers(result.optJSONObject("headers")));cacheFactory.setUpstreamDataSourceFactory(http);
@@ -233,7 +253,7 @@ public final class PlaybackService extends MediaSessionService {
         player.setMediaSource(mediaFactory.createMediaSource(item.build()));if(resumePosition>0)player.seekTo(resumePosition);player.prepare();if(wanted)player.play();runtime.emit();
         if(cacheEnabled&&result.has("cacheKey")&&!track.optString("source").equals("local")&&!result.optString("url").toLowerCase(Locale.ROOT).contains(".m3u8")){
             JSONObject copy=Json.copy(result);String id=track.optString("id");long epoch=cacheEpoch;Json.put(copy,"cachedAt",System.currentTimeMillis());if(result.has("replacementKey"))Json.put(copy,"cachePlaylistId",track.optString("playlistId"));
-            resolver.execute(() -> {try{synchronized(this){if(epoch==cacheEpoch&&!clearingCache)pruneCacheMappings(id,copy);}}catch(Exception ignored){}});
+        cacheExecutor.execute(() -> {try{synchronized(this){if(epoch==cacheEpoch&&!clearingCache)pruneCacheMappings(id,copy);}}catch(Exception ignored){}});
         }
     }
     static CacheDataSource.Factory audioCacheSource(SimpleCache cache,DataSource.Factory upstream,boolean complete){
@@ -242,8 +262,18 @@ public final class PlaybackService extends MediaSessionService {
         return factory;
     }
     SimpleCache offlineCache(){return cache;}
+    boolean canPrepareRoaming(){return !clearingCache&&cacheEnabled&&cache!=null;}
+    boolean canNetworkRoaming(){try{NetworkPreferences.require(this,runtime.store,"preload");NetworkPreferences.require(this,runtime.store,"audio");return true;}catch(Exception blocked){return false;}}
+    String roamingQuality(){return quality;}
+    boolean isRoamingRepeatOne(){return repeat.equals("one");}
+    void replayRoamingCurrent(){
+        if(track==null)return;wanted=true;
+        if(resolution!=null&&!resolution.optString("cacheHit").equals("complete")&&cacheStatus().equals("complete")){
+            JSONObject local=Json.copy(resolution);Json.put(local,"cacheHit","complete");start(local,generation);
+        }else{player.seekTo(0);player.play();}
+    }
     CacheBudget offlineBudget(){return budget;}
-    Future<?> offlineRemember(JSONObject song,JSONObject result){final JSONObject value=Json.copy(result);final String id=song.optString("id");final long epoch=cacheEpoch;Json.put(value,"cachedAt",System.currentTimeMillis());if(value.has("replacementKey"))Json.put(value,"cachePlaylistId",song.optString("playlistId"));return resolver.submit(()->{try{synchronized(this){if(epoch!=cacheEpoch||clearingCache)throw new IllegalStateException("缓存状态已变化");pruneCacheMappings(id,value);}runtime.emit();}catch(Exception failure){throw new CompletionException(failure);}});}
+    Future<?> offlineRemember(JSONObject song,JSONObject result){final JSONObject value=Json.copy(result);final String id=song.optString("id");final long epoch=cacheEpoch;Json.put(value,"cachedAt",System.currentTimeMillis());if(value.has("replacementKey"))Json.put(value,"cachePlaylistId",song.optString("playlistId"));return cacheExecutor.submit(()->{try{synchronized(this){if(epoch!=cacheEpoch||clearingCache)throw new IllegalStateException("缓存状态已变化");pruneCacheMappings(id,value);}runtime.emit();}catch(Exception failure){throw new CompletionException(failure);}});}
     // The audio cache evicts files independently. Never retain an ever-growing
     // JSON index (including old signed URLs/headers) for already evicted audio.
     private synchronized void pruneCacheMappings(String id,JSONObject latest)throws Exception {
@@ -272,7 +302,7 @@ public final class PlaybackService extends MediaSessionService {
     private void refillShuffle(){List<String> ids=new ArrayList<>();for(int i=0;i<queue.length();i++){String id=queue.optJSONObject(i).optString("id");if(i!=index)ids.add(id);}if(ids.isEmpty()&&index>=0)ids.add(queue.optJSONObject(index).optString("id"));Collections.shuffle(ids);shuffleDeck.clear();shuffleDeck.addAll(ids);}
     private void resetShuffle(){shuffleHistory.clear();shufflePosition=-1;refillShuffle();}
     private void rememberShuffle(String id){shuffleDeck.remove(id);if(shufflePosition>=0&&shuffleHistory.get(shufflePosition).equals(id))return;while(shuffleHistory.size()>shufflePosition+1)shuffleHistory.remove(shuffleHistory.size()-1);shuffleHistory.add(id);if(shuffleHistory.size()>300)shuffleHistory.remove(0);shufflePosition=shuffleHistory.size()-1;}
-    private void cancelResolution(){if(resolutionTask!=null&&!resolutionTask.isDone()){resolutionTask.cancel(true);runtime.sources.cancelPlayback();}resolutionTask=null;finishLoading();}
+    private void cancelResolution(){MusicSources.PlaybackResolution scope=resolutionScope;resolutionScope=null;if(scope!=null)scope.close();if(resolutionTask!=null)resolutionTask.cancel(true);resolutionTask=null;finishLoading();}
     private void beginLoading(){loadingForeground=true;try{if(!sourceWake.isHeld())sourceWake.acquire();showLoadingNotification();}catch(Exception failure){loadingForeground=false;if(sourceWake.isHeld())sourceWake.release();error=Json.obj("message","后台加载保护未开启："+Json.message(failure));}}
     private PendingIntent notificationAction(String action,int request){return PendingIntent.getService(this,request,new Intent(this,PlaybackService.class).setAction(action).putExtra("zenix.control",notificationNonce),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);}
     private void showLoadingNotification(){
@@ -339,7 +369,7 @@ public final class PlaybackService extends MediaSessionService {
     void volume(double value)throws Exception{if(!Double.isFinite(value))throw new Exception("音量无效");player.setVolume((float)Math.max(0,Math.min(1,value)));if(previewPlayer!=null)previewPlayer.setVolume(player.getVolume());runtime.emit();}
     void mode(JSONObject args){repeat=args.optString("repeat",repeat);if(!Set.of("off","all","one").contains(repeat))repeat="all";boolean oldShuffle=shuffle;shuffle=args.optBoolean("shuffle",shuffle);if(oldShuffle!=shuffle){resetShuffle();if(track!=null)rememberShuffle(track.optString("id"));}quality=args.optString("quality",quality);try{persist();}catch(Exception ignored){}runtime.emit();}
     void remove(String id)throws Exception {if(roaming!=null&&roaming.isActive()){if(track!=null&&track.optString("id").equals(id))roaming.next(false);return;}JSONArray next=new JSONArray();int old=index;boolean autoPlay=wanted;for(int i=0;i<queue.length();i++)if(!queue.getJSONObject(i).optString("id").equals(id))next.put(queue.get(i));else if(i<index)index--;boolean wasCurrent=track!=null&&track.optString("id").equals(id);queue=next;shuffleDeck.remove(id);if(wasCurrent){if(queue.length()>0)select(Math.min(old,queue.length()-1),autoPlay);else{generation++;cancelResolution();resumePosition=0;player.stop();player.clearMediaItems();track=null;index=-1;wanted=false;activity=null;}}persist();runtime.emit();}
-    void configureCache(JSONObject args)throws Exception {boolean changed=cacheEnabled!=args.optBoolean("enabled",cacheEnabled);cacheEnabled=args.optBoolean("enabled",cacheEnabled);int limit=Math.max(64,Math.min(4096,args.optInt("limitMiB",runtime.store.integer("cacheLimitMiB",512))));runtime.store.enqueue(Json.obj("cacheEnabled",cacheEnabled,"cacheLimitMiB",limit));runtime.work.execute(()->{budget.setLimit(cache,limit*1024L*1024L);runtime.sources.pruneMetadata();resolver.execute(()->{try{pruneCacheMappings(null,null);}catch(Exception ignored){}});runtime.emit();});if(changed&&resolution!=null&&player.getPlaybackState()!=Player.STATE_IDLE){long position=player.getCurrentPosition();start(Json.copy(resolution),generation);player.seekTo(position);}runtime.emit();}
+    void configureCache(JSONObject args)throws Exception {boolean changed=cacheEnabled!=args.optBoolean("enabled",cacheEnabled);cacheEnabled=args.optBoolean("enabled",cacheEnabled);int limit=Math.max(64,Math.min(4096,args.optInt("limitMiB",runtime.store.integer("cacheLimitMiB",512))));runtime.store.enqueue(Json.obj("cacheEnabled",cacheEnabled,"cacheLimitMiB",limit));runtime.work.execute(()->{budget.setLimit(cache,limit*1024L*1024L);runtime.sources.pruneMetadata();cacheExecutor.execute(()->{try{pruneCacheMappings(null,null);}catch(Exception ignored){}});runtime.emit();});if(changed&&resolution!=null&&player.getPlaybackState()!=Player.STATE_IDLE){long position=player.getCurrentPosition();start(Json.copy(resolution),generation);player.seekTo(position);}runtime.emit();}
     void clearCache(java.util.function.Consumer<Exception> completed)throws Exception {
         if(clearingCache||player.isPlaying()||wanted)throw new Exception("请先暂停播放再清理缓存");
         clearingCache=true;cacheEpoch++;generation++;cancelResolution();player.stop();activity=null;runtime.emit();
@@ -350,7 +380,7 @@ public final class PlaybackService extends MediaSessionService {
     boolean isActuallyPlaying(){return player!=null&&player.isPlaying();}
     double currentDuration(){long duration=player==null?0:player.getDuration();return duration>0?duration/1000.0:track==null?0:track.optDouble("duration");}
     void waitForRoaming(){generation++;cancelResolution();wanted=false;activity=null;error=null;player.stop();runtime.emit();}
-    void playRoaming(JSONObject song){JSONArray before=roaming.previousSongs(song.optString("id")),after=roaming.followingSongs(song.optString("id"));queue=new JSONArray();for(int i=0;i<before.length();i++)queue.put(before.optJSONObject(i));int at=queue.length();queue.put(PrivateStore.cleanTrack(song));for(int i=0;i<after.length();i++)queue.put(after.optJSONObject(i));repeat="off";shuffle=false;select(at);}
+    void playRoaming(JSONObject song){JSONArray before=roaming.previousSongs(song.optString("id")),after=roaming.followingSongs(song.optString("id"));queue=new JSONArray();for(int i=0;i<before.length();i++)queue.put(before.optJSONObject(i));int at=queue.length();queue.put(PrivateStore.cleanTrack(song));for(int i=0;i<after.length();i++)queue.put(after.optJSONObject(i));shuffle=false;select(at);}
     void syncRoamingHistory(JSONArray before,JSONArray after){if(track==null)return;queue=new JSONArray();for(int i=0;i<before.length();i++)queue.put(before.optJSONObject(i));index=queue.length();queue.put(PrivateStore.queueTrack(track));for(int i=0;i<after.length();i++)queue.put(after.optJSONObject(i));try{persist();}catch(Exception ignored){}runtime.emit();}
     void leaveRoaming(){generation++;attempted=new HashSet<>();queue=track==null?new JSONArray():Json.array(PrivateStore.cleanTrack(track));index=track==null?-1:0;repeat="off";try{persist();}catch(Exception ignored){}if(wanted&&track!=null&&player.getPlaybackState()==Player.STATE_IDLE)resolveNext(generation);}
     private void persist() throws Exception{runtime.store.enqueue(Json.obj("queue",queue,"queueIndex",index,"repeat",repeat,"shuffle",shuffle,"quality",quality));}
@@ -360,5 +390,5 @@ public final class PlaybackService extends MediaSessionService {
     private void accountListening(){long now=SystemClock.elapsedRealtime();double seconds=Math.min(5,Math.max(0,(now-listenClock)/1000.0));listenClock=now;if(!listening||listenedTrack==null||seconds<=0)return;listenSeconds+=seconds;pendingSeconds+=seconds;double duration=currentDuration();double threshold=duration>0?Math.min(30,duration/2):30;boolean count=!countedPlay&&listenSeconds>=threshold;if(count)countedPlay=true;if(pendingSeconds>=10||count)flushListening(count);}
     private void flushListening(boolean count){if(listenedTrack==null||pendingSeconds<=0&&!count)return;JSONObject song=Json.copy(listenedTrack);double seconds=pendingSeconds;pendingSeconds=0;long at=System.currentTimeMillis();runtime.work.execute(()->{try{runtime.companion.stats.record(song,seconds,count?1:0,at);runtime.companion.statsError="";}catch(Exception error){runtime.companion.statsError="聆听记录保存失败："+Json.message(error);}});}
     @Override public void onTaskRemoved(Intent rootIntent){if(!wanted&&!isPlaybackOngoing())stopSelf();}
-    @Override public void onDestroy(){accountListening();flushListening(false);main.removeCallbacks(listeningTick);main.removeCallbacks(practiceTick);stopPreview(false);if(roaming!=null)roaming.close();generation++;cancelResolution();resolver.shutdownNow();runtime.detach(this);if(session!=null)session.release();equalizer.close();if(player!=null)player.release();if(cache!=null)cache.release();MusicWidget.updateAll(this);super.onDestroy();}
+    @Override public void onDestroy(){accountListening();flushListening(false);main.removeCallbacks(listeningTick);main.removeCallbacks(practiceTick);stopPreview(false);if(roaming!=null)roaming.close();generation++;cancelResolution();resolver.shutdownNow();cacheExecutor.shutdownNow();runtime.detach(this);if(session!=null)session.release();equalizer.close();if(player!=null)player.release();if(cache!=null)cache.release();MusicWidget.updateAll(this);super.onDestroy();}
 }

@@ -70,13 +70,17 @@ class SourceRunner {
     } catch (error) { this.destroy(); throw error; }
     finally { clearTimeout(timer); this.starting = false; }
   }
-  async invoke(method, payload, settings = {}) {
+  async invoke(method, payload, settings = {},signal) {
+    signal?.throwIfAborted();
     if (this.destroyed || !this.window) throw new Error('音乐源尚未启动');
     if (this.pending.size >= 8) throw new Error('音乐源调用并发过多');
     const id = randomUUID();
     return new Promise((resolve, reject) => {
-      const timer = this.stateDriven?undefined:setTimeout(() => { this.pending.delete(id); reject(new Error(`${method} 请求超时`)); this.destroy(); }, method === 'search' ? 11000 : 15000);
-      this.pending.set(id, { resolve: value => { clearTimeout(timer); resolve(value); }, reject: error => { clearTimeout(timer); reject(error); } });
+      const clear = () => { clearTimeout(timer);signal?.removeEventListener('abort',abort); };
+      const abort = () => { const pending=this.pending.get(id);this.pending.delete(id);pending?.reject(signal.reason || new Error('音乐源请求已取消')); };
+      const timer = this.stateDriven?undefined:setTimeout(() => { const pending=this.pending.get(id);this.pending.delete(id);pending?.reject(new Error(`${method} 请求超时`));if(this.leases<=1&&!this.pending.size)this.destroy(); }, method === 'search' ? 11000 : 15000);
+      this.pending.set(id, { resolve: value => { clear(); resolve(value); }, reject: error => { clear(); reject(error); } });
+      signal?.addEventListener('abort',abort,{once:true});
       this.window.webContents.send('source:invoke', { id, method, payload, settings });
     });
   }

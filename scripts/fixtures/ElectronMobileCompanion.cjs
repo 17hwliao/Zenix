@@ -125,6 +125,8 @@ app.whenReady().then(async () => {
   assert(homeSurface.backgroundRect.left<=0&&homeSurface.backgroundRect.top<=0&&homeSurface.backgroundRect.right>=homeSurface.viewport.width-.5&&homeSurface.backgroundRect.bottom>=homeSurface.viewport.height-.5,'the mobile background fills the complete viewport: '+JSON.stringify(homeSurface));
   const initial = await assertGrounded('initial mobile playback');
   assert.equal(initial.conversationOpen, false, 'the mobile companion is visible while chat starts closed');
+  await sleep(3800);const walking=await measure();
+  assert(Math.abs(walking.character.left-initial.character.left)>5,'companion wakes after initial surface measurement and walks');
 
   const output = path.resolve('release/regression');
   await fs.mkdir(output, { recursive: true });
@@ -153,8 +155,27 @@ app.whenReady().then(async () => {
   await wait('!document.querySelector(".mobile-sheet")');
   await assertAssistantAvailable('bottom sheet close');
 
-  await evaluate('document.querySelector(".assistant-corner-character").click()');
+  await evaluate('document.querySelector(".assistant-corner-hitbox").click()');
   await wait('!!document.querySelector(".assistant-chat")');
+  for(const width of [430,390,360,320]){
+    await resize(width,740);await sleep(150);await assertGrounded('chat at '+width);
+    const pocket=await evaluate(`(()=>{const panel=document.querySelector('.assistant-chat'),character=document.querySelector('.assistant-corner-character'),r=panel.getBoundingClientRect(),c=character.getBoundingClientRect();return{left:r.left,right:r.right,top:r.top,bottom:r.bottom,height:r.height,characterTop:c.top,focus:document.activeElement?.tagName,settings:!!panel.querySelector('.assistant-preferences')};})()`);
+    assert(pocket.left>=0&&pocket.right<=width+1&&pocket.top>=0&&pocket.height<=381,'compact chat fits '+width+': '+JSON.stringify(pocket));
+    assert(pocket.bottom<=pocket.characterTop+1,'chat clears walking lane at '+width);
+    assert.notEqual(pocket.focus,'TEXTAREA','opening chat does not force the phone keyboard');
+    assert.equal(pocket.settings,false,'connection settings stay outside the mobile chat pocket');
+    const controls=await evaluate(`(()=>{const panel=document.querySelector('.assistant-chat').getBoundingClientRect();return [...document.querySelectorAll('.assistant-chat .zenix-chat-input textarea,.assistant-chat .zenix-chat-compose-actions button,.assistant-chat>.assistant-hold-voice')].map(n=>{const r=n.getBoundingClientRect();return{label:n.getAttribute('aria-label')||n.textContent,inside:r.top>=panel.top&&r.bottom<=panel.bottom&&r.left>=panel.left&&r.right<=panel.right,height:r.height};});})()`);
+    assert(controls.every(control=>control.inside&&control.height>=43),'composer and voice controls fully visible at '+width+': '+JSON.stringify(controls));
+    const layout=await evaluate(`[...document.querySelectorAll('.assistant-chat,.assistant-chat>.zenix-chat-workspace,.assistant-chat .zenix-chat-toolbar,.assistant-chat .zenix-chat-feed,.assistant-chat .zenix-chat-composer,.assistant-chat .zenix-chat-input,.assistant-chat .zenix-chat-input textarea,.assistant-chat .zenix-chat-compose-actions')].map(n=>({class:n.className,height:n.getBoundingClientRect().height,display:getComputedStyle(n).display,flex:getComputedStyle(n).flex,minHeight:getComputedStyle(n).minHeight}))`);
+    assert(await evaluate('document.querySelector(".assistant-chat .zenix-chat-feed").clientHeight>=70'),'message content retains usable space at '+width+': '+JSON.stringify(layout));
+    await fs.writeFile(path.join(output,'mobile-chat-'+width+'.png'),(await window.webContents.capturePage()).toPNG());
+  }
+  await evaluate('document.querySelector(".assistant-chat [aria-label=\\"关闭语音助手\\"]").click()');
+  await wait('!document.querySelector(".assistant-chat")');
+
+  await evaluate('window.fixture.openNativeAssistant()');
+  await wait('!!document.querySelector(".assistant-chat")');
+  assert.equal(await evaluate('!!document.querySelector(".zenix-feature-workbench")'),false,'native overlay opens chat without the assistant settings workbench');
   await evaluate('document.querySelector(".assistant-chat [aria-label=\\"关闭语音助手\\"]").click()');
   await wait('!document.querySelector(".assistant-chat")');
 

@@ -78,3 +78,7 @@ export function companionChatRight(anchor:CompanionAnchor|null|undefined,panelWi
   const clamped=Math.max(margin,Math.min(x,Math.max(margin,vw-margin-actualWidth)));
   return Math.round(vw-(clamped+actualWidth));
 }
+
+/** Idle/rest never escalates into sleeping; impact cues use only supported actions. */
+export const companionRestPolicy={willSleep:false} as const;
+export function companionLandingReaction(impact:number){return impact>=520?{expression:'flustered',motion:'shiver'}:{expression:'happy',motion:'hop'};}

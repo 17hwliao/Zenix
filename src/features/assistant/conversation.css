@@ -30,14 +30,23 @@ body:has(.zenix-mobile .space-sticker.is-expanded) > .assistant-conversation.is-
   padding:0;
   border:0;
   background:transparent;
-  cursor:grab;
-  pointer-events:auto;
+  pointer-events:none;
   touch-action:none;
   user-select:none;
   -webkit-app-region:no-drag;
 }
 .assistant-conversation .assistant-corner-character:hover { background:transparent; }
-.assistant-corner-character[data-dragging=true] { cursor:grabbing; }
+/* Only the core body receives input; the positioning box and canvas pass through. */
+.assistant-conversation .assistant-corner-hitbox {
+  position:absolute;left:27%;top:20%;bottom:4%;width:46%;min-width:0;max-width:52%;
+  min-height:0;margin:0;padding:0;border:0;border-radius:44% / 28%;
+  background:transparent!important;pointer-events:auto;cursor:grab;touch-action:none;
+  transition:none!important;-webkit-app-region:no-drag;
+}
+.assistant-corner-character[data-motion=sit] .assistant-corner-hitbox{top:34%}
+.assistant-conversation .assistant-corner-hitbox[data-dragging=true]{cursor:grabbing}
+.assistant-conversation .assistant-corner-hitbox:focus-visible{outline:2px solid #b3e5ff;outline-offset:2px}
+.assistant-conversation.is-mobile .assistant-corner-character{min-width:96px}
 .assistant-corner-character .pet-portrait { display:block; position:relative; width:100%; height:100%; pointer-events:none; filter:drop-shadow(0 4px 6px #0008); }
 .assistant-corner-character .pet-portrait img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; -webkit-user-drag:none; }
 .assistant-corner-character :is(.pet-blink,.pet-brand) { display:none; }
@@ -74,9 +83,9 @@ body:has(.zenix-mobile .space-sticker.is-expanded) > .assistant-conversation.is-
 .assistant-chat>p[role=status]{margin:0 16px 8px;max-height:90px;overflow:auto;font-size:12px;line-height:1.7}
 .assistant-chat>button{margin:0 12px 8px;flex:none;font-size:12px;min-height:34px}
 .assistant-conversation .assistant-corner-character{width:clamp(76px,8vw,112px)}
-.assistant-corner-character:after{content:"拖动移动 · 点击聊天";position:absolute;left:50%;bottom:-4px;transform:translate(-50%,5px);padding:5px 9px;white-space:nowrap;font-size:10px;font-weight:400;color:#e8eae1;background:#252821eb;border:1px solid #ffffff22;border-radius:20px;opacity:0;transition:opacity .18s,transform .18s;pointer-events:none}
-.assistant-corner-character[data-chat-open=true]:after{content:"拖动移动 · 点击收起"}
-.assistant-corner-character:is(:hover,:focus-visible):after{opacity:1;transform:translate(-50%,0)}
+.assistant-corner-hitbox:after{content:"拖动移动 · 点击聊天";position:absolute;left:50%;bottom:100%;transform:translate(-50%,5px);padding:5px 9px;white-space:nowrap;font-size:10px;font-weight:400;color:#e8eae1;background:#252821eb;border:1px solid #ffffff22;border-radius:20px;opacity:0;transition:opacity .18s,transform .18s;pointer-events:none}
+.assistant-corner-hitbox[data-chat-open=true]:after{content:"拖动移动 · 点击收起"}
+.assistant-corner-hitbox:is(:hover,:focus-visible):after{opacity:1;transform:translate(-50%,0)}
 .assistant-corner-character[data-dragging=true] .pet-portrait{transform:rotate(-5deg);transition:none;filter:drop-shadow(0 4px 6px #0008)}
 .assistant-corner-character .pet-portrait{transition:transform .18s,filter .18s}
 .assistant-conversation.is-mobile{bottom:calc(100px + env(safe-area-inset-bottom));right:12px}
@@ -86,5 +95,33 @@ body:has(.zenix-mobile .space-sticker.is-expanded) > .assistant-conversation.is-
 .assistant-conversation.is-mobile .assistant-chat .zenix-chat-send{width:44px;min-height:44px}
 .assistant-conversation.is-mobile .assistant-chat .zenix-chat-attachments>div>button{width:30px;min-height:30px;padding:0}
 @media(max-height:580px){.assistant-conversation .assistant-chat{height:calc(100dvh - 130px);max-height:calc(100dvh - 130px)}.assistant-conversation{bottom:80px}.assistant-chat .assistant-conversation-header{min-height:66px;padding-top:9px;padding-bottom:8px}.assistant-conversation .assistant-chat-character{top:2px}.assistant-conversation .zenix-chat-welcome-portrait{display:none}}
-@media(prefers-reduced-motion:reduce){.assistant-conversation .assistant-chat,.assistant-conversation .assistant-corner-character .pet-portrait,.assistant-corner-character:after{animation:none!important;transition:none!important}}
+@media(prefers-reduced-motion:reduce){.assistant-conversation .assistant-chat,.assistant-conversation .assistant-corner-character .pet-portrait,.assistant-corner-hitbox:after{animation:none!important;transition:none!important}}
 .assistant-conversation[hidden]{display:none!important;pointer-events:none!important}
+
+/* A pocket above the walking lane; opening it does not summon the keyboard. */
+.assistant-conversation.is-mobile{bottom:calc(var(--assistant-ground-bottom,100px) + var(--assistant-body-height,144px) + 12px);right:12px}
+.assistant-conversation.is-mobile .assistant-chat{width:min(344px,calc(100dvw - 24px));height:min(380px,46dvh);max-height:calc(100dvh - var(--assistant-ground-bottom,100px) - var(--assistant-body-height,144px) - 32px);margin:0;border-color:#e6394640;border-radius:18px;background:#080d17}
+.assistant-conversation.is-mobile .assistant-conversation-header{min-height:54px;padding:6px 10px 6px 58px}
+.assistant-conversation.is-mobile .assistant-conversation-header>button{width:44px;min-width:44px;min-height:44px}
+.assistant-conversation.is-mobile .assistant-chat-character{top:5px;left:12px;width:34px;height:44px}
+.assistant-conversation.is-mobile .assistant-chat-character>button{width:34px;height:44px}
+.assistant-conversation.is-mobile .assistant-chat>.zenix-chat-workspace{min-height:0}
+.assistant-conversation.is-mobile .zenix-chat-welcome-portrait{display:none}
+.assistant-conversation.is-mobile .zenix-chat-empty{padding:10px 4px}
+.assistant-conversation.is-mobile .zenix-chat-empty h2{font-size:16px;margin:6px 0}
+.assistant-conversation.is-mobile .zenix-chat-empty p{font-size:12px;margin:6px 0 10px}
+.assistant-conversation.is-mobile .zenix-chat-suggestions{display:none}
+.assistant-conversation.is-mobile .assistant-hold-voice{margin:0 10px 10px;min-height:44px;touch-action:none}
+.assistant-conversation.is-mobile .assistant-chat>.assistant-hold-voice{width:calc(100% - 20px);margin:0 10px 10px}
+.assistant-conversation.is-mobile .zenix-chat-feed{min-height:0;padding:2px 12px 8px}
+.assistant-conversation.is-mobile .zenix-chat-workspace .zenix-chat-composer{margin:0 10px 8px!important;padding:6px 8px;display:grid!important;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:end}
+.assistant-conversation.is-mobile .zenix-chat-compose-actions{display:flex;align-items:center;gap:4px;margin:0;padding:0}
+.assistant-conversation.is-mobile .zenix-chat-attach{width:44px;min-width:44px;min-height:44px}
+.assistant-conversation.is-mobile .zenix-chat-attach span,.assistant-conversation.is-mobile .zenix-chat-key-hint{display:none}
+.assistant-conversation.is-mobile .zenix-chat-composer>.zenix-chat-attachments{grid-column:1/-1;max-height:72px;overflow:auto}
+.assistant-conversation.is-mobile .zenix-chat-input textarea{height:44px;min-height:44px;max-height:96px;resize:none}
+body:has(.zenix-mobile.keyboard-open) .assistant-conversation.is-mobile{bottom:12px}
+body:has(.zenix-mobile.keyboard-open) .assistant-conversation.is-mobile .assistant-chat{height:calc(100dvh - 24px);max-height:calc(100dvh - 24px)}
+body:has(.zenix-mobile.keyboard-open) .assistant-conversation.is-mobile .assistant-hold-voice{display:none}
+
+.assistant-conversation.is-mobile .assistant-corner-hitbox{min-width:44px}

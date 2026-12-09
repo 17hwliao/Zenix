@@ -16,11 +16,13 @@ const subscribe = (callback: () => void) => {
   if (listeners.size === 1) {
     const current = ++generation;
     let nativeEvents = 0;
+    let readRevision = 0;
     // A read that started before a newer native event must not override it.
     const readNative = () => {
+      const revision = ++readRevision;
       const seen = nativeEvents;
       void window.yzqxy?.window?.isVisible?.().then(visible => {
-        if (generation === current && nativeEvents === seen) nativeVisibility(visible);
+        if (generation === current && nativeEvents === seen && revision === readRevision) nativeVisibility(visible);
       }).catch(() => {});
     };
     const onDocumentVisibilityChange = () => {

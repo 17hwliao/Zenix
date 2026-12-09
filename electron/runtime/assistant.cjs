@@ -1,5 +1,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const schemes = ['aurora','crimson','claude','qwen','minimax','harness','chatgpt'];
+const scheme = value => schemes.includes(value) ? value : 'aurora';
 const {AssistantSpeech} = require('./assistant-speech.cjs');
 
 class Assistant {
@@ -7,7 +9,7 @@ class Assistant {
     this.folder = folder;
     this.writes = Promise.resolve();
     this.speech = new AssistantSpeech();
-    this.figure = {schemaVersion: 2, id: 'zenbot', scale: 0.7, wandering: true};
+    this.figure = {schemaVersion: 2, id: 'zenbot', scheme: 'aurora', outfit: 'default', scale: 0.7, wandering: true};
     this.settings = {locked: false, reduced: false, motion: 'full', hidden: false};
     this.karaokeVoiceLocked = false;
   }
@@ -18,11 +20,13 @@ class Assistant {
       if (!['xingyin', 'zenbot', 'whale'].includes(value.id) || !Number.isFinite(value.scale) || value.scale < 0.45 || value.scale > 1.25) throw Error('invalid');
       this.figure = {
         schemaVersion: 2,
-        id: value.id === 'whale' ? 'whale' : 'zenbot',
+        id: 'zenbot',
+        scheme: scheme(value.scheme),
+        outfit: 'default',
         scale: value.scale,
         wandering: value.schemaVersion === 2 ? value.wandering !== false : true,
       };
-      if (value.schemaVersion !== 2 || value.id === 'xingyin') await this.saveFigure();
+      if (value.schemaVersion !== 2 || value.id !== 'zenbot' || value.scheme !== this.figure.scheme || value.outfit !== 'default') await this.saveFigure();
     } catch (error) {
       if (error.code !== 'ENOENT') this.figureError = '形象设置无法读取，已保留原文件';
     }
@@ -73,13 +77,15 @@ class Assistant {
   async perform(args) {
     switch (args?.action) {
       case 'figure': {
-        if (!['zenbot', 'whale'].includes(args.figure) || !Number.isFinite(args.scale) || args.scale < 0.45 || args.scale > 1.25) {
+        if (!['zenbot', 'xingyin'].includes(args.figure) || !Number.isFinite(args.scale) || args.scale < 0.45 || args.scale > 1.25) {
           throw Error('形象参数无效');
         }
         const previous = this.figure;
         this.figure = {
           schemaVersion: 2,
-          id: args.figure,
+          id: 'zenbot',
+          scheme: args.scheme === undefined ? previous.scheme : scheme(args.scheme),
+          outfit: 'default',
           scale: args.scale,
           wandering: typeof args.wandering === 'boolean' ? args.wandering : previous.wandering !== false,
         };

@@ -202,3 +202,19 @@ The manifest records the site owner's approved ImageGen Zenbot artwork from
 front, viewer-right profile, back, viewer-left profile, front. The React host
 uses the Zenix lifecycle and theme tokens, with no dependency on the blog's
 Next.js runtime or its original directory.
+
+## Local karaoke analysis and lyric recognition
+
+The application bundles the Spleeter 2-stem FP16 models distributed by
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases/tag/source-separation-models)
+(Spleeter, MIT), [SwiftF0 v0.1.1](https://github.com/lars76/swift-f0/tree/v0.1.1)
+(MIT), and the Whisper tiny INT8 models distributed in
+[sherpa-onnx ASR models](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models)
+(Whisper, MIT). Sherpa-onnx 2.0.3 is Apache-2.0 and ONNX Runtime is MIT.
+Windows decodes audio using the FFmpeg 6.1.1 static GPLv3 build distributed by
+[ffmpeg-static](https://github.com/eugeneware/ffmpeg-static/releases/tag/b6.1.1).
+The Android application uses its platform audio decoder.
+
+License texts, model identities and source/build references are in
+`licenses/karaoke-analysis/`. Recognition runs locally; the expected lyric text
+is compared after recognition and is not supplied as an ASR prompt.

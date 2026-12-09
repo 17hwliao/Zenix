@@ -7,6 +7,7 @@ const path = require('node:path');
 const {execFile} = require('node:child_process');
 const {promisify} = require('node:util');
 const ts = require('typescript');
+require('./fixtures/KaraokeOriginalUi.cjs');
 
 require.extensions['.ts'] = (module,file) => module._compile(ts.transpileModule(fs.readFileSync(file,'utf8'),{
   compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
@@ -21,6 +22,15 @@ const generatedBacking={...backing,id:'karaoke-separated:'+generatedDigest,sourc
 const binding={original:track,accompaniment:backing};
 const signal=()=>new AbortController().signal;
 const file={name:'song.txt',data:'#TITLE:Code Monkey\n#ARTIST:Jonathan Coulton\n#BPM:120\n#GAP:0\n: 0 4 0 early\n- 4\n: 4 8 2 late\nE'};
+
+test('a reference can be verified for original vocals without any accompaniment',async()=>{
+  const originalOnly={original:track};
+  const parsed=await validatePreparedChart(file,originalOnly,signal());
+  assert.equal(parsed.descriptor.pitchTrack.lines.length,2);
+  const accepted=await confirmPreparedChart(file,{original:{...track,source:'local',audioUrl:'blob:explicit'}},signal());
+  assert.equal(accepted.persisted,false,'an unversioned recording is usable only this round');
+  await assert.rejects(validatePreparedChart(file,{original:{...track,duration:.8}},signal()),/时长/);
+});
 
 test('official title and artist still produce a review candidate without a verified recording pair',async()=>{
   const result=await discoverChart(track,signal());
@@ -68,6 +78,9 @@ test('Electron IndexedDB restores only an explicitly confirmed original and back
       window.chartCheck=async step=>{
         if(step==='save')return confirmPreparedChart(file,{original:track,accompaniment:backing},s());
         if(step==='read')return discoverChart(track,s(),{accompaniment:backing});
+        if(step==='save-original')return confirmPreparedChart(file,{original:track},s());
+        if(step==='read-original')return discoverChart(track,s(),{});
+        if(step==='changed-original')return discoverChart({...track,remoteId:'another-original-recording'},s(),{});
         if(step==='save-generated')return confirmPreparedChart(file,{original:track,accompaniment:generatedBacking,accompanimentDigest:generatedDigest},s());
         if(step==='read-generated')return discoverChart(track,s(),{accompaniment:generatedBacking,accompanimentDigest:generatedDigest});
         if(step==='another-recording')return discoverChart({...track,remoteId:'different-version'},s(),{accompaniment:backing});
@@ -107,6 +120,10 @@ test('Electron IndexedDB restores only an explicitly confirmed original and back
         assert.equal(restored.status,'ready');
         assert.equal(restored.chart.sha256,saved.sha256);
         assert.equal(restored.chart.descriptor.pitchTrack.lines.length,2);
+        const originalOnly=await run('save-original');assert.equal(originalOnly.persisted,true);
+        await load();const originalRestored=await run('read-original');
+        assert.equal(originalRestored.status,'ready');assert.equal(originalRestored.chart.sha256,originalOnly.sha256);
+        assert.equal((await run('changed-original')).status,'review','an original-only chart remains bound to its exact recording');
         const generatedSaved=await run('save-generated');
         assert.equal(generatedSaved.persisted,true);
         await load();

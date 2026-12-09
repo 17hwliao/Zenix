@@ -9,6 +9,9 @@ function subscribe(channel, callback) {
 contextBridge.exposeInMainWorld('yzqxy', {
   karaokeNetwork: { invoke: args => ipcRenderer.invoke('karaoke:network', args), observe: callback => subscribe('karaoke:network-event', callback) },
   karaokeSeparation: {
+    prepareRecording:(track,id,sha)=>ipcRenderer.invoke('karaoke:recording',track,id,sha),
+    releaseRecording:token=>ipcRenderer.invoke('karaoke:recording-release',token),
+    analyzeReference: (track,id,lyrics)=>ipcRenderer.invoke('karaoke:reference',track,id,lyrics),
     lookup: (track, id) => ipcRenderer.invoke('karaoke:separation', 'lookup', track, id),
     inspect: (track, id) => ipcRenderer.invoke('karaoke:separation', 'inspect', track, id),
     generate: (track, id) => ipcRenderer.invoke('karaoke:separation', 'generate', track, id),
@@ -16,6 +19,8 @@ contextBridge.exposeInMainWorld('yzqxy', {
     onGenerationProgress: callback => subscribe('karaoke:generation-progress', callback),
     cancel: id => ipcRenderer.invoke('karaoke:separation', 'cancel', null, id),
   },
+  karaokeLyrics:{prepare:(id,language)=>ipcRenderer.invoke('karaoke:lyrics-prepare',id,language),recognize:(id,pcmBase64,language)=>ipcRenderer.invoke('karaoke:lyrics',id,pcmBase64,language),
+    cancel:id=>ipcRenderer.invoke('karaoke:lyrics-cancel',id)},
   assistantModel: { invoke: args => ipcRenderer.invoke('assistant-model:invoke', args), onDelta: callback => subscribe('assistant-model:delta', callback) },
   desktop: { invoke: args => ipcRenderer.invoke('desktop:invoke', args), onCommand: callback => subscribe('desktop:command', callback) },
   companion: { invoke: args => ipcRenderer.invoke('companion:invoke', args), onVoice: callback => subscribe('assistant:utterance', callback), onVoiceStart: callback => subscribe('assistant:voice-start', callback) },
@@ -65,6 +70,8 @@ contextBridge.exposeInMainWorld('yzqxy', {
     probe: (audioUrl, requestId) => ipcRenderer.invoke('sources:probe', audioUrl, requestId),
     cancelRequest: (requestId) => ipcRenderer.invoke('sources:cancel-request', requestId),
     cached: (track, quality) => ipcRenderer.invoke('sources:cached', track, quality),
+    prepareRoaming:(track,requestId)=>ipcRenderer.invoke('sources:roaming-prepare',track,requestId),
+    onRoamingProgress: callback => subscribe('sources:roaming-progress', callback),
     cachedBest: (track, qualities) => ipcRenderer.invoke('sources:cached-best', track, qualities),
     move: (id, direction) => ipcRenderer.invoke('sources:move', id, direction),
     diagnostics: () => ipcRenderer.invoke('sources:diagnostics'),

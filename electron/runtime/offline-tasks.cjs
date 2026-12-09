@@ -30,7 +30,7 @@ class OfflineTasks {
       const data = JSON.parse(await fs.readFile(this.file, 'utf8'));
       if (data.schema !== 1 || !Array.isArray(data.tasks)) throw Error('后台任务资料格式无效');
       this.network.configure(data.policy);
-      this.tasks = data.tasks.slice(-20).map(task => ({ id: text(task.id, 80), name: text(task.name, 80), quality: ['standard', 'high', 'lossless', 'lossless24'].includes(task.quality) ? task.quality : 'high', group: text(task.group, 80), pin: task.pin === true, status: ACTIVE.has(task.status) ? 'paused' : task.status, createdAt: Number(task.createdAt) || Date.now(), items: (Array.isArray(task.items) ? task.items : []).slice(0, 2000).map(item => ({ track: song(item.track), status: item.status === 'running' ? 'pending' : item.status, received: Number(item.received) || 0, total: Number(item.total) || 0, error: text(item.error, 200), recording: actualRecording(item.recording) })) }));
+      this.tasks = data.tasks.slice(-20).map(task => ({ id: text(task.id, 80), name: text(task.name, 80), quality: ['standard', 'high', 'lossless', 'lossless24'].includes(task.quality) ? task.quality : 'high', group: text(task.group, 80), pin: task.pin === true, status: ACTIVE.has(task.status) ? 'paused' : task.status, createdAt: Number(task.createdAt) || Date.now(), items: (Array.isArray(task.items) ? task.items : []).slice(0, 2000).map(item => ({ track: song(item.track), status: item.status === 'running' ? 'pending' : item.status, quality: ['standard','high','lossless','lossless24'].includes(item.quality) ? item.quality : undefined, received: Number(item.received) || 0, total: Number(item.total) || 0, error: text(item.error, 200), recording: actualRecording(item.recording) })) }));
     } catch (error) { if (error.code !== 'ENOENT') { this.readOnly = true; this.loadError = '后台任务资料无法读取，原文件已保留'; } }
     return this.state();
   }
@@ -58,16 +58,26 @@ class OfflineTasks {
     if (args.action === 'prepare') {
       if (!this.cache.enabled) throw Error('请先在设置中开启音频缓存');
       if (!Array.isArray(args.tracks) || !args.tracks.length || args.tracks.length > 2000) throw Error('每次请选择 1 至 2000 首歌曲');
-      const nextTasks = [...this.tasks];
-      if (nextTasks.length >= 20) { const index = nextTasks.findIndex(task => ['complete', 'cancelled'].includes(task.status)); if (index < 0) throw Error('任务过多，请先取消不需要的任务'); nextTasks.splice(index, 1); }
       const seen = new Set(); const tracks = args.tracks.map(song).filter(track => !seen.has(track.id) && seen.add(track.id));
       const quality = ['standard', 'high', 'lossless', 'lossless24'].includes(args.quality) ? args.quality : 'high';
+      const group = text(args.group || args.name || '离线收纳', 80), pin = args.pin !== false;
+      const ids = values => JSON.stringify(values.map(track => track.id).sort());
+      const existing = [...this.tasks].reverse().find(task => task.status !== 'cancelled' && task.quality === quality && task.group === group && task.pin === pin && ids(task.items.map(item => item.track)) === ids(tracks));
+      if (existing) {
+        if (existing.status === 'complete') {
+          const available = await Promise.all(existing.items.map(item => item.track.source === 'local' || this.cache.find(item.track.id, item.quality || existing.quality)));
+          if (available.some(value => !value)) { for (const item of existing.items) item.status = 'pending'; existing.status = 'queued'; await this.save(); }
+        }
+        this.pump(); return this.state();
+      }
+      const nextTasks = [...this.tasks];
+      if (nextTasks.length >= 20) { const index = nextTasks.findIndex(task => ['complete', 'cancelled'].includes(task.status)); if (index < 0) throw Error('任务过多，请先取消不需要的任务'); nextTasks.splice(index, 1); }
       const task = { id: randomUUID(), name: text(args.name || '离线收纳', 80), quality, group: text(args.group || args.name || '离线收纳', 80), pin: args.pin !== false, status: 'queued', createdAt: Date.now(), items: tracks.map(track => ({ track, status: 'pending', received: 0, total: 0 })) };
       if (Buffer.byteLength(JSON.stringify([...nextTasks, task])) > 8 * 1024 * 1024 - 1024) throw Error('后台任务资料过大，请减少歌曲数量');
       this.tasks = [...nextTasks, task];
     } else {
       const task = this.tasks.find(task => task.id === args.id); if (!task) throw Error('任务已不存在');
-      if (args.action === 'unpin') { for (const item of task.items) if (item.track.source !== 'local') await this.cache.pin(item.track.id, task.quality, task.group, false); task.pin = false; }
+      if (args.action === 'unpin') { for (const item of task.items) if (item.track.source !== 'local') await this.cache.pin(item.track.id, item.quality || task.quality, task.group, false); task.pin = false; }
       else if (args.action === 'pause' || args.action === 'cancel') { task.status = args.action === 'pause' ? 'paused' : 'cancelled'; if (this.active?.id === task.id) this.active.controller.abort(); }
       else if (args.action === 'resume' || args.action === 'retry') { if (this.active?.id === task.id) throw Error('任务正在结束，请稍后继续'); for (const item of task.items) if (item.status === 'running' || item.status === 'failed') { item.status = 'pending'; delete item.error; } task.status = 'queued'; }
       else throw Error('未知任务操作');
@@ -87,7 +97,7 @@ class OfflineTasks {
     task.status = 'running'; await this.save();
     for (const item of task.items) {
       if (signal.aborted) break;
-      if (item.status === 'complete' || item.status === 'local') { if (item.status === 'local' || await this.cache.find(item.track.id, task.quality)) continue; item.status = 'pending'; }
+      if (item.status === 'complete' || item.status === 'local') { if (item.status === 'local' || await this.cache.find(item.track.id, item.quality || task.quality)) continue; item.status = 'pending'; }
       if (!['pending', 'running'].includes(item.status)) continue;
       if (item.track.source === 'local') { item.status = 'local'; await this.save(); continue; }
       try {
@@ -95,6 +105,11 @@ class OfflineTasks {
         if (task.pin) await this.cache.pin(item.track.id, task.quality, task.group, true);
         const prepared = await this.sources.prepareOffline(item.track, task.quality, signal, (received, total) => { item.received = received; item.total = total; });
         item.recording = actualRecording(prepared?.recording);
+        item.quality = ['standard','high','lossless','lossless24'].includes(prepared?.quality) ? prepared.quality : task.quality;
+        if(task.pin&&item.quality!==task.quality){
+          await this.cache.pin(item.track.id,task.quality,task.group,false);
+          await this.cache.pin(item.track.id,item.quality,task.group,true);
+        }
         signal.throwIfAborted(); item.status = 'complete';
       } catch (error) { item.status = signal.aborted ? 'pending' : 'failed'; if (!signal.aborted) item.error = text(error.message, 200); }
       await this.save();

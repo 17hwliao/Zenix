@@ -1,14 +1,14 @@
 .karaoke-ui {
-  --zk-bg: #10131b;
-  --zk-panel: rgba(30, 35, 47, .82);
-  --zk-panel-strong: rgba(36, 42, 58, .94);
-  --zk-line: rgba(255, 255, 255, .13);
-  --zk-line-strong: rgba(255, 255, 255, .24);
-  --zk-text: #f6f7fb;
+  --zk-bg: #03050a;
+  --zk-panel: rgba(8, 13, 23, .92);
+  --zk-panel-strong: #101019;
+  --zk-line: rgba(230, 57, 70, .25);
+  --zk-line-strong: rgba(255, 89, 100, .65);
+  --zk-text: #e9f2ff;
   --zk-muted: #aeb6c7;
   --zk-soft: #dce7f5;
-  --zk-accent: #c8e4ff;
-  --zk-accent-strong: #8cc5f5;
+  --zk-accent: #ff5964;
+  --zk-accent-strong: #e63946;
   --zk-gold: #e1c279;
   --zk-success: #9bd9bd;
   --zk-danger: #ffc1bd;
@@ -22,10 +22,7 @@
   overflow-x: clip;
   color: var(--zk-text);
   color-scheme: dark;
-  background:
-    radial-gradient(circle at 12% 3%, rgba(83, 123, 178, .28), transparent 34rem),
-    radial-gradient(circle at 92% 28%, rgba(184, 142, 74, .14), transparent 26rem),
-    linear-gradient(155deg, #171b26 0%, #0d1017 72%);
+  background: radial-gradient(circle at 12% 3%, rgba(230, 57, 70, .09), transparent 34rem), #03050a;
   font-family: Inter, "Segoe UI", "Noto Sans SC", sans-serif;
 }
 

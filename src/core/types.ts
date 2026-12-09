@@ -21,6 +21,8 @@ export type KaraokeGeneratedBacking = {
   model: string;
 };
 export type KaraokeGeneratedChart = {
+  referenceFrames?: readonly (readonly [number,number,number])[];
+  contentSha256?: string;
   name: string;
   data: string;
   warnings: readonly string[];
@@ -186,10 +188,24 @@ export type SourceManifest = {
 export type InstalledSource = { catalog?: string; networkPolicy?: { allowHttp: boolean; hosts: string[] | null }; id: string; kind?: 'zenix' | 'lx'; manifest: SourceManifest; enabled: boolean; origin: { kind: 'file' | 'url'; label: string }; sha256: string; installedAt: number; status: string; lastError: string };
 export type SourcePreview = { token: string; kind?: 'zenix' | 'lx'; manifest: SourceManifest; origin: { kind: 'file' | 'url'; label: string }; sha256: string; previousVersion: string | null };
 export type SourceSearchPage = { items: Track[]; nextCursor: string | null };
+export type RoamingPrepareProgress = {
+  requestId: string;
+  phase: 'cache' | 'search' | 'resolve' | 'download' | 'verify';
+  source?: string;
+  attempt?: number;
+  candidates?: number;
+  activeTracks?: number;
+  cache?: 'hit' | 'miss';
+  received?: number;
+  total?: number;
+};
 export type AudioCacheStats = { enabled: boolean; limitMiB: number; usedBytes: number; trackCount: number; metadataBytes?: number; metadataLimitMiB?: number; metadataError?: string };
 
 export interface DesktopBridge {
   karaokeSeparation?: {
+    prepareRecording?(track:Track,requestId:string,contentSha256:string):Promise<{token:string;url:string}>;
+    releaseRecording?(token:string):Promise<void>;
+    analyzeReference?(track:Track,requestId:string,lyrics:readonly KaraokeGenerationLyricLine[]):Promise<import('../features/karaoke/reference-analysis').NativeAnalysis>;
     lookup(track:Track,requestId:string):Promise<KaraokeSeparationState>;
     inspect(track:Track,requestId:string):Promise<KaraokeSeparationState>;
     generate(track:Track,requestId:string):Promise<KaraokeSeparationState>;
@@ -200,6 +216,11 @@ export interface DesktopBridge {
       options:{schemaVersion:1},
     ):Promise<KaraokeGenerationResult>;
     onGenerationProgress(callback:(progress:KaraokeGenerationProgress)=>void):()=>void;
+    cancel(requestId:string):Promise<void>;
+  };
+  karaokeLyrics?: {
+    prepare(requestId:string,language:'zh'|'ja'|'en'):Promise<void>;
+    recognize(requestId:string,pcmBase64:string,language:'zh'|'ja'|'en'):Promise<{text:string}>;
     cancel(requestId:string):Promise<void>;
   };
   assistantModel?: { invoke<T = unknown>(args: Record<string, unknown>): Promise<T>; onDelta?(callback: (value: {requestId: string; revision: string; text: string}) => void): () => void };
@@ -266,6 +287,8 @@ export interface DesktopBridge {
     probe(audioUrl:string,requestId:string):Promise<void>;
     cancelRequest(requestId: string): Promise<void>;
     cached(track: Track, quality?: string): Promise<{ audioUrl: string; actualQuality: string; coverUrl?: string; playbackProviderId: string; playbackRecording?:Track['playbackRecording'] } | null>;
+    prepareRoaming?(track:Track,requestId:string):Promise<Track>;
+    onRoamingProgress?(callback: (progress: RoamingPrepareProgress) => void): () => void;
     cachedBest(track: Track, qualities: string[]): Promise<{ audioUrl: string; actualQuality: string; coverUrl?: string; playbackProviderId: string; playbackQuality: string; playbackRecording?:Track['playbackRecording'] } | null>;
     resolve(track: Track, quality?: string, cacheAsId?: string, skipCache?: boolean, requestId?: string, replacement?:boolean,preserveCache?:boolean): Promise<{ diagnosticAttemptId?: string; audioUrl: string; actualQuality: string; coverUrl?: string; playbackProviderId: string; playbackRecording?:Track['playbackRecording'] }>;
     lyrics(track: Track): Promise<RawLyrics | null>;

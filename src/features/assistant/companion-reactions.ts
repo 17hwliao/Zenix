@@ -1,5 +1,5 @@
 export const characterExpressions = ['neutral','happy','wink','love','shy','surprised','angry','sad','sleepy','thinking','smug','pout','worried','determined','flustered','scared','excited','cry','confused'] as const;
-export const characterMotions = ['stand','jump','hop','look','turn','nod','shake','spin','sit','sleep','dizzy','walk','run','wave','bow','shiver','flap','dance'] as const;
+export const characterMotions = ['stand','jump','hop','look','turn','nod','shake','spin','sit','walk','run','wave','bow','shiver','flap'] as const;
 export type CharacterReaction = {id:string;expression:string;motion:string;expiresAt:number};
 export const reactionSettingsKey = 'zenix.assistant.reactions.v1';
 export function readReactionSettings(){try{const value=JSON.parse(localStorage.getItem(reactionSettingsKey)||'{}');return {model:value.model!==false,mouse:value.mouse!==false,duration:Math.max(1000,Math.min(6000,Number(value.duration)||2800))};}catch{return {model:true,mouse:true,duration:2800};}}

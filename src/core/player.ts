@@ -1,6 +1,6 @@
 import {markReplacementPlayed} from './desktopReplacement';
 import {AudioGraph,defaultAudioSettings,validateAudio,type AudioSettings} from './audioSettings';
-import type { MediaCommand, PlayerState, RepeatMode, SourceProgress, Track } from './types';
+import type { MediaCommand, PlayerState, RepeatMode, SourceActivity, SourceProgress, Track } from './types';
 import { trackCoverUrl } from './trackCover';
 
 type Listener = (state: PlayerState) => void;
@@ -45,7 +45,11 @@ class PlayerController {
   private trackResolver?: (track: Track, failedAttempts: readonly string[], report: (progress: SourceProgress) => void, signal: AbortSignal) => Promise<Track>;
   private sourceAbort?: AbortController;
   private mediaWaitTimer?: ReturnType<typeof setTimeout>;
+  private sourceProgressTimer?: ReturnType<typeof setTimeout>;
+  private pendingSourceActivity?: SourceActivity;
+  private lastRetryDetail?: string;
   private failedAttempts = new Set<string>();
+  private cancelMetadataWait?: () => void;
   private skippedReplacements = new Set<string>();
   private selectionToken = 0;
   private playbackToken = 0;
@@ -86,20 +90,23 @@ class PlayerController {
       this.emitLifecycle('audible');
       const attempt = this.state.track?.diagnosticAttemptId;
       if (attempt) void window.yzqxy?.sources?.outcome?.(attempt, true).catch(() => {});
-      clearTimeout(this.mediaWaitTimer);
+      this.clearMediaWait();
+      this.clearPendingSourceProgress();
+      this.lastRetryDetail = undefined;
       this.update({ sourceActivity: undefined });
     });
     this.audio.addEventListener('waiting', () => {
       this.emitLifecycle('waiting');
-      if (this.state.track?.source === 'custom' && this.state.playing && !this.resolvingSource) {
-        this.reportSource({ phase: 'buffering', message: '正在缓冲音频', detail: '连接仍在运行，请稍候' });
+      if (this.state.track?.source === 'custom' && this.playbackRequested && !this.resolvingSource) {
+        this.reportSource({ phase: 'buffering', message: this.state.playing ? '正在缓冲音频' : '正在加载音频', detail: '连接仍在运行，无进展时会自动切换' });
         this.armMediaWait(this.playbackToken);
       }
     });
     this.audio.addEventListener('pause', () => { this.emitLifecycle('pause'); this.update({ playing: false }); });
     this.audio.addEventListener('timeupdate', () => this.updateClock());
-    this.audio.addEventListener('durationchange', () => this.updateClock());
+    this.audio.addEventListener('durationchange', () => { if(!this.rejectShortAudio())this.updateClock(); });
     this.audio.addEventListener('loadedmetadata', () => {
+      if(this.rejectShortAudio())return;
       const pending = this.pendingSeek;
       if (pending && pending.token === this.selectionToken) {
         this.audio.currentTime = Math.min(pending.seconds, Number.isFinite(this.audio.duration) ? this.audio.duration : pending.seconds);
@@ -192,31 +199,81 @@ class PlayerController {
     this.preloadedNext = undefined;
   }
 
+  private flushSourceProgress(): void {
+    this.sourceProgressTimer = undefined;
+    const activity = this.pendingSourceActivity;
+    this.pendingSourceActivity = undefined;
+    if (!activity) return;
+    const current = this.state.sourceActivity;
+    if (current?.phase === activity.phase && current.message === activity.message && current.detail === activity.detail) return;
+    this.update({ sourceActivity: activity });
+  }
+
+  private clearPendingSourceProgress(): void {
+    if (this.sourceProgressTimer !== undefined) clearTimeout(this.sourceProgressTimer);
+    this.sourceProgressTimer = undefined;
+    this.pendingSourceActivity = undefined;
+  }
+
   private reportSource(progress: SourceProgress): void {
-    this.update({ sourceActivity: { ...progress, startedAt: this.state.sourceActivity?.startedAt ?? Date.now() } });
+    const activity: SourceActivity = {
+      ...progress,
+      startedAt: this.state.sourceActivity?.startedAt ?? this.pendingSourceActivity?.startedAt ?? Date.now(),
+    };
+    this.pendingSourceActivity = activity;
+    if (progress.phase === 'failed' || !this.state.sourceActivity) {
+      if (this.sourceProgressTimer !== undefined) clearTimeout(this.sourceProgressTimer);
+      this.flushSourceProgress();
+      return;
+    }
+    if (this.sourceProgressTimer !== undefined) return;
+    this.sourceProgressTimer = setTimeout(() => this.flushSourceProgress(), 120);
   }
 
   private invalidateSelection(keepSourceActivity = false): void {
+    this.cancelMetadataWait?.();
     this.selectionToken += 1;
     this.update({selectionRevision:this.selectionToken});
     this.sourceAbort?.abort();
     this.sourceAbort = undefined;
-    clearTimeout(this.mediaWaitTimer);
+    this.clearMediaWait();
     if (!keepSourceActivity) {
       this.playbackRequested = false;
+      this.lastRetryDetail = undefined;
+      this.clearPendingSourceProgress();
       this.update({ sourceActivity: undefined });
     }
   }
 
   private failSource(message: string): void {
+    this.cancelMetadataWait?.();
     this.playbackRequested = false;
-    clearTimeout(this.mediaWaitTimer);
+    this.clearMediaWait();
     if (this.state.track?.source === 'custom') this.reportSource({ phase: 'failed', message: /超时|timeout/i.test(message) ? '连接超时，暂时无法播放' : '暂时没有可播放的资源', detail: /没有启用/.test(message) ? '请先添加或启用音乐源，再重新播放' : message });
     this.update({ playing: false, error: message });
     this.emitLifecycle('failure');
   }
 
-  private armMediaWait(_request: number): void {clearTimeout(this.mediaWaitTimer);}
+  private clearMediaWait(): void {
+    clearTimeout(this.mediaWaitTimer);this.mediaWaitTimer=undefined;
+  }
+
+  private armMediaWait(request: number): void {
+    // Repeated waiting events must not postpone the same stalled candidate forever.
+    if(this.mediaWaitTimer!==undefined)return;
+    const bufferedEnd=()=>{try{const ranges=this.audio.buffered;return ranges.length?ranges.end(ranges.length-1):0;}catch{return 0;}};
+    const mark=bufferedEnd(),readyState=this.audio.readyState;
+    this.mediaWaitTimer=setTimeout(()=>{
+      this.mediaWaitTimer=undefined;
+      if(request!==this.playbackToken||!this.playbackRequested||this.state.track?.source!=='custom')return;
+      // Bytes or readyState advancing means the stream is slow rather than stalled:
+      // re-arm one window per observed progress. The two-minute resolve budget
+      // still bounds the whole attempt.
+      if(bufferedEnd()>mark||this.audio.readyState>readyState){this.armMediaWait(request);return;}
+      if(this.retryMediaSource('音频等待超过18秒，已跳过，正在尝试备用连接'))return;
+      this.audio.pause();this.failSource('音频连接超时，暂时无法播放，请更换歌曲或音源。');
+    },18000);
+  }
 
   private update(patch: Partial<PlayerState>): void {
     const previous = this.state;
@@ -385,7 +442,7 @@ class PlayerController {
     const request = ++this.playbackToken;
     this.playbackRequested = true;
     this.update({ error: undefined });
-    if (this.state.track.source === 'custom') this.reportSource({ phase: isRetry ? 'switching' : 'connecting', message: isRetry ? '正在尝试备用连接' : '正在准备播放', detail: isRetry ? this.state.sourceActivity?.detail : '优先读取缓存，再连接可用资源' });
+    if (this.state.track.source === 'custom') this.reportSource({ phase: isRetry ? 'switching' : 'connecting', message: isRetry ? '正在尝试备用连接' : '正在准备播放', detail: isRetry ? (this.lastRetryDetail || this.state.sourceActivity?.detail) : '优先读取缓存，再连接可用资源' });
     try {
       if (!(await this.ensureAudioSource())) return;
       if (request !== this.playbackToken) return;
@@ -393,9 +450,11 @@ class PlayerController {
         this.reportSource({ phase: 'buffering', message: '资源已就绪，正在加载音频' });
         this.armMediaWait(request);
       }
+      if(!(await this.waitForAudioMetadata(request))||request!==this.playbackToken)return;
+      if(this.rejectShortAudio())return;
       await this.audio.play();
       if (request === this.playbackToken) {
-        clearTimeout(this.mediaWaitTimer);
+        this.clearMediaWait();
         this.update({ sourceActivity: undefined });
       }
     } catch (error) {
@@ -418,12 +477,34 @@ class PlayerController {
     }
   }
 
-  private retryMediaSource(detail = '刚才的音频未能加载，正在自动尝试备用方案'): boolean {
+  private waitForAudioMetadata(request:number):Promise<boolean>{
+    if(this.state.track?.source!=='custom'||!(Number(this.state.track.duration)>=60)||this.audio.readyState>=HTMLMediaElement.HAVE_METADATA)return Promise.resolve(true);
+    this.cancelMetadataWait?.();
+    return new Promise(resolve=>{
+      const finish=(ready:boolean)=>{this.audio.removeEventListener('loadedmetadata',readyMetadata);this.audio.removeEventListener('durationchange',readyMetadata);this.audio.removeEventListener('error',failed);if(this.cancelMetadataWait===cancel)this.cancelMetadataWait=undefined;resolve(ready&&request===this.playbackToken);};
+      const readyMetadata=()=>{if(this.audio.readyState>=HTMLMediaElement.HAVE_METADATA)finish(true);};
+      const failed=()=>finish(false),cancel=()=>finish(false);
+      this.cancelMetadataWait=cancel;this.audio.addEventListener('loadedmetadata',readyMetadata);this.audio.addEventListener('durationchange',readyMetadata);this.audio.addEventListener('error',failed);
+    });
+  }
+
+  private rejectShortAudio():boolean{
+    const track=this.state.track,actual=this.audio.duration,expected=Number(track?.duration);
+    if(!this.playbackRequested||track?.source!=='custom'||!track.audioUrl||!(expected>=60)||this.audio.readyState<HTMLMediaElement.HAVE_METADATA||!Number.isFinite(actual)||actual<=0||actual>=Math.min(35,expected*.35))return false;
+    this.audio.pause();this.failedAttempts.add('short-audio');
+    const detail=`上一来源仅返回约 ${Math.round(actual)} 秒试听或错误音频，已跳过并切换其他音乐源`;
+    if(!this.retryMediaSource(detail,true))this.failSource('未找到完整音频；已拒收试听或错误提示音频，请更换歌曲或音源');
+    return true;
+  }
+
+  private retryMediaSource(detail = '刚才的音频未能加载，正在自动尝试备用方案', wholeProvider = false): boolean {
     const track = this.state.track;
     const provider = track?.playbackProviderId;
     const attempt = track?.replacementPlayback?`replacement:${track.replacementPlayback}`:track?.playbackQuality ? `${provider}:${track.playbackQuality}` : provider;
     if (track?.source !== 'custom' || !attempt || this.failedAttempts.has(attempt)) return false;
     this.failedAttempts.add(attempt);
+    if (wholeProvider && provider && !track?.replacementPlayback) this.failedAttempts.add(provider);
+    this.lastRetryDetail = detail;
     this.playbackToken += 1;
     this.invalidateSelection(true);
     this.reportSource({ phase: 'switching', message: '正在尝试备用连接', detail });
@@ -517,15 +598,10 @@ class PlayerController {
   }
 
   async next(fromEnded = false): Promise<void> {
+    if(fromEnded&&this.state.repeat==='one'){this.seek(0);await this.play();return;}
     if (this.navigation) { await this.navigation(fromEnded ? 'ended' : 'next'); return; }
     this.emitLifecycle(fromEnded ? 'ended' : 'skip');
     if (this.state.queue.length === 0) return;
-    if (fromEnded && this.state.repeat === 'one') {
-      this.seek(0);
-      await this.play();
-      return;
-    }
-
     let nextIndex = -1;
     if (this.state.shuffle && this.state.queue.length > 1) {
       if (this.shufflePool.size === 0) {
@@ -792,6 +868,7 @@ class PlayerController {
     this.preloadAbort = undefined;
     this.preloadingId = undefined;
     this.preloadedNext = undefined;
+    this.clearPendingSourceProgress();
     this.listeners.clear();
     this.metaListeners.clear();
     this.clockListeners.clear();

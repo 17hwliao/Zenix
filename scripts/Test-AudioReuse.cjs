@@ -6,6 +6,59 @@ function isolated(relative,stubs={}){
   vm.runInNewContext(fs.readFileSync(filename,'utf8'),{module,require:id=>stubs[id]||local(id),__dirname:path.dirname(filename),Buffer,URL,Headers,Response,AbortSignal,AbortController,setTimeout,clearTimeout,console,Error});return module.exports;
 }
 async function cache(t){const folder=await fsp.mkdtemp(path.join(os.tmpdir(),'zenix-audio-reuse-'));t.after(()=>fsp.rm(folder,{recursive:true,force:true}));const cache=new AudioCache(folder);await cache.load();return {folder,cache};}
+
+test('normal cachedBest self-heals an old short recording and its aliases; read-only cache safely misses',async t=>{
+  const {folder,cache:audioCache}=await cache(t),wav=require('./fixtures/DurationWave.cjs'),bytes=wav(11.28);
+  const {SourceManager}=isolated('electron/sources.cjs',{electron:{ipcMain:{on(){},handle(){}}}}),manager=new SourceManager(folder,()=>{});manager.audioCache=audioCache;
+  const song={id:'source:original',providerId:'fixture',remoteId:'recording',source:'custom',duration:180};
+  const seed=async()=>{await new Response(audioCache.captureResponse(song.id,'high',new Response(bytes,{headers:{'Content-Type':'audio/wav','Content-Length':String(bytes.length)}}),()=>assert.fail('no background fetch'))).arrayBuffer();};
+  await seed();await audioCache.link('source:alias','high',audioCache.key(song.id,'high'));
+  assert.equal(await manager.cachedBest({...song,id:'source:alias'},['high']),null);assert.equal(await audioCache.find(song.id,'high'),null);assert.equal(await audioCache.find('source:alias','high'),null);
+  await seed();audioCache.readOnly=true;
+  assert.equal(await manager.cached(song),null,'read-only discarding failure cannot expose known short audio or crash');audioCache.readOnly=false;
+  assert(await manager.cached({...song,duration:30}),'short song metadata must not be rejected');
+});
+
+test('same-source invoke cancellation removes A only and cannot destroy active B',async t=>{
+  const {SourceManager}=isolated('electron/sources.cjs',{electron:{ipcMain:{on(){},handle(){}}}});
+  const {SourceRunner}=isolated('electron/runtime/source-runner.cjs',{electron:{}});
+  const manager=new SourceManager(os.tmpdir(),()=>{}),record={id:'shared',kind:'zenix',enabled:true,manifest:{capabilities:['resolvePlayback']}};
+  manager.records=[record];const messages=[],runner=new SourceRunner(manager,record);runner.stateDriven=true;runner.startTask=Promise.resolve();
+  runner.window={webContents:{id:12,send:(_channel,message)=>messages.push(message)},isDestroyed:()=>false,destroy(){}};
+  manager.runners.set(record.id,runner);manager.runner=()=>runner;t.after(()=>runner.destroy());
+  const a=new AbortController(),b=new AbortController();
+  const first=manager.call('shared','resolvePlayback',{remoteId:'A'},a.signal);const rejected=assert.rejects(first,/cancel A/);
+  const second=manager.call('shared','resolvePlayback',{remoteId:'B'},b.signal);await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(runner.pending.size,2);a.abort(Error('cancel A'));await rejected;
+  assert.equal(runner.destroyed,undefined);assert.equal(runner.pending.size,1);assert.equal(runner.leases,1);
+  runner.receive({id:messages[0].id,ok:false,error:'late A failure'});assert.equal(runner.pending.size,1);
+  runner.receive({id:messages[1].id,ok:true,result:{url:'https://audio.test/B'}});
+  assert.equal((await second).url,'https://audio.test/B');assert.equal(runner.pending.size,0);assert.equal(runner.leases,0);
+});
+
+test('sole cancelled invoke immediately closes its sandbox and aborts owned network',async()=>{
+  const {SourceManager}=isolated('electron/sources.cjs',{electron:{ipcMain:{on(){},handle(){}}}}),{SourceRunner}=isolated('electron/runtime/source-runner.cjs',{electron:{}});
+  const manager=new SourceManager(os.tmpdir(),()=>{}),record={id:'single',kind:'zenix',enabled:true,manifest:{capabilities:['resolvePlayback']}},runner=new SourceRunner(manager,record);
+  manager.records=[record];manager.runners.set(record.id,runner);manager.runner=()=>runner;runner.stateDriven=true;runner.startTask=Promise.resolve();runner.window={webContents:{id:13,send(){}},isDestroyed:()=>false,destroy(){}};
+  const network=new AbortController();runner.networkRequests.add(network);const abort=new AbortController();
+  const pending=manager.call('single','resolvePlayback',{},abort.signal);const rejected=assert.rejects(pending,/cancel single/);await new Promise(resolve=>setImmediate(resolve));
+  abort.abort(Error('cancel single'));await rejected;assert(runner.destroyed);assert(network.signal.aborted);assert.equal(runner.pending.size,0);
+});
+test('aborting buffered stream A cancels its HTTP signal without publishing a failure for B',async()=>{
+  let entered,signalA;const ready=new Promise(resolve=>{entered=resolve;}),events=[];
+  const network=require('../electron/runtime/source-network.cjs');
+  const {SourceManager}=isolated('electron/sources.cjs',{electron:{ipcMain:{on(){},handle(){}}},'./runtime/source-network.cjs':{...network,fetchAllowed:async(url,_hosts,options)=>{
+    if(url.endsWith('/A')){signalA=options.signal;entered();return new Promise((_resolve,reject)=>options.signal.addEventListener('abort',()=>reject(options.signal.reason),{once:true}));}
+    return new Response('ID3 actual B',{headers:{'Content-Type':'audio/mpeg'}});
+  }}});
+  const manager=new SourceManager(os.tmpdir(),(...event)=>events.push(event)),a=require('node:crypto').randomUUID(),b=require('node:crypto').randomUUID();
+  manager.records=[{id:'source',kind:'zenix',enabled:true,manifest:{network:{mediaHosts:['audio.test']}}}];
+  for(const [token,id]of [[a,'A'],[b,'B']])manager.sessions.set(token,{id:'source',trackId:id,quality:'high',url:'https://audio.test/'+id,headers:{},expiresAt:0});
+  const abort=new AbortController(),old=manager.stream(new Request('https://stream.zenix.invalid/'+a,{signal:abort.signal}),a);await ready;
+  abort.abort();assert(signalA.aborted);const fresh=await manager.stream(new Request('https://stream.zenix.invalid/'+b),b);
+  assert.equal(await fresh.text(),'ID3 actual B');assert.equal((await old).status,504);assert.deepEqual(events,[],'a user-cancelled stream cannot broadcast sources:stream-failed');
+});
+
 test('stream token loops and seek ranges use completed disk cache without URL refresh or another HTTP request',async t=>{
   const {folder,cache:audioCache}=await cache(t),bytes=Buffer.alloc(16384,17);bytes.write('ID3');let requests=0;
   const server=http.createServer((_request,response)=>{requests++;response.writeHead(200,{'Content-Type':'audio/mpeg','Content-Length':bytes.length});response.end(bytes);});
@@ -65,10 +118,10 @@ async function offlineSourceFixture(t){
   const resolved=[];manager.call=async(id,method,payload,signal)=>{assert.equal(method,'resolvePlayback');assert.equal(signal.zenixStateDriven,true);resolved.push(id+':'+payload.remoteId);return {url:`https://audio.example.test/${payload.remoteId}`,actualQuality:'high'};};
   return {folder,manager,audioCache,original,candidate,fetched,resolved,source};
 }
-test('offline virtual-provider songs fall back to same-recording search, retain actual identity and reuse original cache key',async t=>{
+test('offline virtual-provider songs fall back to same-recording search, retain actual identity and atomically alias the winning scratch cache',async t=>{
   const {folder,manager,audioCache,original,candidate,fetched,resolved}=await offlineSourceFixture(t),before=JSON.stringify(original);manager.search=async()=>({items:[candidate('matched')],nextCursor:null});
   const prepared=await manager.prepareOffline(original,'high',new AbortController().signal);assert.equal(prepared.recording.remoteId,'matched');assert.equal(prepared.recording.providerId,'first');assert.deepEqual(resolved,['first:matched']);assert.equal(fetched.length,1);assert.equal(JSON.stringify(original),before,'offline preparation must not mutate playlist replacement state');
-  const saved=await audioCache.find(original.id,'high');assert.equal(saved.recording.remoteId,'matched');assert.equal(saved.key,audioCache.key(original.id,'high'));
+  const saved=await audioCache.find(original.id,'high');assert.equal(saved.recording.remoteId,'matched');assert.notEqual(saved.key,audioCache.key(original.id,'high'));assert.equal(audioCache.aliases.get(audioCache.key(original.id,'high')),saved.key);
   for(let i=0;i<3;i++)await manager.prepareOffline(original,'high',new AbortController().signal);assert.equal(fetched.length,1,'completed original identity must avoid repeat requests');
   const reopened=new AudioCache(folder);await reopened.load();assert.equal((await reopened.find(original.id,'high')).recording.providerId,'first');
 });
@@ -76,16 +129,16 @@ test('offline disabled original source is skipped while a same-recording enabled
   const {manager,original,candidate,resolved,source,audioCache}=await offlineSourceFixture(t);original.providerId='first';original.remoteId='original';manager.records=[source('first',false),source('second')];const searched=[];manager.search=async id=>{searched.push(id);return {items:[candidate('available','second')]};};
   const result=await manager.prepareOffline(original,'high',new AbortController().signal);assert.equal(result.recording.providerId,'second');assert.deepEqual(searched,['second']);assert.deepEqual(resolved,['second:available']);assert(await audioCache.find(original.id,'high'));
 });
-test('offline original candidate comes first and the entire fallback is limited to three distinct recordings',async t=>{
+test('offline original candidate comes first and fallback obeys the two-source default budget of four recordings',async t=>{
   const {manager,original,candidate,fetched}=await offlineSourceFixture(t);original.providerId='first';original.remoteId='original';const attempts=[];
   manager.call=async(id,_method,payload,signal)=>{assert.equal(signal.zenixStateDriven,true);attempts.push(id+':'+payload.remoteId);throw Error('fixture unavailable');};
-  manager.search=async()=>({items:[{...original},candidate('second'),candidate('third'),candidate('fourth')]});
-  await assert.rejects(manager.prepareOffline(original,'high',new AbortController().signal),/3\/3/);assert.deepEqual(attempts,['first:original','first:second','first:third']);assert.equal(fetched.length,0);
+  manager.search=async()=>({items:[{...original},candidate('second'),candidate('third'),candidate('fourth'),candidate('overflow')]});
+  await assert.rejects(manager.prepareOffline(original,'high',new AbortController().signal),/4\/4/);assert.deepEqual(attempts,['first:original','first:second','first:third','first:fourth']);assert.equal(fetched.length,0);
 });
 test('offline mismatched performers, versions and missing duration never become cached replacements',async t=>{
   const {manager,original,candidate,resolved,fetched,audioCache}=await offlineSourceFixture(t);
   manager.search=async()=>({items:[{...candidate('wrong-singer'),artist:'别人'},{...candidate('wrong-version'),title:'如果的事 (Live)'},{...candidate('unknown'),duration:0}]});
-  await assert.rejects(manager.prepareOffline(original,'high',new AbortController().signal),/0\/3/);assert.equal(resolved.length,0);assert.equal(fetched.length,0);assert.equal(await audioCache.find(original.id,'high'),null);
+  await assert.rejects(manager.prepareOffline(original,'high',new AbortController().signal),/0\/4/);assert.equal(resolved.length,0);assert.equal(fetched.length,0);assert.equal(await audioCache.find(original.id,'high'),null);
 });
 test('offline cancellation discards a late search result without resolving, downloading or writing cache metadata',async t=>{
   const {manager,original,candidate,resolved,fetched,audioCache}=await offlineSourceFixture(t),before=await fsp.readFile(audioCache.indexFile,'utf8');let arrived,release;const started=new Promise(resolve=>{arrived=resolve;});manager.search=async()=>{arrived();return new Promise(resolve=>{release=()=>resolve({items:[candidate('too-late')]});});};

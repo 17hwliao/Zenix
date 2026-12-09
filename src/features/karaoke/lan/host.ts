@@ -23,6 +23,9 @@ import {
 import { randomKaraokeLanId } from './crypto';
 import { nextBattleState, resetBattleState } from './battle';
 import { normalizeScoreLine } from './score';
+import {evaluatePhrase} from '../performance-engine';
+import {validateReference,type ReferencePackage} from '../reference';
+import {applyLyricEvidence} from '../lyrics-score';
 import { isPublicKaraokeText, karaokeSongSummary } from '../song-summary';
 import {
   KaraokeLanMediaManager,
@@ -66,6 +69,7 @@ const HOST_EVENT_TYPES = new Set<KaraokeLanEnvelopeType>([
 
 const MEMBER_EVENT_TYPES = new Set<KaraokeLanEnvelopeType>([
   'member.ready',
+  'reference.ready',
   'queue.add',
   'queue.remove',
   'score.line',
@@ -155,6 +159,24 @@ export class KaraokeLanHost {
   private readonly rateLimiter = new KaraokeLanRateLimiter();
   private readonly scoreRateLimiter = new KaraokeLanRateLimiter(KARAOKE_LAN_LIMITS.scoreEventRateLimit, KARAOKE_LAN_LIMITS.eventRateWindowMs);
   private readonly submittedLineKeys = new Set<string>();
+  private requireReference=false;
+  private readonly references=new Map<string,ReferencePackage>();
+  private readonly referenceAcks=new Map<string,string>();
+  private readonly memberPoints=new Map<string,number>();
+  private readonly roundSides=new Map<string,'blue'|'red'>();
+  enforceReferenceScoring(){this.requireReference=true;}
+  async prepareReference(authorization:KaraokeLanAuthorization,itemId:string,reference:ReferencePackage,nowMs:number){
+    const host=this.requireHost(authorization,nowMs,'room-control');if(!host.ok)return host;
+    if(['singing','paused','countdown'].includes(this.state.status))return lanFailure('INVALID_TRANSITION','演唱中不能更换音高参考',false);
+    if(!this.state.queue.some(item=>item.id===itemId))return lanFailure('ITEM_NOT_FOUND','歌曲不在当前房间',false);
+    const verified=await validateReference(reference);
+    if(['singing','paused','countdown'].includes(this.state.status)||!this.state.queue.some(item=>item.id===itemId))
+      return lanFailure('INVALID_TRANSITION','房间歌曲状态已变化，请重新准备',true);
+    if(this.references.get(itemId)?.id===verified.id)return lanOk(true);
+    this.references.set(itemId,verified);
+    for(const key of this.referenceAcks.keys())if(key.startsWith(itemId+':'))this.referenceAcks.delete(key);
+    return lanOk(true);
+  }
   private hostAuthorization: KaraokeLanAuthorization;
 
   private constructor(
@@ -650,6 +672,17 @@ export class KaraokeLanHost {
       case 'member.ready':
         result = this.handleReady(authorization, envelope, nowMs);
         break;
+      case 'reference.ready': {
+        const p=envelope.payload as {itemId:string;referenceId:string;recordingKey:string;ready?:boolean};
+        const reference=this.references.get(p?.itemId);
+        if(!reference||p.referenceId!==reference.id||p.recordingKey!==reference.recordingKey)
+          result=lanFailure('INVALID_INPUT','双方音高参考或录音版本不一致',false);
+        else {if(p.ready===false){this.referenceAcks.delete(p.itemId+':'+authorization.memberId);
+            if(this.state.status==='singing'&&this.state.currentItemId===p.itemId&&this.state.queue.find(item=>item.id===p.itemId)?.singerIds.includes(authorization.memberId))this.pause(this.hostAuthorization,nowMs);
+          }else this.referenceAcks.set(p.itemId+':'+authorization.memberId,reference.id);
+          result=lanOk({status:'applied',duplicate:false,type:'reference.ready',payload:{itemId:p.itemId}});}
+        break;
+      }
       case 'queue.add':
         result = this.handleQueueAdd(authorization, envelope, nowMs);
         break;
@@ -721,6 +754,9 @@ export class KaraokeLanHost {
     if (!disconnected.ok) return this.fromSessionFailure(disconnected);
     if (this.snapshotFailure(disconnected.state)) return this.snapshotFailure(disconnected.state)!;
     this.session = disconnected.session;
+    if(this.state.status==='singing'&&this.state.queue.find(item=>item.id===this.state.currentItemId)?.singerIds.includes(valid.value.memberId)){
+      const paused=this.session.pause(this.hostId,nowMs);if(paused.ok)this.session=paused.session;
+    }
     const runtime = this.members.get(valid.value.memberId);
     if (runtime) {
       runtime.disconnectedAtMs = nowMs;
@@ -842,6 +878,12 @@ export class KaraokeLanHost {
     const item = this.session.state.queue.find(item => item.id === normalizedItemId);
     const roundSingers = item?.mode === 'chorus' ? this.session.state.members
       .filter(member => member.side !== 'none' && member.connected && member.ready).map(member => member.id) : undefined;
+    if(this.requireReference){
+      const reference=this.references.get(normalizedItemId);
+      const singers=roundSingers??item?.singerIds??[];
+      if(!reference||singers.some(id=>this.referenceAcks.get(normalizedItemId+':'+id)!==reference.id))
+        return lanFailure('INVALID_TRANSITION','请等待所有演唱设备核对音高表与录音版本',true);
+    }
     const countedDown = this.session.startQueueItem(
       host.value.memberId,
       normalizedItemId,
@@ -852,7 +894,11 @@ export class KaraokeLanHost {
     if (!countedDown.ok) return this.fromSessionFailure(countedDown);
     const next = countdownMs > 0 ? countedDown : countedDown.session.beginSinging(host.value.memberId, nowMs);
     const result = this.commitHostMutation(next, nowMs);
-    if (result.ok) this.submittedLineKeys.clear();
+    if (result.ok) {
+      this.submittedLineKeys.clear();this.memberPoints.clear();this.roundSides.clear();
+      const singers=new Set(this.state.queue.find(item=>item.id===normalizedItemId)?.singerIds??[]);
+      for(const member of this.state.members)if(singers.has(member.id)&&member.side!=='none')this.roundSides.set(member.id,member.side);
+    }
     return result;
   }
 
@@ -891,6 +937,9 @@ export class KaraokeLanHost {
   ): KaraokeLanResult<KaraokeRoomState> {
     const host = this.requireHost(hostAuthorization, nowMs, 'room-control');
     if (!host.ok) return host;
+    const singers=this.state.queue.find(item=>item.id===this.state.currentItemId)?.singerIds??[];
+    if(this.requireReference&&singers.some(id=>!this.state.members.find(member=>member.id===id&&member.connected&&member.ready)))
+      return lanFailure('INVALID_TRANSITION','请等待所有演唱设备恢复收音并准备完成',true);
     return this.commitHostMutation(this.session.resume(host.value.memberId, nowMs), nowMs);
   }
 
@@ -916,8 +965,9 @@ export class KaraokeLanHost {
     const state = this.session.state;
     const singers = state.queue.find(item => item.id === state.currentItemId)?.singerIds ?? [];
     const waitingForReconnect = singers.some(id => state.members.find(member => member.id === id)?.connected === false);
+    const lyricRound=this.references.get(state.currentItemId??'')?.profile==='lyrics-v2';
     const settlingUntilMs = acceptLateScores
-      ? nowMs + (waitingForReconnect ? KARAOKE_LAN_LIMITS.disconnectGraceMs : 2500)
+      ? nowMs + (waitingForReconnect ? KARAOKE_LAN_LIMITS.disconnectGraceMs : lyricRound?30000:2500)
       : undefined;
     return this.commitHostMutation(
       this.session.finishCurrent(host.value.memberId, nowMs, undefined, settlingUntilMs),
@@ -972,6 +1022,9 @@ export class KaraokeLanHost {
         const result = this.session.disconnect(memberId, nowMs);
         if (result.ok) {
           this.session = result.session;
+          if(this.state.status==='singing'&&this.state.queue.find(item=>item.id===this.state.currentItemId)?.singerIds.includes(memberId)){
+            const paused=this.session.pause(this.hostId,nowMs);if(paused.ok)this.session=paused.session;
+          }
           runtime.disconnectedAtMs = nowMs;
           this.mediaManager?.closeMember(memberId, 'heartbeat-timeout');
           disconnected.push(memberId);
@@ -992,6 +1045,12 @@ export class KaraokeLanHost {
       const begun = this.commitHostMutation(this.session.beginSinging(this.hostId, nowMs), nowMs);
       if (!begun.ok) this.commitHostMutation(this.session.skipCurrent(this.hostId, nowMs), nowMs);
     } else if (disconnected.length || removed.length) this.broadcastSnapshot(nowMs);
+    if(this.state.status==='singing'){
+      const reference=this.state.currentItemId?this.references.get(this.state.currentItemId):undefined;
+      const duration=reference?.durationMs??this.state.queue.find(item=>item.id===this.state.currentItemId)?.song?.durationMs;
+      const elapsed=nowMs-(this.state.battle.startedAtMs??nowMs)-(this.state.battle.pausedTotalMs??0);
+      if(duration&&elapsed>=duration+750)this.finishCurrent(this.hostAuthorization,nowMs);
+    }
     return lanOk(Object.freeze({
       disconnected: frozenArray(disconnected),
       removed: frozenArray(removed),
@@ -1064,12 +1123,15 @@ export class KaraokeLanHost {
     if (typeof payload.ready !== 'boolean') {
       return lanFailure('INVALID_INPUT', '准备状态必须是布尔值', false);
     }
-    const changed = this.session.setReady(
+    let changed = this.session.setReady(
       authorization.memberId,
       authorization.memberId,
       payload.ready,
       nowMs,
     );
+    if(changed.ok&&!payload.ready&&this.state.status==='singing'&&
+      this.state.queue.find(item=>item.id===this.state.currentItemId)?.singerIds.includes(authorization.memberId))
+      changed=changed.session.pause(this.hostId,nowMs);
     return this.commitMutation(changed, envelope.type, nowMs, { ready: payload.ready });
   }
 
@@ -1238,17 +1300,45 @@ export class KaraokeLanHost {
         payload: Object.freeze({ itemId: normalized.value.itemId, lineIndex: normalized.value.lineIndex }),
       }));
     }
-    const battle = nextBattleState(state.battle, normalized.value.itemId, {
+    const reference=this.references.get(normalized.value.itemId);
+    let total=normalized.value.lineScore.total;
+    if(this.requireReference||reference){
+      const evidence=normalized.value.evidence;
+      if(!reference||!evidence||evidence.referenceId!==reference.id||evidence.profile!==reference.profile)return lanFailure('INVALID_INPUT','缺少本轮音高参考或演唱证据',false);
+      const line=reference.lines.find(row=>row.index===normalized.value.lineIndex);
+      if(!line)return lanFailure('INVALID_INPUT','评分句不在本轮音高表内',false);
+      if(normalized.value.lineScore.startMs!==line.startMs||normalized.value.lineScore.endMs!==line.endMs)
+        return lanFailure('INVALID_INPUT','评分时间轴不一致',false);
+      const elapsed=(state.battle.pausedAtMs??nowMs)-(state.battle.startedAtMs??nowMs)-(state.battle.pausedTotalMs??0);
+      if(line.endMs>elapsed+250)return lanFailure('INVALID_INPUT','不能提前提交尚未演唱的片段',false);
+      try{
+        const evaluated=evaluatePhrase(reference,line,evidence.frames);
+        if(!evaluated.score)return lanFailure('INVALID_INPUT','本句收音不完整，不能计分',true);
+        const fullWeight=reference.frames.length;
+        const weight=reference.frames.filter(f=>f[0]>=line.startMs&&f[0]<line.endMs).length;
+        if(reference.profile==='lyrics-v2'&&!evidence.lyrics)return lanFailure('INVALID_INPUT','缺少本句独立唱词识别结果',true);
+        const score=reference.profile==='lyrics-v2'?applyLyricEvidence(evaluated.score,line,evidence.lyrics!):evaluated.score;
+        total=score.total*weight/Math.max(1,fullWeight);
+      }catch{return lanFailure('INVALID_INPUT','演唱证据无效',false);}
+    }
+    let battle = nextBattleState(state.battle, normalized.value.itemId, {
       memberId: authorization.memberId,
       side: member.side === 'blue' ? 'blue' : 'red',
-      delta: normalized.value.lineScore.total,
+      delta: total,
     });
+    const nextPoints=(this.memberPoints.get(member.id)??0)+total;
+    if(reference){
+      const average=(side:'blue'|'red')=>{const roster=[...this.roundSides].filter(([,frozenSide])=>frozenSide===side).map(([id])=>id);
+        return Math.round(roster.reduce((sum,id)=>sum+(id===member.id?nextPoints:this.memberPoints.get(id)??0),0)/Math.max(1,roster.length)*100)/100;};
+      const blueScore=average('blue'),redScore=average('red');
+      battle={...battle,blueScore,redScore,leadingSide:blueScore===redScore?'tie':blueScore>redScore?'blue':'red'};
+    }
     const changed = this.session.updateBattle(battle, nowMs);
     const committed = this.commitMutation(changed, envelope.type, nowMs, {
       itemId: normalized.value.itemId,
       lineIndex: normalized.value.lineIndex,
     });
-    if (committed.ok) this.submittedLineKeys.add(lineKey);
+    if (committed.ok) {this.submittedLineKeys.add(lineKey);if(reference)this.memberPoints.set(member.id,nextPoints);}
     return committed;
   }
 

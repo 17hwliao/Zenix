@@ -30,7 +30,7 @@ android {
         applicationId "com.zenix.musicplayer"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 62
+        versionCode 77
         versionName "1.4.0"
         if (project.hasProperty('zenixAcceptance')) {
             testInstrumentationRunner 'com.zenix.acceptance.UpdateAcceptanceInstrumentation'
@@ -64,6 +64,7 @@ android {
         testBuildType 'release'
     }
     compileOptions { coreLibraryDesugaringEnabled true }
+    packaging { jniLibs { pickFirsts += ['**/libonnxruntime.so'] } }
 }
 
 repositories {
@@ -84,6 +85,10 @@ dependencies {
     implementation 'androidx.media3:media3-session:1.11.1'
     implementation 'androidx.media3:media3-database:1.11.1'
     implementation 'androidx.media3:media3-datasource-okhttp:1.11.1'
+    // Both inference bindings use ORT API 28; do not combine the old API 23 runtime with Sherpa.
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.28.0'
+    implementation files('libs/sherpa-onnx-2.0.3.aar')
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.0'
     implementation project(':capacitor-cordova-android-plugins')
 }
 

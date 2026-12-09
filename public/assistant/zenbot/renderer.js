@@ -1,7 +1,7 @@
 (() => {
   const expressions = ['neutral', 'happy', 'wink', 'love', 'shy', 'surprised', 'angry', 'sad', 'sleepy', 'thinking', 'smug', 'pout', 'worried', 'determined', 'flustered', 'scared', 'excited', 'cry', 'confused'];
-  const motions = ['stand', 'jump', 'hop', 'look', 'turn', 'nod', 'shake', 'spin', 'sit', 'sleep', 'dizzy', 'walk', 'run', 'wave', 'bow', 'shiver', 'flap', 'dance'];
-  const states = {idle: ['neutral', 'stand'], listening: ['neutral', 'look'], thinking: ['thinking', 'look'], executing: ['determined', 'nod'], success: ['happy', 'jump'], failure: ['worried', 'shake'], shy: ['shy', 'bow'], greeting: ['happy', 'wave'], cheer: ['excited', 'dance'], talking: ['happy', 'stand'], dragged: ['scared', 'shiver'], falling: ['surprised', 'stand'], landed: ['happy', 'hop'], tap: ['shy', 'nod'], pet: ['love', 'look'], sleep: ['sleepy', 'sleep'], sit: ['happy', 'sit'], wave: ['happy', 'wave']};
+  const motions = ['stand', 'jump', 'hop', 'look', 'turn', 'nod', 'shake', 'spin', 'sit', 'walk', 'run', 'wave', 'bow', 'shiver', 'flap'];
+  const states = {idle: ['neutral', 'stand'], listening: ['neutral', 'look'], thinking: ['thinking', 'look'], executing: ['determined', 'nod'], success: ['happy', 'jump'], failure: ['worried', 'shake'], shy: ['shy', 'bow'], greeting: ['happy', 'wave'], cheer: ['excited', 'hop'], talking: ['happy', 'stand'], dragged: ['scared', 'shiver'], falling: ['surprised', 'stand'], landed: ['happy', 'hop'], tap: ['shy', 'nod'], pet: ['love', 'look'], sleep: ['sleepy', 'sit'], dizzy: ['flustered', 'shiver'], dance: ['neutral', 'stand'], sit: ['happy', 'sit'], wave: ['happy', 'wave']};
   const texturePool = new Map();
   const manifestPool = new Map();
   const spriteFeet = new WeakMap();
@@ -74,9 +74,7 @@
       case 'nod': value.head = {rotation: Math.max(0, fast) * 7}; break;
       case 'shake': value.head = {rotation: fast * 7}; break;
       case 'spin': value.root.rotation = seconds % 1.2 / 1.2 * 360; break;
-      case 'sit': value.root.y += 20; value.leg_l = {rotation: -30}; value.leg_r = {rotation: 30}; break;
-      case 'sleep': value.root.rotation = 12; value.head = {rotation: 14}; break;
-      case 'dizzy': value.root.rotation = wave * 10; value.head = {rotation: -wave * 10}; break;
+      case 'sit': value.root.y = 0; break;
       case 'walk': case 'run': {
         const stride = Math.sin(seconds * (motion === 'run' ? 12 : 7));
         value.leg_l = {rotation: stride * 13}; value.leg_r = {rotation: -stride * 13};
@@ -88,7 +86,6 @@
       case 'bow': value.body = {rotation: Math.max(0, wave) * 14}; value.head = {rotation: Math.max(0, wave) * 9}; break;
       case 'shiver': value.root.x = Math.sin(seconds * 35) * 2; break;
       case 'flap': value.arm_l = {rotation: 30 + fast * 20}; value.arm_r = {rotation: -30 - fast * 20}; break;
-      case 'dance': value.root.rotation = wave * 5; value.arm_l = {rotation: 20 + fast * 12}; value.arm_r = {rotation: -20 - fast * 12}; value.skirt = {rotation: wave * 4}; break;
     }
     return value;
   }
@@ -96,7 +93,9 @@
   class ZenbotRenderer {
     constructor(canvas, base, options = {}) {
       this.canvas = canvas;
-      canvas.dataset.figure = options.figure || 'zenbot';
+      canvas.dataset.figure = 'zenbot';
+      this.skinRevision = 0;
+      this.seat = 0;
       this.base = base;
       this.options = options;
       this.images = new Map();
@@ -121,21 +120,12 @@
 
     async load() {
       try {
-        if (this.options.figure === 'whale') {
-          await this.loadWhale();
-          this.loaded = true;
-          if (!this.disposed) this.draw();
-          return;
-        }
         const manifest = await readJson(this.base + '/rig/manifest.json');
-        if (manifest.parts.length !== 18) throw Error('parts');
+        if (manifest.parts.length !== 19 || !manifest.parts.some(part => part.id === 'sit_full')) throw Error('parts');
         this.manifest = manifest;
-        await Promise.all(this.manifest.parts.map(async part => this.images.set(part.id, await image(this.base + '/rig/' + part.file))));
-        await this.face('neutral');
-        // Warm all validated expressions without blocking the initial portrait.
-        void Promise.all(expressions.map(value=>this.face(value))).catch(()=>{});
+        await this.setSkin(this.options.scheme, this.options.outfit);
       } catch {
-        this.fallback = await image(this.base + (this.options.figure === 'whale' ? '/thumbs/deepseek.png' : '/expressions/neutral.png'));
+        this.fallback = await image(this.base + '/expressions/neutral.png');
         this.options.onFallback?.();
       }
       this.loaded = true;
@@ -145,10 +135,44 @@
       }
     }
 
+    async setSkin(scheme = 'aurora', outfit = 'default') {
+      if (!this.manifest || this.disposed) return;
+      const target = this.manifest.schemes.find(value => value.id === scheme) || this.manifest.schemes[0];
+      const clothes = this.manifest.outfits.find(value => value.id === outfit) || this.manifest.outfits[0];
+      const key = target.id + ':' + clothes.id;
+      if (key === this.skinKey) {if (this.pendingSkinKey && this.pendingSkinKey !== key) {this.skinRevision++;this.pendingSkinKey=undefined;this.pendingSkin=undefined;}return;}
+      if (key === this.pendingSkinKey) return this.pendingSkin;
+      const revision = ++this.skinRevision;
+      this.pendingSkinKey = key;
+      const base = this.base + '/rig/' + target.dir;
+      this.pendingSkin = (async () => {
+        // Keep the old frame and texture map until the complete skin is decoded.
+        const entries = await Promise.all([
+          ...this.manifest.parts.map(async part => [part.id, await image(base + (clothes.partFiles[part.id] || part.file))]),
+          ...expressions.map(async value => ['expression:' + value, await image(base + this.manifest.expressions[value].file)]),
+        ]);
+        if (this.disposed || revision !== this.skinRevision) return;
+        this.images = new Map(entries);
+        this.skinKey = key;
+        this.canvas.dataset.scheme = target.id;
+        this.canvas.dataset.outfit = clothes.id;
+        this.visibility();
+      })().finally(() => { if (revision === this.skinRevision) {this.pendingSkinKey = undefined;this.pendingSkin = undefined;} });
+      return this.pendingSkin;
+    }
+
     async face(expression) {
-      if (this.options.figure === 'whale') return;
-      const texture = await image(this.base + '/rig/expressions/' + expression + '.png');
-      if (!this.disposed) this.images.set('expression:' + expression, texture);
+      // All expression textures participate in the same atomic skin load.
+      return this.images.get('expression:' + expression);
+    }
+
+    motion() {
+      const requested = this.options.motion;
+      // Only the compatibility boundary understands retired external actions.
+      if (requested === 'sleep') return 'sit';
+      if (requested === 'dizzy') return 'shiver';
+      if (requested === 'dance') return 'stand';
+      return motions.includes(requested) ? requested : (states[this.state] || states.idle)[1];
     }
 
     setState(state, settings = {}) {
@@ -156,19 +180,16 @@
       this.state = state;
       this.options = {...this.options, ...settings};
       this.canvas.dataset.expression=this.expression();
-      this.canvas.dataset.motion=motions.includes(this.options.motion)?this.options.motion:(states[this.state]||states.idle)[1];
+      this.canvas.dataset.motion=this.motion();
+      if (this.manifest && (settings.scheme !== undefined || settings.outfit !== undefined)) void this.setSkin(this.options.scheme, this.options.outfit).catch(() => {});
       if (this.fallback) {
         this.visibility();
         return;
       }
-      const expression = this.expression();
-      if (!this.images.has('expression:' + expression)) {
-        void this.face(expression).then(() => { if (!this.disposed) this.visibility(); }).catch(() => {});
-      }
       if (!this.disposed && (this.manifest || this.fallback)) this.visibility();
     }
 
-    expression() { return expressions.includes(this.options.expression) ? this.options.expression : (states[this.state] || states.idle)[0]; }
+    expression() { if (this.options.motion === 'sleep') return 'sleepy'; if (this.options.motion === 'dizzy') return 'flustered'; return expressions.includes(this.options.expression) ? this.options.expression : (states[this.state] || states.idle)[0]; }
 
     cancelDraw() {
       cancelAnimationFrame(this.frame);
@@ -187,7 +208,7 @@
     }
 
     draw(force = true) {
-      if (this.disposed || !this.context || !this.loaded) return;
+      if (this.disposed || !this.context || !this.loaded || (!this.fallback && !this.images.size)) return;
       this.cancelDraw();
       if (hidden()) return;
       const context = this.context;
@@ -214,7 +235,7 @@
       if (this.fallback) {
         const scale = Math.min(bounds.width / this.fallback.width, bounds.height / this.fallback.height);
         const seconds = animated ? (now - this.started) / 1000 : 0;
-        const motion = motions.includes(this.options.motion) ? this.options.motion : (states[this.state] || states.idle)[1];
+        const motion = this.motion();
         const transform = pose(motion, seconds);
         const centerY = this.options.groundAligned ? bounds.height - (spriteFoot(this.fallback) - this.fallback.height / 2) * scale : bounds.height / 2;
         context.translate(bounds.width / 2 + (transform.root.x || 0), centerY + (transform.root.y || 0));
@@ -227,9 +248,24 @@
       if (!this.manifest) return;
       this.canvas.dataset.renderer = 'rig';
       const seconds = animated ? (now - this.started) / 1000 : 0;
-      const motion = motions.includes(this.options.motion) ? this.options.motion : (states[this.state] || states.idle)[1];
+      const motion = this.motion();
       const transforms = pose(motion, seconds);
-      if (this.options.figure === 'whale') this.paintWhaleFace(seconds);
+      const dt = Math.max(0, Math.min(.1, (now - (this.poseAt || now)) / 1000));
+      this.poseAt = now;
+      const targetSeat = motion === 'sit' ? 1 : 0;
+      this.seat = animated ? this.seat + (targetSeat - this.seat) * (1 - Math.exp(-dt * 12)) : targetSeat;
+      if (Math.abs(this.seat - targetSeat) < .001) this.seat = targetSeat;
+      const seat = this.seat, mix = Math.max(0, Math.min(1, (seat - .45) / .27));
+      const sitAlpha = mix * mix * (3 - 2 * mix);
+      // Source seated base: lower the hips and fold the hands; never splay legs.
+      transforms.body = {...transforms.body,y:(transforms.body?.y || 0) + 36 * seat,rotation:(transforms.body?.rotation || 0) - .6 * seat};
+      transforms.chest.y = -.6 * seat;
+      transforms.arm_l = {...transforms.arm_l,rotation:(transforms.arm_l?.rotation || 0) - 34 * seat,x:4 * seat,y:seat};
+      transforms.arm_r = {...transforms.arm_r,rotation:(transforms.arm_r?.rotation || 0) + 34 * seat,x:-4 * seat,y:seat};
+      transforms.leg_l = {...transforms.leg_l,y:-36 * seat};
+      transforms.leg_r = {...transforms.leg_r,y:-36 * seat};
+      transforms.sit_full = {y:-12 * (1 - seat),scaleY:1 + Math.sin(seconds * Math.PI * 2 / 4.2) * .004 * seat};
+      if (seat > 0) transforms.root.y = 0;
       if (this.state === 'dragged') transforms.root.rotation = this.options.tilt || 0;
       const gaze = this.options.gaze || {x: 0, y: 0};
       transforms.head = {...transforms.head, rotation: (transforms.head?.rotation || 0) + Math.max(-3, Math.min(3, gaze.x * 3))};
@@ -246,15 +282,22 @@
         const value = transforms[id] || {};
         context.translate(deformer.pivot[0] + (value.x || 0), deformer.pivot[1] + (value.y || 0));
         context.rotate((value.rotation || 0) * Math.PI / 180);
+        context.scale(value.scaleX || 1, value.scaleY || 1);
         context.translate(-deformer.pivot[0], -deformer.pivot[1]);
       };
       for (const part of this.manifest.sortedParts || (this.manifest.sortedParts = [...this.manifest.parts].sort((left, right) => left.z - right.z))) {
         context.save();
         transform(part.parent);
         const texture = part.id === 'face_base' ? this.images.get('expression:' + this.expression()) || this.images.get(part.id) : this.images.get(part.id);
-        if (this.options.figure === 'whale' && (part.id.includes('_sit') !== (motion === 'sit') && (part.id.includes('_sit') || ['skirt', 'waist_bow_front'].includes(part.id)))) { context.restore(); continue; }
-        context.globalAlpha = part.alpha;
+        context.globalAlpha = part.id === 'sit_full' ? sitAlpha : part.alpha * (1 - sitAlpha);
+        if (!context.globalAlpha) {context.restore();continue;}
         context.drawImage(texture, ...part.box);
+        if (part.id === 'sit_full' && sitAlpha > 0 && this.expression() !== 'neutral') {
+          // Expression texture cropped onto the calibrated seated face, below bangs.
+          context.save();context.beginPath();context.ellipse(146,116,34,24,0,0,Math.PI*2);context.clip();
+          context.drawImage(this.images.get('expression:' + this.expression()),97,12,100,127);
+          context.restore();
+        }
         if (part.id === 'face_base' && this.state === 'talking' && animated) {
           context.fillStyle = '#60454d';
           context.beginPath(); context.ellipse(140, 73, 2, 1 + Math.abs(Math.sin(seconds * 12)) * 2, 0, 0, Math.PI * 2); context.fill();
@@ -264,63 +307,9 @@
       if (animated) this.scheduleDraw(paintInterval);
     }
 
-    async loadWhale() {
-      const model = await readJson(this.base + '/model.json');
-      this.whale = model;
-      const pivots = model.pivots;
-      const deformers = {root: {pivot: pivots.body}, body: {parent: 'root', pivot: pivots.waist}, chest: {parent: 'body', pivot: pivots.neck}, head: {parent: 'chest', pivot: pivots.head}, hair_back: {parent: 'head', pivot: pivots.neck}, arm_l: {parent: 'chest', pivot: pivots.armNear}, arm_r: {parent: 'chest', pivot: pivots.armFar}, leg_l: {parent: 'root', pivot: pivots.legBack}, leg_r: {parent: 'root', pivot: pivots.legFront}, skirt: {parent: 'root', pivot: pivots.waist}};
-      const parents = {hairSway: 'hair_back', tailBend: 'root', armNear: 'arm_l', armFar: 'arm_r', legBack: 'leg_l', legFront: 'leg_r', skirt: 'skirt', skirtSit: 'skirt', body: 'chest', bangsSway: 'head', headMid: 'head', headFeat: 'head', finNear: 'head', finFar: 'head', ahoge: 'head'};
-      const parts = model.parts.map(part => ({...part, parent: parents[part.parent] || 'root', alpha: 1}));
-      await Promise.all(parts.map(async part => this.images.set(part.id, await image(this.base + '/tex/' + part.tex + '.png'))));
-      const features = [...Object.keys(model.feat.sprites), ...['eyeL', 'eyeR'].flatMap(eye => ['lash', 'ball', 'iris', 'hl'].map(layer => eye + '_' + layer))];
-      await Promise.all(features.map(async name => this.images.set(name, await image(this.base + '/feat/' + name + '.png'))));
-      const face = document.createElement('canvas'); face.width = 390; face.height = 252;
-      this.images.set('faceFx', face);
-      parts.push({id: 'faceFx', parent: 'head', box: [103.3, 106.85, 74.1, 47.88], alpha: 1, z: 9});
-      this.manifest = {parts, deformers, drawing: {view: [-12, -8, 268, 264], feetY: pivots.body[1]}};
-    }
-
-    paintWhaleFace(seconds) {
-      const canvas = this.images.get('faceFx'), context = canvas.getContext('2d'), features = this.whale.feat;
-      const expression = this.expression();
-      const mood = ({happy:'happy',excited:'happy',love:'love',shy:'love',flustered:'surprised',surprised:'surprised',scared:'drag',worried:'drag',sleepy:'sleep',sad:'sleep',cry:'sleep',confused:'dizzy',angry:'drag',pout:'drag',determined:'neutral',smug:'happy',wink:'happy',thinking:'neutral',neutral:'neutral'})[expression]||'neutral';
-      const draw = (name, rectangle, x = 0, y = 0) => { const texture = this.images.get(name); if (texture) context.drawImage(texture, rectangle[0] - 520 + x, rectangle[1] - 578 + y, rectangle[2] - rectangle[0], rectangle[3] - rectangle[1]); };
-      const blink = seconds % 5.5 > 5.3;
-      const mouthOpen = this.state === 'talking' && Math.sin(seconds * 12) > 0;
-      const gazeX = this.options.gaze?.x || 0, gazeY = this.options.gaze?.y || 0;
-      const faceKey = [expression, blink, mouthOpen, this.state === 'talking', gazeX, gazeY].join('|');
-      if (this.whaleFaceKey === faceKey) return;
-      this.whaleFaceKey = faceKey;
-      this.metrics.faceRepaints++;
-      context.clearRect(0, 0, 390, 252);
-      for (const eye of ['eyeL', 'eyeR']) {
-        const sprite = (blink || expression==='wink'&&eye==='eyeR' ? 'sleep' : mood) + '_' + eye;
-        if (features.sprites[sprite]) draw(sprite, features.sprites[sprite]);
-        else {
-          const geometry = features.eyes[eye];
-          draw(eye + '_ball', geometry.ball);
-          context.save(); context.globalCompositeOperation = 'source-atop';
-          draw(eye + '_iris', geometry.iris, gazeX * 5, gazeY * 3);
-          context.restore();
-          draw(eye + '_lash', geometry.lash); if (geometry.hl) draw(eye + '_hl', geometry.hl);
-        }
-      }
-      const mouth = mouthOpen ? 'happy_mouth' : (features.sprites[mood + '_mouth'] ? mood + '_mouth' : 'neutral_mouth');
-      draw(mouth, features.sprites[mouth], 0, mouth === 'happy_mouth' ? 9 : 0);
-      // Adapt moods without source sprites through small facial overlays.
-      context.save();context.lineWidth=7;context.lineCap='round';
-      if(['angry','determined','pout','worried','thinking','smug'].includes(expression)){
-        context.strokeStyle='#4c4380';const slope={angry:15,determined:9,pout:5,worried:-12,thinking:-6,smug:-3}[expression];
-        for(const eye of ['eyeL','eyeR']){const b=features.eyes[eye].ball,x=(b[0]+b[2])/2-520,y=b[1]-578-12;context.beginPath();context.moveTo(x-24,y-slope);context.lineTo(x+24,y+slope);context.stroke();}
-      }
-      if(['shy','flustered','excited'].includes(expression)){context.fillStyle=expression==='shy'?'#f77aa888':expression==='flustered'?'#fb607699':'#ffb16b99';for(const x of [62,305]){context.beginPath();context.ellipse(x,155,28,12,0,0,Math.PI*2);context.fill();}}
-      if(expression==='cry'){context.fillStyle='#78ccf3';for(const x of [82,298]){context.beginPath();context.ellipse(x,157,9,30,0,0,Math.PI*2);context.fill();}}
-      if(expression==='sad'){context.strokeStyle='#5b487e';context.beginPath();context.arc(194,210,18,Math.PI,2*Math.PI);context.stroke();}
-      context.restore();
-    }
-
     dispose() {
       this.disposed = true;
+      this.skinRevision++;
       this.resizeObserver.disconnect();
       this.cancelDraw();
       document.removeEventListener('visibilitychange', this.visibility);

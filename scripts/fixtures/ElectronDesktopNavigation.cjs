@@ -7,7 +7,7 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 app.whenReady().then(async()=>{
   const win=new BrowserWindow({show:false,width:1440,height:900,webPreferences:{offscreen:true,sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});
   const errors=[];win.webContents.on('console-message',event=>{if(event.level==='error')errors.push(event.message);});
-  const js=script=>win.webContents.executeJavaScript(script,true);
+  const js=async script=>{try{return await win.webContents.executeJavaScript(script,true);}catch(error){console.error('Failed fixture expression:',script);throw error;}};
   const wait=async script=>{for(let i=0;i<180;i++){if(await js(script))return;await sleep(50);}throw Error('Timeout: '+script);};
   const click=selector=>js(`document.querySelector(${JSON.stringify(selector)}).click()`);
   const input=(selector,value)=>js(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event('input',{bubbles:true}));})()`);
@@ -15,6 +15,26 @@ app.whenReady().then(async()=>{
   await win.loadURL(process.env.ZENIX_TEST_UI_URL);
   await wait('!!document.querySelector(".zenix-desktop-home")');
   await js('window.originalDock=document.querySelector(".yz-playerbar--home")');
+  if(process.env.ZENIX_SCROLL_ONLY==='1'){
+    await click('[data-destination=karaoke]');await wait('!!document.querySelector(".solo-workbench")');
+    win.webContents.debugger.attach('1.3');
+    const receipts=[];
+    for(const [width,height]of [[1440,900],[860,720]]){
+      win.setContentSize(width,height);await wait(`Math.abs(innerWidth-${width})<=1`);
+      await js('document.querySelector(".zenix-workspace-body").scrollTop=0');await sleep(150);
+      const point=await js(`(()=>{const box=document.querySelector('.zenix-feature-content.is-karaoke').getBoundingClientRect();return{x:box.x+box.width/2,y:Math.min(box.y+180,innerHeight-150)};})()`);
+      const wheel=deltaY=>win.webContents.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mouseWheel',...point,deltaX:0,deltaY});
+      await wheel(420);await wait('document.querySelector(".zenix-workspace-body").scrollTop>100');
+      await wheel(-420);await wait('document.querySelector(".zenix-workspace-body").scrollTop<5');
+      await wheel(10000);await wait('(()=>{const el=document.querySelector(".zenix-workspace-body");return el.scrollTop+el.clientHeight>=el.scrollHeight-2;})()');
+      const geometry=await js(`(()=>{const body=document.querySelector('.zenix-workspace-body'),panel=document.querySelector('.solo-workbench').getBoundingClientRect(),dock=document.querySelector('.yz-playerbar--home').getBoundingClientRect();return{top:body.scrollTop,clientHeight:body.clientHeight,scrollHeight:body.scrollHeight,panelBottom:panel.bottom,dockTop:dock.top,overflow:body.scrollWidth-body.clientWidth};})()`);
+      assert(geometry.panelBottom<=geometry.dockTop+1,'final controls must reach above the player '+JSON.stringify(geometry));assert(geometry.overflow<=1);
+      receipts.push({width,height,...geometry});
+    }
+    const output=path.resolve('release/regression');await fs.mkdir(output,{recursive:true});await fs.writeFile(path.join(output,'karaoke-scroll.json'),JSON.stringify(receipts,null,2));
+    await fs.writeFile(path.join(output,'karaoke-scroll.png'),(await win.webContents.capturePage()).toPNG());
+    win.destroy();console.log('KARAOKE_SCROLL_PASS');app.quit();return;
+  }
   const pages=[['liked','collection:liked'],['playlists','collection:playlists'],['history','collection:history'],['library','library:library'],['karaoke','tool:karaoke'],['tasks','tool:tasks'],['connections','tool:connections'],['assistant','tool:assistant']];
   for(const[id,page]of pages){
     await click(`[data-destination="${id}"]`);
@@ -81,6 +101,60 @@ app.whenReady().then(async()=>{
   assert.equal(await js('!!document.querySelector("#workspace-probe [role=alert]")'),true);
   await js('window.navigationFixture.probeWorkspace("collection:history",false)');
   assert.equal(await js('!!document.querySelector("#workspace-probe [data-probe-recovered]")'),true,'a failed collection must not poison other collection pages');
+  await js('window.navigationFixture.setSourceActivity({phase:"resolving",message:"正在解析旧播放候选",detail:"搜索页不应被播放状态覆盖"})');
+  await wait('!!document.querySelector(".zenix-source-callout")');
+  await js('window.dispatchEvent(new Event("zenix-open-search"))');
+  await wait('!!document.querySelector(".yz-search-overlay")');
+  assert.equal(await js('!!document.querySelector(".zenix-source-callout")'),false,'playback progress must not cover the search dialog');
+  await input('.yz-search-overlay input[aria-label="搜索音乐"]','冰河时代');
+  await sleep(30);
+  await js('document.querySelector(".yz-search-overlay input[aria-label=\\"搜索音乐\\"]").closest("form").requestSubmit()');
+  await wait('window.navigationFixture.searchCalls.length===3');
+  await wait('!document.querySelector(".yz-search-layer")');
+  await wait('!!document.querySelector(".yz-page.yz-player")&&!document.querySelector(".yz-page.yz-home")');
+  await sleep(900);
+  await js(`window.searchPage=document.querySelector('.yz-page');
+    window.searchCanvas=document.querySelector('.zx-route-transition');
+    window.searchCanvasMutations=0;
+    window.searchObserver=new MutationObserver(records=>{window.searchCanvasMutations+=records.length});
+    window.searchObserver.observe(window.searchCanvas,{attributes:true,attributeFilter:['style']});`);
+  for(let index=0;index<3;index+=1){
+    await js(`window.navigationFixture.setSourceActivity({phase:'resolving',message:'并行候选 ${index}',detail:'快速进度更新'})`);
+    await js(`window.navigationFixture.resolveSearch(${index},${JSON.stringify(`冰河时代 · 结果 ${index+1}`)})`);
+    await wait(`document.querySelectorAll('.yz-sticker').length===${index+1}`);
+    assert.equal(await js('document.querySelector(".yz-page")===window.searchPage'),true);
+    assert.equal(await js('document.querySelector(".zx-route-transition")===window.searchCanvas'),true);
+    assert.equal(await js('!!document.querySelector(".zenix-source-callout")'),false,'search wall remains free of old playback callouts');
+  }
+  await sleep(180);
+  assert.equal(await js('window.searchCanvasMutations'),0,'incremental search results must not replay the route transition');
+  assert.equal(await js('document.querySelectorAll(".yz-page").length'),1);
+  await js('window.searchObserver.disconnect()');
+  await capture('desktop-search-wall.png');
+  await js(`document.querySelector('[data-space-display-choice="sticker"]')?.click()`);
+  await js('document.querySelector(".yz-sticker").click()');
+  await wait(`!!document.querySelector('.yz-sticker.is-expanded [aria-label^="播放"]')`);
+  await js(`document.querySelector('.yz-sticker.is-expanded [aria-label^="播放"]').click()`);
+  await wait('!!document.querySelector(".zenix-source-callout")');
+  assert.equal(await js('getComputedStyle(document.querySelector(".zenix-source-callout")).visibility'), 'visible','active search-wall playback must display loading');
+  const callout=await js('(()=>{const n=document.querySelector(".zenix-source-callout"),r=n.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,viewport:[innerWidth,innerHeight]}})()');
+  assert(callout.width>0&&callout.height>0&&callout.x>=0&&callout.y>=0&&callout.x+callout.width<=callout.viewport[0]+1&&callout.y+callout.height<=callout.viewport[1]+1,'callout fits the viewport');
+  console.log('SEARCH_WALL_CALLOUT '+JSON.stringify(callout));await capture('desktop-search-wall-play-loading.png');
+  for(const width of [860,430,390,360,320]){
+    win.setContentSize(width,820);await sleep(180);
+    const geometry=await js('(()=>{const n=document.querySelector(".zenix-source-callout"),r=n.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,viewport:[innerWidth,innerHeight]}})()');
+    assert.equal(await js('!!document.querySelector(".space-display-onboarding")'),false,'onboarding must be completed before measuring loading visibility');
+    assert.equal(await js('(()=>{const n=document.querySelector(".zenix-source-callout"),r=n.getBoundingClientRect();return n.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})()'),true,'callout must actually be on top at '+width);
+    assert(geometry.x>=0&&geometry.y>=0&&geometry.x+geometry.width<=geometry.viewport[0]+1&&geometry.y+geometry.height<=geometry.viewport[1]+1,'search-wall loading feedback must remain inside narrow viewport '+width);
+    console.log('SEARCH_WALL_NARROW '+JSON.stringify(geometry));await capture('desktop-search-wall-loading-'+width+'.png');
+  }
+  win.setContentSize(1440,900);await sleep(180);
+  await js('window.navigationFixture.setSourceActivity(undefined)');
+  await js('window.navigationFixture.setPlaybackError("所有来源均未提供完整音频")');
+  await wait('!!document.querySelector(".yz-playback-error")');
+  await capture('desktop-search-wall-play-error.png');
+  await js('window.dispatchEvent(new Event("zenix-open-search"))');await wait('!!document.querySelector(".yz-search-overlay")');
+  assert.equal(await js('!!document.querySelector(".yz-playback-error")'),false,'reopening search hides the prior error');
   assert.deepEqual(errors,[],'no renderer errors');
   console.log('DESKTOP_NAVIGATION_UI_PASS');win.destroy();app.quit();
 }).catch(error=>{console.error(error);app.exit(1);});

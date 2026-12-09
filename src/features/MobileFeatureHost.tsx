@@ -38,7 +38,7 @@ export default function MobileFeatureHost() {
     let stop: (() => void) | undefined;
     if (isNativeMobile) {
       void observeAssistantOpen(() => {
-        if (alive) setRequest(previous => ({ ...previous, tab: 'assistant', conversation: true }));
+        if (alive) setRequest(previous => ({ ...previous, tab: undefined, conversation: true }));
       }).then(handle => {
         if (!alive) void handle.remove();
         else stop = () => void handle.remove();

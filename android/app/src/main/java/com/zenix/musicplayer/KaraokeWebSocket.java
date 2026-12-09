@@ -45,7 +45,8 @@ final class KaraokeWebSocket implements Runnable {
         void ended(IOException error);
     }
 
-    private final Socket socket = new Socket(Proxy.NO_PROXY);
+    private final Socket socket;
+    private final boolean server;
     private final InetSocketAddress target;
     private final String authority;
     private final Executor workers;
@@ -57,10 +58,17 @@ final class KaraokeWebSocket implements Runnable {
     private boolean closing;
 
     KaraokeWebSocket(InetAddress address, int port, Executor workers, Listener listener) {
+        socket=new Socket(Proxy.NO_PROXY);server=false;
         target = new InetSocketAddress(address, port);
         authority = address.getHostAddress() + ":" + port;
         this.workers = workers;
         this.listener = listener;
+    }
+
+    KaraokeWebSocket(Socket accepted,Executor workers,Listener listener){
+        socket=accepted;server=true;target=null;
+        authority=accepted.getLocalAddress().getHostAddress()+":"+accepted.getLocalPort();
+        this.workers=workers;this.listener=listener;
     }
 
     synchronized boolean send(String value) {
@@ -87,12 +95,12 @@ final class KaraokeWebSocket implements Runnable {
     @Override public void run() {
         IOException failure = null;
         try {
-            socket.connect(target, OPEN_TIMEOUT_MS);
+            if(!server)socket.connect(target, OPEN_TIMEOUT_MS);
             socket.setTcpNoDelay(true);
             socket.setSoTimeout(OPEN_TIMEOUT_MS);
             InputStream input = new BufferedInputStream(socket.getInputStream());
             OutputStream output = new BufferedOutputStream(socket.getOutputStream());
-            upgrade(input, output, authority);
+            if(server)acceptUpgrade(input,output,authority);else upgrade(input, output, authority);
             socket.setSoTimeout(READ_TIMEOUT_MS);
             open = true;
             workers.execute(() -> writeLoop(output));
@@ -111,7 +119,7 @@ final class KaraokeWebSocket implements Runnable {
     }
 
     private void readLoop(InputStream input) throws IOException {
-        MessageReader reader = new MessageReader(input);
+        MessageReader reader = new MessageReader(input,server);
         try {
             while (true) {
                 Frame frame = reader.next();
@@ -153,7 +161,7 @@ final class KaraokeWebSocket implements Runnable {
             while (!socket.isClosed()) {
                 Frame frame = outgoing.poll(5, TimeUnit.SECONDS);
                 if (frame == null) frame = new Frame(PING, new byte[0]);
-                writeMasked(output, frame);
+                writeFrame(output, frame,!server);
                 if (frame.opcode == CLOSE) {
                     closeSent.countDown();
                     return;
@@ -200,6 +208,28 @@ final class KaraokeWebSocket implements Runnable {
         return value != null && Arrays.stream(value.split(",")).anyMatch(token -> "upgrade".equalsIgnoreCase(token.trim()));
     }
 
+    static void acceptUpgrade(InputStream input,OutputStream output,String authority)throws IOException{
+        HeaderReader reader=new HeaderReader(input);
+        if(!reader.line().equals("GET /zenix/karaoke HTTP/1.1"))throw new IOException("K 歌地址无效");
+        Map<String,String> headers=new HashMap<>();
+        for(String line=reader.line();!line.isEmpty();line=reader.line()){
+            int at=line.indexOf(':');
+            if(at<=0||!line.substring(0,at).matches("[A-Za-z0-9-]+"))throw new IOException("K 歌请求头无效");
+            if(headers.putIfAbsent(line.substring(0,at).toLowerCase(Locale.ROOT),line.substring(at+1).trim())!=null)
+                throw new IOException("K 歌请求头重复");
+        }
+        String nonce=headers.get("sec-websocket-key");
+        if(!authority.equals(headers.get("host"))||!"websocket".equalsIgnoreCase(headers.get("upgrade"))
+            ||!hasUpgradeToken(headers.get("connection"))||!"13".equals(headers.get("sec-websocket-version"))
+            ||headers.containsKey("origin")||headers.containsKey("sec-websocket-extensions")||headers.containsKey("sec-websocket-protocol")
+            ||headers.containsKey("transfer-encoding")||headers.containsKey("content-length")||nonce==null)
+            throw new IOException("K 歌握手无效");
+        try{if(Base64.getDecoder().decode(nonce).length!=16)throw new IllegalArgumentException();}
+        catch(IllegalArgumentException error){throw new IOException("K 歌握手密钥无效");}
+        output.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "+expectedAccept(nonce)+"\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        output.flush();
+    }
+
     private static String expectedAccept(String nonce) throws IOException {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-1").digest((nonce + ACCEPT_SUFFIX).getBytes(StandardCharsets.US_ASCII));
@@ -237,8 +267,10 @@ final class KaraokeWebSocket implements Runnable {
         private final InputStream input;
         private byte[] fragmented;
         private int count;
+        private final boolean masked;
 
-        MessageReader(InputStream input) { this.input = input; }
+        MessageReader(InputStream input) { this(input,false); }
+        MessageReader(InputStream input,boolean masked) { this.input = input;this.masked=masked; }
 
         Frame next() throws IOException {
             while (true) {
@@ -247,7 +279,7 @@ final class KaraokeWebSocket implements Runnable {
                 int opcode = header & 15;
                 boolean finalFrame = (header & 128) != 0;
                 boolean control = opcode >= 8;
-                if ((header & 112) != 0 || (flags & 128) != 0) throw new ProtocolError(1002, "K 歌消息标记无效");
+                if ((header & 112) != 0 || ((flags & 128) != 0)!=masked) throw new ProtocolError(1002, "K 歌消息标记无效");
                 if (opcode == 2) throw new ProtocolError(1003, "K 歌仅接收文本消息");
                 if ((control && (opcode > PONG || !finalFrame || (flags & 127) > 125))
                         || (!control && ((opcode != 0 && opcode != TEXT) || (opcode == 0) != (fragmented != null)))) {
@@ -268,13 +300,17 @@ final class KaraokeWebSocket implements Runnable {
                 int available = control ? 125 : MAX_FRAME - count;
                 if (length > available) throw new ProtocolError(1009, "K 歌消息超过长度限制");
                 int size = (int) length;
+                byte[] mask=masked?new byte[4]:null;
+                if(masked)readFully(input,mask,0,4);
                 if (control || (opcode == TEXT && finalFrame)) {
                     byte[] data = new byte[size];
                     readFully(input, data, 0, size);
+                    if(masked)for(int i=0;i<size;i++)data[i]^=mask[i&3];
                     return new Frame(opcode, data);
                 }
                 if (fragmented == null) fragmented = new byte[MAX_FRAME];
                 readFully(input, fragmented, count, size);
+                if(masked)for(int i=0;i<size;i++)fragmented[count+i]^=mask[i&3];
                 count += size;
                 if (finalFrame) {
                     byte[] result = Arrays.copyOf(fragmented, count);
@@ -286,22 +322,21 @@ final class KaraokeWebSocket implements Runnable {
         }
     }
 
-    private static void writeMasked(OutputStream output, Frame frame) throws IOException {
+    private static void writeFrame(OutputStream output, Frame frame,boolean masked) throws IOException {
         output.write(128 | frame.opcode);
         int size = frame.data.length;
-        if (size <= 125) output.write(128 | size);
+        int flag=masked?128:0;
+        if (size <= 125) output.write(flag | size);
         else if (size <= 65535) {
-            output.write(128 | 126);
+            output.write(flag | 126);
             output.write(size >>> 8);
             output.write(size);
         } else {
-            output.write(128 | 127);
+            output.write(flag | 127);
             for (int i = 7; i >= 0; i--) output.write((int)((long) size >>> (i * 8)));
         }
-        byte[] mask = new byte[4];
-        RANDOM.nextBytes(mask);
-        output.write(mask);
-        for (int i = 0; i < size; i++) frame.data[i] ^= mask[i & 3];
+        if(masked){byte[] mask = new byte[4];RANDOM.nextBytes(mask);output.write(mask);
+            for (int i = 0; i < size; i++) frame.data[i] ^= mask[i & 3];}
         output.write(frame.data);
         output.flush();
     }

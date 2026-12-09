@@ -3,6 +3,18 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const ts = require('typescript');
 
+test('solo and PK microphone permission use the registered native feature route and respect denial/cancellation', async () => {
+  const vm=require('node:vm'),path=require('node:path');let permitted=true,pending,release;const calls=[];
+  const context={exports:{},DOMException,require:name=>{assert.equal(name,'../../mobile/native');return {command:async(action,payload)=>{calls.push({action,payload});if(pending)await pending;return {permitted};}};}};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,'../src/features/karaoke/microphone-permission.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,context);
+  const request=context.exports.requestKaraokeMicrophonePermission;
+  await request(false);assert.equal(calls.length,0);await request(true);
+  assert.equal(JSON.stringify(calls[0]),JSON.stringify({action:'features',payload:{operation:'assistant',action:'speechPermission'}}));
+  permitted=false;await assert.rejects(request(true),{name:'NotAllowedError'});
+  permitted=true;pending=new Promise(resolve=>{release=resolve;});const controller=new AbortController();const result=request(true,controller.signal);controller.abort();release();await assert.rejects(result,{name:'AbortError'});
+  for(const name of ['useKaraokeSession.ts','useKaraokeRound.ts'])assert.match(fs.readFileSync(path.join(__dirname,'../src/features/karaoke',name),'utf8'),/await requestKaraokeMicrophonePermission\(mobile/);
+});
+
 for (const extension of ['.ts', '.tsx']) {
   require.extensions[extension] = (module, file) => module._compile(
     ts.transpileModule(fs.readFileSync(file, 'utf8'), {
@@ -16,10 +28,11 @@ const adapter = require('../src/features/karaoke/adapter.ts');
 const {getFiveLineLyricWindow} = require('../src/features/karaoke/ui/model.ts');
 const {scoreKaraoke} = require('../src/features/karaoke/score-engine.ts');
 const {scoreSoloLine, summarizeSolo} = require('../src/features/karaoke/solo-score.ts');
+require('./fixtures/KaraokeScoringSession.cjs');
 const {isInstrumentalVersion} = require('../src/features/karaoke/solo-assets.ts');
 const {findOpenCharts, matchesOpenChart} = require('../src/features/karaoke/open-charts.ts');
 
-test('solo scoring uses its own sentence, separates missing capture from silence, and averages lyric lines equally', () => {
+test('solo scoring uses its own sentence, separates missing capture from silence, and weights the whole reference timeline', () => {
   const line = (index,startMs,endMs) => ({index,startMs,endMs,text:'句'+index,notes:[{startMs,endMs,midi:69}]});
   const first=line(0,1000,2000),second=line(1,2000,5000),third=line(2,5000,6000);
   const frames=(from,to,midi)=>Array.from({length:(to-from)/50},(_,i)=>({atMs:from+i*50,midi,confidence:midi===null?0:1,energy:midi===null?0:.2}));
@@ -28,7 +41,7 @@ test('solo scoring uses its own sentence, separates missing capture from silence
   assert.equal(scoreSoloLine(second,[...frames(1900,2000,69),...frames(2000,5000,null)]).total,0,'the previous line must not score for this one');
   assert.equal(scoreSoloLine(second,[]),null,'no capture is not a silent attempt');
   const partial=summarizeSolo([first,second,third],[{...rated,total:100},{...rated,lineIndex:1,total:0}]);
-  assert.equal(partial.total,50);
+  assert.equal(partial.total,20);
   assert.equal(partial.full,false);
   assert.equal(partial.totalLines,3);
   assert.deepEqual(partial.sections.map(part=>part.label),['前段','中段']);
@@ -93,7 +106,7 @@ test('analyser samples produce the detected MIDI note for a stable tone', () => 
     samples[index] = 0.35 * Math.sin(2 * Math.PI * 440 * index / 48000);
   }
   const frame = adapter.analyzePitchSamples(samples, 48000, 1250);
-  assert.equal(frame.midi, 69);
+  assert.ok(Math.abs(frame.midi-69)*100<35,'continuous pitch retains sub-semitone accuracy');
   assert.ok(frame.confidence > 0.58);
   assert.ok(frame.energy > 0.01);
 });

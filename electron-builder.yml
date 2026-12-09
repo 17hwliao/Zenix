@@ -44,6 +44,10 @@ files:
   - '!node_modules/@capacitor/**/*'
   - '!node_modules/scheduler/**/*'
 extraResources:
+  - from: android/app/src/main/assets/zenix/karaoke-asr
+    to: karaoke-asr
+  - from: android/app/src/main/assets/zenix/karaoke-models
+    to: karaoke-models
   - from: licenses
     to: licenses
   - from: LICENSE
@@ -51,6 +55,9 @@ extraResources:
   - from: THIRD_PARTY_NOTICES.md
     to: THIRD_PARTY_NOTICES.md
 asarUnpack:
+  - node_modules/sherpa-onnx-*/**/*
+  - node_modules/onnxruntime-node/**/*
+  - node_modules/ffmpeg-static/ffmpeg.exe
   - electron/runtime/karaoke-chart-worker.py
 win:
   icon: assets/zenix-icon.ico

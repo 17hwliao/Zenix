@@ -70,6 +70,10 @@ final class ZenixSources {
         guard response["status"] as? Int == 200, let bytes = Data(base64Encoded: response["data"] as? String ?? ""), bytes.count <= 1_048_576, let text = String(data: bytes, encoding: .utf8) else { throw failure("音乐源地址返回无效文件") }
         return try preview(text, origin: url, kind: "url")
     }
+    func cancelImport(_ token: String) {
+        lock.lock(); defer { lock.unlock() }
+        previews.removeValue(forKey: token)
+    }
     func install(_ token: String) throws -> [JSONObject] {
         lock.lock(); defer { lock.unlock() }
         guard let preview = previews[token], var manifest = preview["manifest"] as? JSONObject, var pack = preview["pack"] as? JSONObject, let script = pack["script"] as? String, let id = manifest["id"] as? String else { throw failure("预览已失效，请重新选择音乐源") }

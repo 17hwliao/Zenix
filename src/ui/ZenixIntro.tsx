@@ -18,17 +18,23 @@ export default function ZenixIntro({ onFinish }: ZenixIntroProps) {
   const animationRef = useRef<HTMLDivElement>(null);
   const [leaving, setLeaving] = useState(false);
   const finishedRef = useRef(false);
+  const mountedRef = useRef(false);
+  const exitTimer = useRef<number | undefined>(undefined);
+  const onFinishRef = useRef(onFinish);
+  onFinishRef.current = onFinish;
 
   const finish = useCallback(() => {
-    if (finishedRef.current) return;
+    if (!mountedRef.current || finishedRef.current) return;
     finishedRef.current = true;
     setLeaving(true);
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    window.setTimeout(onFinish, reduced ? 0 : REVEAL_MS);
-  }, [onFinish]);
+    exitTimer.current = window.setTimeout(() => onFinishRef.current(), reduced ? 0 : REVEAL_MS);
+  }, []);
 
   useEffect(() => {
     let disposed = false;
+    mountedRef.current = true;
+    finishedRef.current = false;
     let animation: {
       addEventListener: (name: 'complete', fn: () => void) => void;
       removeEventListener: (name: 'complete', fn: () => void) => void;
@@ -36,7 +42,11 @@ export default function ZenixIntro({ onFinish }: ZenixIntroProps) {
     } | null = null;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       finish();
-      return () => {};
+      return () => {
+        disposed = true;
+        mountedRef.current = false;
+        window.clearTimeout(exitTimer.current);
+      };
     }
     const fallback = window.setTimeout(finish, 3600);
     void Promise.all([
@@ -54,9 +64,11 @@ export default function ZenixIntro({ onFinish }: ZenixIntroProps) {
         rendererSettings: { preserveAspectRatio: 'xMidYMid meet', progressiveLoad: true },
       });
       animation.addEventListener('complete', finish);
-    }).catch(() => finish());
+    }).catch(() => { if (!disposed) finish(); });
     return () => {
       disposed = true;
+      mountedRef.current = false;
+      window.clearTimeout(exitTimer.current);
       window.clearTimeout(fallback);
       animation?.removeEventListener('complete', finish);
       animation?.destroy();

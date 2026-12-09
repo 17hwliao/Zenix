@@ -25,10 +25,14 @@ function qualityTypes(values) {
   return Object.fromEntries(Object.entries(values).filter(([, hash]) => Boolean(hash)).map(([type, hash]) => [type, { hash }]));
 }
 
-function normalize(name, artist, album, duration, coverUrl, info) {
+function defaultTypes(types) {
+  return Object.fromEntries((Array.isArray(types) ? types : []).filter(item => item?.type).map(item => [item.type, item.hash ? { hash: item.hash } : { size: item.size || '' }]));
+}
+
+function normalize(name, artist, album, duration, coverUrl, info, displayCoverUrl = coverUrl) {
   const seconds = Math.max(0, Number(duration) || 0);
   info.interval = `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${Math.floor(seconds % 60).toString().padStart(2, '0')}`;
-  const image = artworkUrl(coverUrl);
+  const image = artworkUrl(displayCoverUrl);
   // Keep the existing serialized song identity; HTTPS display normalization
   // must not turn saved likes/history into different songs.
   info.img = /^https:\/\//i.test(coverUrl || '') ? coverUrl : null;
@@ -73,7 +77,8 @@ async function searchKw(keyword, page, size) {
     items: (data.abslist || []).map(song => {
       const songmid = String(song.MUSICRID || '').replace(/^MUSIC_/, '');
       if (!songmid) return null;
-      const info = { source: 'kw', songmid, name: song.SONGNAME || song.NAME, singer: song.ARTIST, albumName: song.ALBUM, albumId: song.ALBUMID, types: [{ type: '128k' }, { type: '320k' }, { type: 'flac' }], _types: {} };
+      const types = [{ type: '128k', size: '' }, { type: '320k', size: '' }, { type: 'flac', size: '' }];
+      const info = { source: 'kw', songmid, name: song.SONGNAME || song.NAME, singer: song.ARTIST, albumName: song.ALBUM, albumId: song.ALBUMID, types, _types: defaultTypes(types) };
       return normalize(info.name, info.singer, info.albumName, song.DURATION, '', info);
     }).filter(Boolean),
   };
@@ -111,7 +116,8 @@ async function searchWy(keyword, page, size) {
   return {
     total: Number(result.songCount) || 0,
     items: (result.songs || []).map(song => {
-      const info = { source: 'wy', songmid: song.id, name: song.name, singer: (song.artists || []).map(item => item.name).join('、'), albumName: song.album?.name, albumId: song.album?.id, types: [{ type: '128k' }, { type: '320k' }, { type: 'flac' }], _types: {} };
+      const types = [{ type: '128k', size: '' }, { type: '320k', size: '' }, { type: 'flac', size: '' }];
+      const info = { source: 'wy', songmid: song.id == null ? '' : String(song.id), name: song.name, singer: (song.artists || []).map(item => item.name).join('、'), albumName: song.album?.name, albumId: song.album?.id, types, _types: defaultTypes(types) };
       return info.songmid ? normalize(info.name, info.singer, info.albumName, (song.duration || 0) / 1000, song.album?.picUrl, info) : null;
     }).filter(Boolean),
   };
@@ -128,8 +134,17 @@ async function searchTx(keyword, page, size) {
       const mid = song.file?.media_mid;
       const albumMid = song.album?.mid || '';
       const singerMid = (song.singer || []).map(item => item.mid).find(Boolean) || '';
-      const info = { source: 'tx', songmid: song.mid, songId: song.id, strMediaMid: mid, albumMid, albumId: albumMid, singerMid, name: song.title, singer: (song.singer || []).map(item => item.name).join('、'), albumName: song.album?.name, types: [{ type: '128k' }, { type: '320k' }, { type: 'flac' }], _types: {} };
-      return mid && info.songmid ? normalize(info.name, info.singer, info.albumName, song.interval, albumMid ? `https://y.gtimg.cn/music/photo_new/T002R500x500M000${albumMid}.jpg` : '', info) : null;
+      const file = song.file || {};
+      const txTypes = [];
+      if (file.size_128mp3) txTypes.push({ type: '128k', size: String(file.size_128mp3) });
+      if (file.size_320mp3) txTypes.push({ type: '320k', size: String(file.size_320mp3) });
+      if (file.size_flac) txTypes.push({ type: 'flac', size: String(file.size_flac) });
+      if (file.size_hires) txTypes.push({ type: 'flac24bit', size: String(file.size_hires) });
+      const types = txTypes.length ? txTypes : [{ type: '128k', size: '' }, { type: '320k', size: '' }, { type: 'flac', size: '' }];
+      const info = { source: 'tx', songmid: String(song.mid || ''), songId: song.id, strMediaMid: mid, albumMid, albumId: albumMid, name: song.title, singer: (song.singer || []).map(item => item.name).join('、'), albumName: song.album?.name, types, _types: defaultTypes(types) };
+      const cover = albumMid ? `https://y.gtimg.cn/music/photo_new/T002R500x500M000${albumMid}.jpg` : '';
+      const displayCover = cover || (singerMid ? `https://y.gtimg.cn/music/photo_new/T001R500x500M000${encodeURIComponent(singerMid)}.jpg` : '');
+      return mid && info.songmid ? normalize(info.name, info.singer, info.albumName, song.interval, cover, info, displayCover) : null;
     }).filter(Boolean),
   };
 }
@@ -146,9 +161,10 @@ async function searchMg(keyword, page, size) {
   return {
     total: Number(data.songResultData?.totalCount) || 0,
     items: (data.songResultData?.resultList || []).flat().slice(0, size).map(song => {
-      const info = { source: 'mg', songmid: song.songId, copyrightId: song.copyrightId, name: song.name, singer: (song.singerList || []).map(item => item.name).join('、'), albumName: song.album, albumId: song.albumId, lrcUrl: song.lrcUrl, types: (song.audioFormats || []).map(item => ({ type: ({ PQ: '128k', HQ: '320k', SQ: 'flac', ZQ24: 'flac24bit' })[item.formatType] })).filter(item => item.type), _types: {} };
-      const image = miguArtworkUrl(song.img3 || song.img2 || song.img1);
-      return info.songmid && info.copyrightId ? normalize(info.name, info.singer, info.albumName, song.duration, image?.startsWith('https:') ? image : '', info) : null;
+      const types = (song.audioFormats || []).map(item => ({ type: ({ PQ: '128k', HQ: '320k', SQ: 'flac', ZQ24: 'flac24bit' })[item.formatType], size: '' })).filter(item => item.type);
+      const info = { source: 'mg', songmid: String(song.songId || ''), copyrightId: song.copyrightId, name: song.name, singer: (song.singerList || []).map(item => item.name).join('、'), albumName: song.album, albumId: song.albumId, lrcUrl: song.lrcUrl, types, _types: defaultTypes(types) };
+      const image = song.img3 || song.img2 || song.img1;
+      return info.songmid && info.copyrightId ? normalize(info.name, info.singer, info.albumName, song.duration, image?.startsWith('https:') ? image : '', info, miguArtworkUrl(image)) : null;
     }).filter(Boolean),
   };
 }

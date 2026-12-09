@@ -1,3 +1,4 @@
+import {readZenbotSkin,storeZenbotSkin} from '../zenbot-skin';
 import {command} from '../../../mobile/native';
 import {AssistantCoordinator, type AssistantSessionSnapshot} from './coordinator';
 import {createBusinessAdapter} from './business';
@@ -42,9 +43,9 @@ function createRuntime(mobile: boolean, provided?: Invoke, execute?: Executor): 
     return window.yzqxy.companion.invoke(args) as Promise<T>;
   });
   const transport = createNativeTransport(mobile);
-  if (!isolated) void invoke<{figure?: {id?: string}}>({operation: 'assistant', action: 'state'}).then(value => {
-    localStorage.setItem('zenix.assistant.figure.v1', value.figure?.id === 'whale' ? 'whale' : 'zenbot');
-    window.dispatchEvent(new Event('zenix-assistant-figure'));
+  if (!isolated) void invoke<{figure?: {id?: string;scheme?:string;outfit?:string}}>({operation: 'assistant', action: 'state'}).then(value => {
+    const stored=readZenbotSkin();
+    storeZenbotSkin(value.figure?.scheme ?? stored.scheme,value.figure?.outfit ?? stored.outfit);
   }).catch(() => {});
   const local = createLocalAssistantHandler(mobile, invoke, execute);
   const session = new AssistantCoordinator({

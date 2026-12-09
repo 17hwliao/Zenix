@@ -13,6 +13,25 @@ class MemoryStorage{
  setItem(key,value){if(this.failWrite)throw Error('quota');this.values.set(key,String(value));}
 }
 const preference=loadDisplayPreference();
+
+test('existing v1 display choices survive upgrading without repeating onboarding',()=>{
+ for(const mode of ['list','sticker','orbit']){
+  const raw=JSON.stringify({mode,cardScale:.8});
+  const storage=new MemoryStorage({'zenix.space.presentation.v1':raw});
+  const result=preference.readDisplayPreference(storage);
+  assert.equal(result.needsOnboarding,false);
+  assert.equal(result.value.mode,mode==='list'?'list':'sticker');
+  assert.equal(result.value.cardScale,.8);
+  assert.equal(storage.getItem('zenix.space.presentation.v1'),raw);
+  assert.equal(preference.readDisplayPreference(storage).status,'ready');
+ }
+ const storage=new MemoryStorage({'zenix.space.presentation.v1':JSON.stringify({mode:'list',cardScale:.9})});
+ storage.failWrite=true;
+ const result=preference.readDisplayPreference(storage);
+ assert.equal(result.status,'error');
+ assert.equal(result.value.mode,'list');
+ assert.equal(result.needsOnboarding,false);
+});
 test('versioned preference migrates once and keeps legacy, damaged, and unfamiliar data intact',()=>{
  const fresh=new MemoryStorage(),first=preference.readDisplayPreference(fresh);
  assert.equal(first.status,'missing');assert.equal(first.needsOnboarding,true);assert.equal(first.value.mode,'sticker');

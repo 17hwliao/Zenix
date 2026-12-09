@@ -54,6 +54,7 @@ export interface KaraokeTrackDescriptor {
   durationMs: number;
   accompaniment: AccompanimentDescriptor;
   pitchTrack?: PitchTrack;
+  reference?: import('./reference').ReferencePackage;
 }
 
 export interface KaraokeScoreWeights {
@@ -192,7 +193,9 @@ export type KaraokeClientEvent =
   | {type: 'queue.add'; recordingId: string; mode: KaraokeQueueMode; song?: KaraokeSongSummary}
   | {type: 'queue.remove'; itemId: string}
   | {type: 'clock.sample'; clientSendMs: number; clientReceiveMs?: number}
-  | {type: 'score.line'; itemId: string; lineIndex: number; revision: number; lineScore: KaraokeLineScore & Partial<KaraokeLineGradeFields>; clientSentAtMs: number}
+  | {type: 'reference.ready'; itemId:string; referenceId:string; recordingKey:string;ready?:boolean}
+  | {type: 'score.line'; itemId: string; lineIndex: number; revision: number; lineScore: KaraokeLineScore & Partial<KaraokeLineGradeFields>; clientSentAtMs: number;
+      evidence?: {referenceId:string;profile:import('./lyrics-score').ScoreProfileId;frames:readonly PitchFrame[];lyrics?:import('./lyrics-score').LyricEvidence}}
   | {type: 'session.leave'};
 
 export type KaraokeHostEvent =

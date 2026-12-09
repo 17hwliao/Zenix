@@ -89,6 +89,8 @@ export function KaraokeStatusNotice({
   );
 }
 
+import {karaokeErrorMessage} from '../error-message';
+
 export function KaraokeErrorNotice({
   error,
   onDismiss,
@@ -102,7 +104,7 @@ export function KaraokeErrorNotice({
     <div className="zenix-karaoke-error" role="alert">
       <AlertCircle aria-hidden="true" />
       <span>
-        <strong>{error.code ? `${error.code} · ` : ''}{error.message}</strong>
+        <strong>{karaokeErrorMessage(error.message)}</strong>
       </span>
       <span className="zenix-karaoke-error-actions">
         {onRetry && error.recoverable !== false && (

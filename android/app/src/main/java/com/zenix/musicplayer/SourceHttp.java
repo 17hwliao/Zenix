@@ -60,7 +60,8 @@ final class SourceHttp {
     static OkHttpClient client(JSONArray allowed,int timeoutMs){return client(allowed,timeoutMs,false);}
     // A pending playback operation ends on a result, a real transport error or
     // user cancellation. Receiving slowly must not expire an absolute/read timer.
-    static OkHttpClient playbackClient(JSONArray allowed,boolean allowHttp){return client(allowed,45000,allowHttp).newBuilder().readTimeout(0,TimeUnit.MILLISECONDS).callTimeout(0,TimeUnit.MILLISECONDS).build();}
+    // Bound stalled reads, not the duration of a healthy song stream.
+    static OkHttpClient playbackClient(JSONArray allowed,boolean allowHttp){return client(allowed,18000,allowHttp).newBuilder().readTimeout(18,TimeUnit.SECONDS).callTimeout(0,TimeUnit.MILLISECONDS).build();}
     static OkHttpClient client(JSONArray allowed,int timeoutMs,boolean allowHttp){return BASE.newBuilder().connectTimeout(Math.min(15000,timeoutMs),TimeUnit.MILLISECONDS).readTimeout(timeoutMs,TimeUnit.MILLISECONDS).addInterceptor(chain->{
         Request request=chain.request();
         for(int hop=0;hop<=5;hop++){

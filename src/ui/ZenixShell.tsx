@@ -68,6 +68,8 @@ export default function ZenixShell(props: ZenixShellProps) {
   const [playerWallMode, setPlayerWallMode] = useState<'recent' | 'queue' | 'search' | 'roaming'>('recent');
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchWallActiveTrackId,setSearchWallActiveTrackId]=useState('');
+  useEffect(()=>{if(searchOpen)setSearchWallActiveTrackId('');},[searchOpen]);
   useEffect(()=>{const open=()=>setSearchOpen(true);window.addEventListener('zenix-open-search',open);return()=>window.removeEventListener('zenix-open-search',open);},[]);
   const musicSearch = useMusicSearch(query, searchOpen || (view === 'player' && playerWallMode === 'search'), tracks);
   const [queueOpen, setQueueOpen] = useState(false);
@@ -200,6 +202,7 @@ export default function ZenixShell(props: ZenixShellProps) {
   }, [currentTrack, duration, interactionLocked, onSeek, onTogglePlay, queueOpen, searchOpen, settingsOpen, managerSection, workspace, view, fullscreen]);
 
   const openSearch = (text = query) => {
+    setSearchWallActiveTrackId('');
     playUiSound('enter');
     setQueueOpen(false);
     setManagerSection(null);
@@ -207,6 +210,7 @@ export default function ZenixShell(props: ZenixShellProps) {
     setSearchOpen(true);
   };
   const showSearchResults = () => {
+    setSearchWallActiveTrackId('');
     if (!query.trim()) { openSearch(); return; }
     musicSearch.submit();
     playUiSound('enter');
@@ -224,7 +228,7 @@ export default function ZenixShell(props: ZenixShellProps) {
     if (roaming?.active && roaming.phase === 'playing') return;
     await onStartRoaming?.();
   };
-  const togglePlayback = () => { playUiSound('button'); onTogglePlay(); };
+  const togglePlayback = () => { if(playerWallMode==='search'&&currentTrack)setSearchWallActiveTrackId(currentTrack.id);playUiSound('button'); onTogglePlay(); };
   const previousTrack = () => { playUiSound('button'); onPrevious(); };
   const nextTrack = () => { playUiSound('button'); onNext(); };
   const toggleDesktopLyrics = () => { playUiSound('button'); onToggleDesktopLyrics?.(); };
@@ -235,6 +239,7 @@ export default function ZenixShell(props: ZenixShellProps) {
   const showPersonalBackground = Boolean(appearanceBackground);
   const recentTracks = personal.history.map(entry => entry.track);
   const searchingWall = searchOpen || playerWallMode === 'search';
+  const hidePlaybackFeedback=searchOpen||(playerWallMode==='search'&&(!searchWallActiveTrackId||searchWallActiveTrackId!==currentTrack?.id));
   const roamingAttention = Boolean(roaming?.active && (roaming.phase === 'failed' || roaming.phase === 'exhausted'));
   const playerAnchor = currentTrack || (searchingWall ? musicSearch.visibleTracks[0] : playerWallMode === 'roaming' ? roaming?.tracks[0] : playerWallMode === 'recent' ? recentTracks[0] : queue[0]);
   const displayTracks = searchingWall ? musicSearch.visibleTracks : playerWallMode === 'roaming' ? roaming?.tracks || [] : playerWallMode === 'recent' ? recentTracks.length ? recentTracks : currentTrack ? [currentTrack] : [] : undefined;
@@ -306,7 +311,7 @@ export default function ZenixShell(props: ZenixShellProps) {
         ) : (
           <motion.div key="player" className="yz-page yz-player" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reduceMotion ? 0 : 0.34 }}>
             {playerAnchor ? (
-              <LatticePlayer assistantView={assistantView} sources={musicSearch.enabled} expandRequest={expandRequest} onExpandPlayer={expandPlaying} track={playerAnchor} hasPlayback={Boolean(currentTrack)} personal={personal} onToggleSaved={onToggleSaved} onAddToPlaylist={onAddToPersonalPlaylist} onCreatePlaylist={onCreatePersonalPlaylist} queue={queue} queueIndex={queueIndex} displayTracks={displayTracks} onPlayTrack={track => { playUiSound('button'); if (playerWallMode === 'roaming' && roaming?.active && onPlayRoaming) { onPlayRoaming(track); return; } onPlayTrack(track, searchingWall ? queueForSelection(musicSearch.playableTracks, track) : playerWallMode === 'recent' ? recentTracks : undefined); }} lyrics={lyrics} playing={playing} position={position} duration={duration} volume={volume} muted={muted} shuffle={shuffle} repeat={repeat} onBack={() => { setAssistantView(undefined);playUiSound('cancel'); setView('home'); }} onTogglePlay={currentTrack ? togglePlayback : () => onPlayTrack(playerAnchor, searchingWall ? musicSearch.playableTracks : recentTracks)} onPrevious={previousTrack} onNext={nextTrack} onSeek={onSeek} onVolumeChange={onVolumeChange} onToggleMute={onToggleMute} onToggleShuffle={onToggleShuffle} onCycleRepeat={onCycleRepeat} onOpenQueue={openQueue} onOpenSettings={() => setSettingsOpen(true)} onOpenSearch={() => openSearch()} searchRevealed={homeSearchRevealed} searchAvailable={searchAvailable} desktopLyricsVisible={desktopLyricsVisible} onToggleDesktopLyrics={onToggleDesktopLyrics ? toggleDesktopLyrics : undefined} />
+              <LatticePlayer assistantView={assistantView} sources={musicSearch.enabled} expandRequest={expandRequest} onExpandPlayer={expandPlaying} track={playerAnchor} hasPlayback={Boolean(currentTrack)} personal={personal} onToggleSaved={onToggleSaved} onAddToPlaylist={onAddToPersonalPlaylist} onCreatePlaylist={onCreatePersonalPlaylist} queue={queue} queueIndex={queueIndex} displayTracks={displayTracks} onPlayTrack={track => { if(playerWallMode==='search')setSearchWallActiveTrackId(track.id);playUiSound('button'); if (playerWallMode === 'roaming' && roaming?.active && onPlayRoaming) { onPlayRoaming(track); return; } onPlayTrack(track, searchingWall ? queueForSelection(musicSearch.playableTracks, track) : playerWallMode === 'recent' ? recentTracks : undefined); }} lyrics={lyrics} playing={playing} position={position} duration={duration} volume={volume} muted={muted} shuffle={shuffle} repeat={repeat} onBack={() => { setAssistantView(undefined);playUiSound('cancel'); setView('home'); }} onTogglePlay={currentTrack ? togglePlayback : () => {if(playerWallMode==='search')setSearchWallActiveTrackId(playerAnchor.id);onPlayTrack(playerAnchor, searchingWall ? musicSearch.playableTracks : recentTracks);}} onPrevious={previousTrack} onNext={nextTrack} onSeek={onSeek} onVolumeChange={onVolumeChange} onToggleMute={onToggleMute} onToggleShuffle={onToggleShuffle} onCycleRepeat={onCycleRepeat} onOpenQueue={openQueue} onOpenSettings={() => setSettingsOpen(true)} onOpenSearch={() => openSearch()} searchRevealed={homeSearchRevealed} searchAvailable={searchAvailable} desktopLyricsVisible={desktopLyricsVisible} onToggleDesktopLyrics={onToggleDesktopLyrics ? toggleDesktopLyrics : undefined} />
             ) : <><button className="yz-player-back yz-player-back--empty" onClick={() => { playUiSound('cancel'); setView('home'); }} title="个人主页" aria-label="个人主页"><Home size={19} /></button>{searchAvailable && <div className={`yz-lattice-search-zone${homeSearchRevealed ? ' is-revealed' : ''}`}><button onClick={() => openSearch()} title="搜索歌曲" aria-label="搜索歌曲"><Search size={17} /><span>搜索音乐</span><kbd>Ctrl K</kbd></button></div>}<div className="yz-empty-player-dots" aria-hidden="true" /></>}
             {searchingWall && !musicSearch.visibleTracks.length && !searchOpen && <div className="yz-search-wall-status" role="status"><strong>{musicSearch.loading ? `正在搜索“${musicSearch.keyword}”…` : musicSearch.searchError ? '音乐源搜索出错' : `没有找到“${musicSearch.keyword}”`}</strong>{!musicSearch.loading && musicSearch.searchError && <small>{musicSearch.searchError}</small>}{!musicSearch.loading && <button onClick={() => openSearch()}>修改搜索或音乐源</button>}</div>}
           </motion.div>
@@ -314,7 +319,7 @@ export default function ZenixShell(props: ZenixShellProps) {
       </AnimatePresence>
       {view==='home' && currentTrack && <div className="zenix-desktop-dock"><PlaybackBar track={currentTrack} personal={personal} onToggleSaved={onToggleSaved} onAddToPlaylist={onAddToPersonalPlaylist} onCreatePlaylist={onCreatePersonalPlaylist} playing={playing} position={position} duration={duration} volume={volume} muted={muted} shuffle={shuffle} repeat={repeat} surface="home" onTogglePlay={togglePlayback} onPrevious={previousTrack} onNext={nextTrack} onSeek={onSeek} onVolumeChange={onVolumeChange} onToggleMute={onToggleMute} onToggleShuffle={onToggleShuffle} onCycleRepeat={onCycleRepeat} onOpenPlayer={() => enterPlayer('recent')} onExpandPlayer={expandPlaying} onOpenQueue={openQueue}/></div>}
 
-      {onStartRoaming && view === 'player' && (!sourceActivity || roamingAttention) && !searchOpen && !queueOpen && !settingsOpen && !managerSection && <div className={`yz-roaming-strip${playerWallMode === 'roaming' ? ' is-active' : ''}`} role="status">
+      {onStartRoaming && view === 'player' && !searchingWall && (!sourceActivity || roamingAttention) && !queueOpen && !settingsOpen && !managerSection && <div className={`yz-roaming-strip${playerWallMode === 'roaming' ? ' is-active' : ''}`} role="status">
         {roaming?.active && roaming.phase === 'searching' ? <LoaderCircle size={17} className="yz-roaming-spin" /> : <Compass size={17} />}
         <span title={roaming?.message}>{playerWallMode === 'roaming' && roaming?.message ? roaming.message : '按你的喜好，继续发现新歌'}</span>
         <button disabled={roaming?.phase === 'searching'} onClick={() => { void startRoaming(); }}>{playerWallMode === 'roaming' && roaming?.active ? roaming.phase === 'playing' ? '正在漫游' : '继续探索' : '开始漫游'}</button>
@@ -322,9 +327,9 @@ export default function ZenixShell(props: ZenixShellProps) {
         {roaming?.active && <button aria-label="结束自动漫游" title="结束自动漫游" onClick={() => { onStopRoaming?.(); enterPlayer('queue'); }}><X size={15} /></button>}
       </div>}
 
-      {sourceActivity && !(view === 'player' && roamingAttention) && <SourceCallout key={currentTrack?.id} onReplace={currentTrack?.playlistId?()=>{setManagerSection(currentTrack.playlistId!);setQueueOpen(false);setSearchOpen(false);}:undefined} activity={sourceActivity} title={currentTrack?.title} onRetry={onTogglePlay} onCancel={onCancelSourceRequest} onManage={() => { setSearchOpen(false); setQueueOpen(false); setSettingsInitialTab('sources'); setSettingsOpen(true); }} />}
+      {sourceActivity && !hidePlaybackFeedback && !(view === 'player' && roamingAttention) && <SourceCallout key={currentTrack?.id} onReplace={currentTrack?.playlistId?()=>{setManagerSection(currentTrack.playlistId!);setQueueOpen(false);setSearchOpen(false);}:undefined} activity={sourceActivity} title={currentTrack?.title} onRetry={onTogglePlay} onCancel={onCancelSourceRequest} onManage={() => { setSearchOpen(false); setQueueOpen(false); setSettingsInitialTab('sources'); setSettingsOpen(true); }} />}
 
-      {playbackError && dismissedError!==errorKey && !sourceActivity && currentTrack && !searchOpen && !settingsOpen && !queueOpen && !managerSection && <div className="yz-playback-error" role="alert">
+      {playbackError && dismissedError!==errorKey && !sourceActivity && !hidePlaybackFeedback && currentTrack && !settingsOpen && !queueOpen && !managerSection && <div className="yz-playback-error" role="alert">
         <div><strong>播放失败</strong><span>{playbackError}</span></div>
         <div className="yz-playback-error-actions"><button onClick={onTogglePlay}>重试</button>{currentTrack.source === 'custom' && <button onClick={() => { setSettingsInitialTab('sources'); setSettingsOpen(true); }}>管理音乐源</button>}<button aria-label="关闭播放错误" onClick={()=>setDismissedError(errorKey)}><X size={16}/></button></div>
       </div>}

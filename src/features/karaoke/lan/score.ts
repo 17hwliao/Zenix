@@ -3,6 +3,7 @@ import {isPublicKaraokeText} from '../song-summary';
 import {karaokeLanUtf8Bytes} from './protocol';
 import type { KaraokeLanResult } from './types';
 import { lanFailure, lanOk } from './types';
+import type {PitchFrame} from '../contracts';
 
 export interface ScoreLineInput {
   readonly itemId?: unknown;
@@ -10,6 +11,7 @@ export interface ScoreLineInput {
   readonly revision?: unknown;
   readonly lineScore?: unknown;
   readonly clientSentAtMs?: unknown;
+  readonly evidence?: unknown;
 }
 
 export interface NormalizedScoreLine {
@@ -18,13 +20,14 @@ export interface NormalizedScoreLine {
   readonly revision: number;
   readonly lineScore: KaraokeLineScore & Partial<KaraokeLineGradeFields>;
   readonly clientSentAtMs: number;
+  readonly evidence?: {referenceId:string;profile:import('../lyrics-score').ScoreProfileId;frames:readonly PitchFrame[];lyrics?:import('../lyrics-score').LyricEvidence};
 }
 
 const MAX_SCORE_LINE_BYTES = 4096;
 
 export function normalizeScoreLine(input: ScoreLineInput): KaraokeLanResult<NormalizedScoreLine> {
   if (!input || typeof input !== 'object' || Array.isArray(input)
-    || Object.keys(input).some(key => !['type', 'itemId', 'lineIndex', 'revision', 'lineScore', 'clientSentAtMs'].includes(key))) {
+    || Object.keys(input).some(key => !['type', 'itemId', 'lineIndex', 'revision', 'lineScore', 'clientSentAtMs','evidence'].includes(key))) {
     return lanFailure('INVALID_INPUT', 'score.line 字段无效', false);
   }
   const itemId = isPublicKaraokeText(input.itemId, 300) ? input.itemId.trim() : '';
@@ -46,7 +49,15 @@ export function normalizeScoreLine(input: ScoreLineInput): KaraokeLanResult<Norm
   if (lineScore.value.lineIndex !== input.lineIndex) {
     return lanFailure('INVALID_INPUT', 'score.line 两处句索引不一致', false);
   }
+  let evidence:NormalizedScoreLine['evidence'];
+  if(input.evidence!==undefined){
+    const e=input.evidence as NonNullable<NormalizedScoreLine['evidence']>;
+    if(!e||!['pitch-coverage-v2','lyrics-v2'].includes(e.profile)||!/^[a-f0-9]{64}$/.test(e.referenceId)||!Array.isArray(e.frames)||e.frames.length>600)
+      return lanFailure('INVALID_INPUT','演唱证据格式无效',false);
+    evidence={referenceId:e.referenceId,profile:e.profile,frames:e.frames,...(e.lyrics?{lyrics:e.lyrics}:{})};
+  }
   return lanOk({
+    ...(evidence?{evidence}:{}),
     itemId,
     lineIndex: input.lineIndex as number,
     revision: input.revision as number,

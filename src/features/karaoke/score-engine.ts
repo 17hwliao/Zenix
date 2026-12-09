@@ -110,7 +110,7 @@ function normalizeFrames(frames: readonly PitchFrame[] | undefined, latencyMs: n
     if (!Number.isFinite(atMs)) continue;
     normalized.push({
       atMs,
-      midi: Number.isInteger(frame.midi) && Number(frame.midi) >= 0 && Number(frame.midi) <= 127
+      midi: typeof frame.midi==='number' && Number.isFinite(frame.midi) && Number(frame.midi) >= 0 && Number(frame.midi) <= 127
         ? Number(frame.midi)
         : null,
       confidence: clamp(finite(frame.confidence, 0)),

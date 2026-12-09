@@ -2,9 +2,10 @@ import type {SpacePresentationMode,SpacePresentationSettings} from './presentati
 
 export const presentationSchema=2 as const;
 export const presentationKey='zenix.space.presentation.v2';
+export const legacyPresentationKey='zenix.space.presentation.v1';
 export const corruptPresentationPrefix='zenix.space.presentation.corrupt.';
 
-export type DisplayPreferenceStatus='missing'|'ready'|'error';
+export type DisplayPreferenceStatus='missing'|'ready'|'migrated'|'error';
 export type DisplayPreferenceSnapshot={
   value:SpacePresentationSettings;
   status:DisplayPreferenceStatus;
@@ -73,7 +74,27 @@ export function readDisplayPreference(storage:StorageLike):DisplayPreferenceSnap
     }
   }
 
-  return {value:{...defaultPresentation},status:'missing',needsOnboarding:true,error:''};
+  let legacyRaw:string|null;
+  try {
+    legacyRaw=storage.getItem(legacyPresentationKey);
+  } catch {
+    return {value:{...defaultPresentation},status:'error',needsOnboarding:false,error:'无法访问旧版音乐空间展示偏好，请稍后重试。'};
+  }
+  if(legacyRaw===null)return {value:{...defaultPresentation},status:'missing',needsOnboarding:true,error:''};
+  let value:SpacePresentationSettings;
+  try {
+    const legacy=JSON.parse(legacyRaw);
+    if(!legacy||!['sticker','list','orbit'].includes(legacy.mode)||!readScale(legacy.cardScale))throw Error('invalid legacy presentation');
+    value={schema:presentationSchema,mode:legacy.mode==='list'?'list':'sticker',cardScale:clampScale(legacy.cardScale)};
+  } catch {
+    return {value:{...defaultPresentation},status:'error',needsOnboarding:false,error:'旧版音乐空间展示偏好无法读取，原数据已保留，可在设置中重新选择。'};
+  }
+  try {
+    storage.setItem(presentationKey,serialize(value));
+    return {value,status:'migrated',needsOnboarding:false,error:''};
+  } catch {
+    return {value,status:'error',needsOnboarding:false,error:'旧版音乐空间展示偏好暂时无法写入新格式，本次继续使用原选择。'};
+  }
 }
 
 export function writeDisplayPreference(

@@ -36,11 +36,15 @@ final class KaraokeAudio {
     private final MusicSources.KaraokeResolution resolver;
     private final ThreadPoolExecutor work=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(1));
     private volatile long generation;
+    private volatile DataSource analysisSource;
     private Future<?> resolving;
     private ExoPlayer player;
     private Consumer<Exception> pending;
     private String round="", trackId="";
     private boolean foreground=true, destroyed;
+    private JSONObject selectedTrack;
+    private boolean selectedExact,skipCache;
+    private java.util.Set<String> attempts=new java.util.HashSet<>();
 
     KaraokeAudio(Context context,ZenixRuntime runtime,Consumer<JSONObject> notify){
         this(context,runtime,notify,false);
@@ -120,10 +124,17 @@ final class KaraokeAudio {
         long ticket=generation;
         long requestedAt=args.optBoolean("syncElapsed",true)?SystemClock.elapsedRealtime():-1;
         boolean exactRecording=probeOnly||args.optBoolean("exactRecording",false);
+        selectedTrack=Json.copy(track);selectedExact=exactRecording;skipCache=false;attempts=new java.util.HashSet<>();
+        resolveAudio(ticket,position,requestedAt);
+    }
+
+    private void resolveAudio(long ticket,long position,long requestedAt){
+        JSONObject selected=Json.copy(selectedTrack);boolean exact=selectedExact,useCache=!skipCache;
+        java.util.Set<String> failures=attempts;
         try{
             resolving=work.submit(()->{
                 try{
-                    Prepared prepared=prepareTrack(track,ticket,exactRecording);
+                    Prepared prepared=prepareTrack(selected,ticket,exact,useCache,failures);
                     runtime.main.post(()->install(ticket,position,requestedAt,prepared));
                 }catch(Exception error){
                     runtime.main.post(()->{
@@ -134,7 +145,11 @@ final class KaraokeAudio {
         }catch(Exception error){failed("K 歌音频正在处理另一首歌，请重试");}
     }
 
-    private Prepared prepareTrack(JSONObject track,long ticket,boolean exactRecording)throws Exception{
+    private Prepared prepareTrack(JSONObject track,long ticket,boolean exactRecording,boolean useCache,java.util.Set<String> failures)throws Exception{
+        if(track.has("karaokeRecordingToken")){
+            java.io.File file=KaraokeRecordingSnapshots.get(track.getString("karaokeRecordingToken"));
+            return new Prepared(Uri.fromFile(file).toString(),"",new DefaultDataSource.Factory(context));
+        }
         if("local".equals(track.optString("source"))){
             JSONArray library=runtime.store.array("localTracks");
             if(library!=null)for(int i=0;i<library.length();i++){
@@ -150,23 +165,27 @@ final class KaraokeAudio {
         if("online".equals(candidate.optString("source")))Json.put(candidate,"source","custom");
         candidate=ReplacementRules.target(candidate);
         PlaybackService ordinary=runtime.service;
-        JSONObject cached=ordinary==null?null:ordinary.completeKaraokeCache(candidate);
+        JSONObject cached=ordinary==null||!useCache?null:ordinary.completeKaraokeCache(candidate,exactRecording);
         JSONObject cachedRecording=cached==null?null:cached.optJSONObject("playbackRecording");
         boolean cachedExact=cachedRecording!=null&&runtime.sources.persistedRecordingKey(cachedRecording).equals(runtime.sources.currentRecordingKey(candidate));
         if(cached!=null&&(!exactRecording||cachedExact)&&!cached.optString("url").toLowerCase(Locale.ROOT).contains(".m3u8")){
+            boolean complete=cached.optString("cacheHit").equals("complete");
             return new Prepared(cached.getString("url"),cached.getString("cacheKey"),
-                PlaybackService.audioCacheSource(ordinary.offlineCache(),null,true).setCacheWriteDataSinkFactory(null));
+                PlaybackService.audioCacheSource(ordinary.offlineCache(),complete?null:networkSource(cached),complete).setCacheWriteDataSinkFactory(null));
         }
         ensureNetwork();
-        JSONObject resolved=resolver.resolveTrack(candidate,exactRecording,()->ticket!=generation||Thread.currentThread().isInterrupted());
+        JSONObject resolved=resolver.resolveTrack(candidate,exactRecording,failures,()->ticket!=generation||Thread.currentThread().isInterrupted());
+        return new Prepared(resolved.getString("url"),"",networkSource(resolved));
+    }
+
+    private DataSource.Factory networkSource(JSONObject resolved)throws Exception{
         ensureNetwork();
         okhttp3.OkHttpClient http=SourceHttp.playbackClient(resolved.optJSONArray("mediaHosts"),resolved.optBoolean("allowHttp"))
             .newBuilder().addInterceptor(chain->{
                 ensureNetwork();
                 return chain.proceed(chain.request());
             }).build();
-        return new Prepared(resolved.getString("url"),"",new OkHttpDataSource.Factory(http)
-            .setUserAgent("Zenix Android").setDefaultRequestProperties(headers(resolved.optJSONObject("headers"))));
+        return new OkHttpDataSource.Factory(http).setUserAgent("Zenix Android").setDefaultRequestProperties(headers(resolved.optJSONObject("headers")));
     }
 
     private void ensureNetwork()throws DisplayError{
@@ -212,7 +231,10 @@ final class KaraokeAudio {
                     }
                 }
                 @Override public void onPlayerError(PlaybackException error){
-                    if(player==audition)failed("K 歌音频播放失败 · "+SourceDiagnostics.reason(error));
+                    if(player!=audition||ticket!=generation)return;
+                    if(selectedTrack==null||selectedTrack.optString("source").equals("local")){failed("K 歌音频播放失败 · "+SourceDiagnostics.reason(error));return;}
+                    long resume=Math.max(0,audition.getCurrentPosition());player=null;audition.release();skipCache=true;
+                    resolveAudio(ticket,resume,-1);
                 }
             });
             MediaItem.Builder item=new MediaItem.Builder().setUri(audio.url);
@@ -269,6 +291,26 @@ final class KaraokeAudio {
         DisplayError(String message){super(message);}
     }
 
+    /** Isolated generator instance only: reads through the same authenticated, bounded source path as playback. */
+    void copyForAnalysis(JSONObject song,java.io.File output,java.util.function.BooleanSupplier cancelled)throws Exception{
+        long ticket=generation;
+        Prepared input=prepareTrack(song,ticket,true,true,new java.util.HashSet<>());
+        androidx.media3.datasource.DataSource source=input.factory.createDataSource();
+        analysisSource=source;
+        try(java.io.OutputStream out=new java.io.FileOutputStream(output)){
+            androidx.media3.datasource.DataSpec.Builder spec=new androidx.media3.datasource.DataSpec.Builder().setUri(input.url);
+            if(!input.cacheKey.isEmpty())spec.setKey(input.cacheKey);
+            long length=source.open(spec.build());
+            if(length>200L*1024*1024)throw new DisplayError("音高分析音频超过 200 MiB");
+            byte[] buffer=new byte[65536];long copied=0;
+            for(int n;(n=source.read(buffer,0,buffer.length))!=-1;){
+                if(cancelled.getAsBoolean()||Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException("已取消音高分析");
+                copied+=n;if(copied>200L*1024*1024)throw new DisplayError("音高分析音频超过 200 MiB");
+                out.write(buffer,0,n);
+            }
+        }finally{if(analysisSource==source)analysisSource=null;source.close();}
+    }
+    void cancelAnalysis(){DataSource source=analysisSource;if(source!=null)try{source.close();}catch(Exception ignored){}}
     private static final class Prepared{
         final String url,cacheKey;
         final DataSource.Factory factory;

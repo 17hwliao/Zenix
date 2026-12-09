@@ -87,7 +87,7 @@
 .zenix-desktop-workspace .zenix-feature-content:not(.is-karaoke) section { padding: 22px; margin-bottom: 18px; border: 1px solid var(--workspace-line); border-radius: 10px; background: var(--workspace-panel); }
 .zenix-desktop-workspace .zenix-feature-workbench h3 { margin: 0 0 10px; font-size: 17px; font-weight: 600; }
 .zenix-desktop-workspace .zenix-feature-workbench p { font-size: 13px; line-height: 1.85; color: var(--workspace-muted); }
-.zenix-desktop-workspace .zenix-feature-content.is-karaoke { overflow: hidden; border: 1px solid var(--workspace-line); border-radius: 12px; min-height: 520px; background: #141517; }
+.zenix-desktop-workspace .zenix-feature-content.is-karaoke { flex: 1 0 auto; overflow: clip; overscroll-behavior: auto; border: 1px solid var(--workspace-line); border-radius: 12px; min-height: 520px; background: #141517; }
 .zenix-desktop-workspace .zenix-feature-workbench button[aria-pressed=true] { background: #e7e7eb; color: #202023; }
 .zenix-desktop-workspace .zenix-feature-content [role=alert] { color: #f0b9b3; }
 .zenix-desktop-workspace :is(.zenix-offline-tasks,.zenix-connections,.zenix-activities) button { min-height: 38px; border-radius: 8px; font-size: 13px; }

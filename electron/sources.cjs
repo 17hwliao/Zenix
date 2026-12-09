@@ -12,13 +12,21 @@ const { readBoundedFile } = require('./runtime/bounded-file.cjs');
 const { encodeProtected, decodeProtected } = require('./runtime/protected-json.cjs');
 const lxCatalog = require('./lx-catalog.cjs');
 const { sourcePolicy, policyOptions } = require('./runtime/source-policy.cjs');
+const { runWithDeadline } = require('./runtime/operation-deadline.cjs');
+const { ROAMING_RACE_POLICY, SourceHealthLedger, raceRoamingCandidates } = require('./runtime/roaming-race.cjs');
 
 const CAPABILITIES = new Set(['search', 'resolvePlayback', 'lyrics', 'artwork', 'resolveDownload', 'playlistDetail', 'albumDetail', 'artistDetail', 'discover']);
 const HOST = /^(?:\*\.)?[a-z0-9.-]+$/i;
 const SOURCE_ID = /^[a-z0-9][a-z0-9._-]{2,79}$/i;
 const VERSION = /^[a-z0-9][a-z0-9._-]{0,39}$/i;
 const MAX_PACKAGE = 512 * 1024;
+const QQ_OFFICIAL_HOSTS = ['u.y.qq.com', '*.qq.com'];
+const KW_OFFICIAL_HOSTS = ['antiserver.kuwo.cn', '*.kuwo.cn'];
 const LX_PLATFORM_KEYS = Object.keys(lxCatalog.PLATFORMS);
+const SOURCE_PREPARE_STAGES = {
+  search: ROAMING_RACE_POLICY.searchDeadlineMs,
+  resolve: ROAMING_RACE_POLICY.resolveDeadlineMs,
+};
 
 function isLxScript(text) { return typeof text === 'string' && (/globalThis\s*(?:\.lx|\[\s*['"]lx['"]\s*\])|EVENT_NAMES\.inited/.test(text) || /^\s*\/\*\*[\s\S]{0,500}@name\s+/m.test(text)); }
 function lxManifest(origin, script, initialized) {
@@ -40,6 +48,11 @@ function validateLxManifest(raw) {
 function boundedText(value, max = 200) { return String(value ?? '').trim().slice(0, max); }
 function samePlaybackRecording(left, right) { return !!left && !!right && left.providerId === right.providerId && left.remoteId === right.remoteId; }
 function recordingCacheId(recording) { return `recording:${recording.providerId}\0${recording.remoteId}`; }
+function sessionPolicyOptions(record, session) {
+  return session?.officialHosts?.length
+    ? { allowHttp: false, allowedHosts: session.officialHosts }
+    : policyOptions(record);
+}
 function parseSourcePackage(text) {
   let parsed;
   try { parsed = JSON.parse(text); }
@@ -88,6 +101,7 @@ class SourceManager {
     this.saveQueue = Promise.resolve();
     this.diagnostics = new (require("./runtime/source-diagnostics.cjs").SourceDiagnostics)(this.folder);
     this.requests = new Map();
+    this.sourceHealth = new SourceHealthLedger(ROAMING_RACE_POLICY);
     this.broadcast = broadcast; this.records = []; this.runners = new Map(); this.byContents = new Map();
     this.sessions = new BoundedCache({ maxEntries: 48, ttl: 6 * 60 * 60 * 1000 });
     this.artwork = new (require('./runtime/source-artwork.cjs').SourceArtwork)({
@@ -306,12 +320,20 @@ class SourceManager {
     runner.startTask = fs.readFile(path.join(this.folder, id, record.manifest.version, 'index.js'), 'utf8').then(script => runner.start(script));
     return runner;
   }
-  async request(sender, requestId, operation,stateDriven=false) {
+  async request(sender, requestId, operation,stateDriven=false,options={}) {
     if (!requestId) return operation(undefined);
     if (!/^[a-f0-9-]{36}$/i.test(requestId) || this.requests.size >= 64) throw new Error('请求令牌无效或并发过多');
     const key = `${sender}:${requestId}`; if (this.requests.has(key)) throw new Error('请求令牌已使用');
     const controller = new AbortController();this.requests.set(key, controller);
-    controller.signal.zenixStateDriven=stateDriven;const timer=stateDriven?undefined:setTimeout(()=>controller.abort(new Error('连接超时')),25000);timer?.unref();
+    controller.signal.zenixStateDriven=stateDriven;
+    controller.signal.zenixPriority=options.priority==='background'?'background':'foreground';
+    if(controller.signal.zenixPriority==='foreground'){
+      for(const [backgroundKey,background]of this.requests) {
+        if(background!==controller&&background.signal.zenixPriority==='background'&&!background.signal.aborted)
+          background.abort(new Error('BACKGROUND_YIELD:用户正在前台搜索或播放'));
+      }
+    }
+    const timer=stateDriven?undefined:setTimeout(()=>controller.abort(new Error('连接超时')),25000);timer?.unref();
     try { return await operation(controller.signal); }
     finally { clearTimeout(timer);this.requests.delete(key); }
   }
@@ -321,14 +343,22 @@ class SourceManager {
     if (!record.manifest.capabilities.includes(method)) throw new Error(`该源未提供 ${method}`);
     const reportStatus = method !== 'artwork' && method !== 'lyrics';
     let runner;
-    const cancel = () => runner?.destroy();
+    let rejectCancelled;
+    const cancelled = new Promise((_,reject) => { rejectCancelled = reject; });
+    void cancelled.catch(()=>{});
+    const cancel = () => {
+      rejectCancelled(signal?.reason || new Error('音乐源请求已取消'));
+      if(runner && (runner.destroyed || runner.leases <= 1 && runner.pending.size <= 1)) runner.destroy();
+    };
+    const wait = task => signal ? Promise.race([task,cancelled]) : task;
     signal?.throwIfAborted();signal?.addEventListener('abort', cancel, { once: true });
     try {
       runner = this.runner(id,signal?.zenixStateDriven===true);
       runner.acquire();
-      await runner.startTask;
+      await wait(runner.startTask);
       signal?.throwIfAborted();
-      const result = await runner.invoke(method, payload, this.settings[id] || {});
+      const result = await wait(runner.invoke(method, payload, this.settings[id] || {},signal));
+      signal?.throwIfAborted();
       if (reportStatus && this.errors.delete(id)) this.broadcast('sources:changed', this.list());
       return result;
     } catch (error) {
@@ -514,13 +544,19 @@ class SourceManager {
     if (!id || !remoteId) throw new Error('歌曲缺少来源 ID');
     const coverUrl = id.startsWith('lx.') ? this.makeCoverUrl(id, remoteId) : track.coverUrl;
     const cacheId = typeof cacheAsId === 'string' && cacheAsId.startsWith('source:') ? cacheAsId : track.id;
-    const cached = await this.audioCache?.find(cacheId, quality) || (cacheId !== track.id ? await this.audioCache?.find(track.id, quality) : null);
+    const cached = await this.audioCache?.find(cacheId, quality) || (cacheId !== track.id ? await this.audioCache?.find(track.id, quality) : null)
+      || await this.audioCache?.findRecording?.(track,[quality]);
+    if(cached&&Number(track.duration)>=60){
+      try{await require('./runtime/audio-probe.cjs').assertFullAudioDuration(cached.path,track.duration);}
+      catch(error){if(error.code!=='SHORT_AUDIO')throw error;await this.audioCache?.discardKey(cached.key).catch(()=>{});return null;}
+    }
     if (cached && cacheId !== track.id) await this.audioCache?.link(cacheId, quality, cached.key);
     return cached ? { audioUrl: `yzqxy://cached-audio/${cached.key}`, actualQuality: '本地缓存', coverUrl, playbackProviderId: 'cache', playbackRecording: cached.recording } : null;
   }
   async cachedBest(track, qualities) {
-    // One IPC; preserve the caller's quality preference while looking up disk cache.
-    const tiers = [...new Set(Array.isArray(qualities) ? qualities : ['high'])].filter(tier => ['lossless24', 'lossless', 'high', 'standard'].includes(tier));
+    // Network quality preference must not hide a complete recording already on disk.
+    // Try the preferred tier first, then reuse any completed quality before resolving again.
+    const tiers = [...new Set([...(Array.isArray(qualities) ? qualities : ['high']),'lossless24','lossless','high','standard'])].filter(tier => ['lossless24', 'lossless', 'high', 'standard'].includes(tier));
     for (let index = 0; index < tiers.length; index += 1) { const result = await this.cached(track, tiers[index]); if (result) return { ...result, playbackQuality: tiers[index] }; }
     return null;
   }
@@ -549,18 +585,27 @@ class SourceManager {
     try {
     const result = record.kind === 'lx' ? await this.lxPlayback(id, remoteId, quality, signal) : await this.call(id, 'resolvePlayback', { remoteId, quality }, signal);
     if (!result || typeof result.url !== 'string') throw new Error('音乐源没有返回播放地址');
-    if (record.kind === 'lx') await checkLxUrl(result.url, sourcePolicy(record.networkPolicy)); else checkUrl(result.url, record.manifest.network.mediaHosts);
+    if (result.official) { /* already validated against the official host policy in officialPlayback */ }
+    else if (record.kind === 'lx') await checkLxUrl(result.url, sourcePolicy(record.networkPolicy)); else checkUrl(result.url, record.manifest.network.mediaHosts);
     signal?.throwIfAborted();
     const token = randomUUID();
     const headers = this.mediaHeaders(result.headers);
+    // Official same-ID fallback serves 128k only; never label those bytes as a
+    // higher requested tier or the cache would lie about its quality.
+    if (result.official) quality = 'standard';
     const recording = require('./audio-cache.cjs').safeRecording({ ...track, actualQuality: result.actualQuality || quality });
-    this.sessions.set(token, { id, remoteId, trackId: cacheId, quality, url: result.url, headers, recording,replacement,bypassCache:skipCache&&preserveCache, inspectionOnly:preserveCache&&!cacheAsId, expiresAt: Number(result.expiresAt) || 0, refreshes: 0 });
+      this.sessions.set(token, { id, remoteId, trackId: cacheId, quality, url: result.url, headers, recording,replacement,bypassCache:skipCache&&preserveCache, inspectionOnly:preserveCache&&!cacheAsId, expiresAt: Number(result.expiresAt) || 0, refreshes: 0, officialHosts: result.officialHosts });
     return { audioUrl: `yzqxy://stream/${token}`, actualQuality: boundedText(result.actualQuality || quality, 30), coverUrl, playbackProviderId: id, playbackRecording: recording, diagnosticAttemptId: this.diagnostics.record(id, started) };
     } catch (error) { this.diagnostics.record(id, started, error); throw error; }
   }
   async lxPlayback(id, remoteId, quality, signal) {
     const record = this.record(id);
-    const musicInfo = lxCatalog.readInfo(remoteId);
+    const rawInfo = lxCatalog.readInfo(remoteId);
+    const normalizedTypes = Array.isArray(rawInfo.types) && rawInfo.types.length ? rawInfo.types : [{ type: '128k', size: '' }, { type: '320k', size: '' }, { type: 'flac', size: '' }];
+    const normalizedMap = rawInfo._types && Object.keys(rawInfo._types).length
+      ? rawInfo._types
+      : Object.fromEntries(normalizedTypes.filter(item => item?.type).map(item => [item.type, item.hash ? { hash: item.hash } : { size: item.size || '' }]));
+    const musicInfo = { ...rawInfo, songmid: String(rawInfo.songmid), types: normalizedTypes, _types: normalizedMap };
     const supported = record.manifest.lxPlatforms[musicInfo.source]?.qualitys || [];
     if (!supported.length) throw new Error(`音乐源不支持 ${musicInfo.source} 平台`);
     const order = quality === 'lossless24' ? ['flac24bit'] : quality === 'lossless' ? ['flac'] : quality === 'standard' ? ['128k'] : ['320k'];
@@ -573,7 +618,58 @@ class SourceManager {
         return { url, actualQuality: type, headers: answer?.headers };
       } catch (error) { lastError = error; }
     }
+    // Every LX script failed for this recording. The same official same-ID
+    // fallback that already backs exact karaoke acquisition is tried last so a
+ // dead script does not silence songs the official platform still serves.
+    const official = await this.officialPlayback(musicInfo, signal);
+    if (official) return official;
     throw lastError || new Error(`音乐源不支持所选 ${quality} 音质`);
+  }
+  async officialPlayback(musicInfo, signal) {
+    if (musicInfo?.source === 'tx' && typeof musicInfo.songmid === 'string' && /^[a-z0-9]{6,24}$/i.test(musicInfo.songmid)) {
+      const policy = { allowHttp: false, allowedHosts: QQ_OFFICIAL_HOSTS };
+      try {
+        const payload = {
+          req_0: { module: 'vkey.GetVkeyServer', method: 'CgiGetVkey', param: { guid: '10000', songmid: [musicInfo.songmid], songtype: [0], uin: '0', loginflag: 1, platform: '20' } },
+          comm: { uin: 0, format: 'json', ct: 24, cv: 0 },
+        };
+        const endpoint = new URL('https://u.y.qq.com/cgi-bin/musicu.fcg');
+        endpoint.searchParams.set('data', JSON.stringify(payload));
+        const apiResponse = await fetchAllowed(endpoint.href, null, { ...policy, stateDriven: true, signal, headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://y.qq.com/' } });
+        if (!apiResponse.ok) throw Error(`QQ 官方取链接口返回 HTTP ${apiResponse.status}`);
+        const answer = JSON.parse((await readLimited(apiResponse, 256 * 1024)).toString('utf8'));
+        const data = answer?.req_0?.data, entry = data?.midurlinfo?.[0];
+        if (answer?.code !== 0 || answer?.req_0?.code !== 0 || entry?.songmid !== musicInfo.songmid) throw Error('QQ 官方取链接口返回了不同录音');
+        const expectedMedia = boundedText(musicInfo.strMediaMid, 64);
+        if (expectedMedia && entry.mid !== expectedMedia) throw Error('QQ 官方取链接口返回了不同媒体文件');
+        const filename = boundedText(entry.filename, 128), purl = boundedText(entry.purl, 4096);
+        if (!filename || !/^[a-z0-9]+\.(?:m4a|mp3)$/i.test(filename) || !purl.startsWith(filename)) throw Error('QQ 官方取链接口没有返回可用音频');
+        if (!Array.isArray(data.sip) || typeof data.sip[0] !== 'string') throw Error('QQ 官方取链接口缺少媒体服务器');
+        const mediaBase = new URL(data.sip[0]);
+        mediaBase.protocol = 'https:';
+        const media = new URL(purl, mediaBase.href);
+        if (media.protocol !== 'https:' || media.port || media.username || media.password || !/(?:^|\.)qq\.com$/i.test(media.hostname) || media.pathname !== `/${filename}`) throw Error('QQ 官方媒体地址未通过严格校验');
+        await checkLxUrl(media.href, policy);
+        signal?.throwIfAborted();
+        return { url: media.href, actualQuality: '128k', headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://y.qq.com/' }, officialHosts: QQ_OFFICIAL_HOSTS, official: true };
+      } catch (error) { signal?.throwIfAborted(); }
+    }
+    if (musicInfo?.source === 'kw' && typeof musicInfo.songmid === 'string' && /^\d{3,16}$/.test(musicInfo.songmid)) {
+      const policy = { allowHttp: false, allowedHosts: KW_OFFICIAL_HOSTS };
+      try {
+        const endpoint = `https://antiserver.kuwo.cn/anti.s?type=convert_url&rid=MUSIC_${musicInfo.songmid}&format=mp3&response=url`;
+        const apiResponse = await fetchAllowed(endpoint, null, { ...policy, stateDriven: true, signal, headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://www.kuwo.cn/' } });
+        if (!apiResponse.ok) throw Error(`酷我官方取链接口返回 HTTP ${apiResponse.status}`);
+        const raw = (await readLimited(apiResponse, 16 * 1024)).toString('utf8').trim();
+        if (!raw || raw.length > 2048 || /\s/.test(raw)) throw Error('酷我官方取链接口没有返回可用音频');
+        const media = new URL(raw);
+        if (media.protocol !== 'https:' || media.port || media.username || media.password || !/(?:^|\.)kuwo\.cn$/i.test(media.hostname)) throw Error('酷我官方媒体地址未通过严格校验');
+        await checkLxUrl(media.href, policy);
+        signal?.throwIfAborted();
+        return { url: media.href, actualQuality: '128k', headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://www.kuwo.cn/' }, officialHosts: KW_OFFICIAL_HOSTS, official: true };
+      } catch (error) { signal?.throwIfAborted(); }
+    }
+    return null;
   }
   mediaHeaders(raw) {
     const headers = {};
@@ -591,7 +687,7 @@ class SourceManager {
     }
     const token=String(audioUrl).startsWith('yzqxy://stream/')?String(audioUrl).slice('yzqxy://stream/'.length):'',session=this.sessions.get(token);
     if(!session)throw Error('替代音频会话无效');const record=this.record(session.id);
-    const response=await fetchAllowed(session.url,record.kind==='lx'?null:record.manifest.network.mediaHosts,{...policyOptions(record),stateDriven:true,signal,headers:{...session.headers,Range:'bytes=0-4095'}});
+    const response=await fetchAllowed(session.url,record.kind==='lx'?null:record.manifest.network.mediaHosts,{...sessionPolicyOptions(record,session),stateDriven:true,signal,headers:{...session.headers,Range:'bytes=0-4095'}});
     await require('./runtime/audio-probe.cjs').checkResponse(response,signal);
   }
   async stream(request, token) {
@@ -617,7 +713,7 @@ class SourceManager {
     const fetchMedia = async requestHeaders => {
       const controller = new AbortController();
       const timer=undefined;
-      try { return await fetchAllowed(session.url, record.kind === 'lx' ? null : record.manifest.network.mediaHosts, { ...policyOptions(record), stateDriven:true,headers: requestHeaders, signal: AbortSignal.any([request.signal, controller.signal]) }); }
+      try { return await fetchAllowed(session.url, record.kind === 'lx' ? null : record.manifest.network.mediaHosts, { ...sessionPolicyOptions(record,session), stateDriven:true,headers: requestHeaders, signal: AbortSignal.any([request.signal, controller.signal]) }); }
       finally { clearTimeout(timer); }
     };
     let response;
@@ -639,7 +735,7 @@ class SourceManager {
     const activeCapture = this.audioCache?.jobs.get(this.audioCache.key(session.trackId, session.quality));
     const captureId = isolatedId && (latestCached && !samePlaybackRecording(latestCached.recording, session.recording) || activeCapture && !samePlaybackRecording(activeCapture.recording, session.recording)) ? isolatedId : session.trackId;
     const body = !session.inspectionOnly && [200, 206].includes(response.status)
-      ? this.audioCache?.captureResponse(captureId, session.quality, response, signal => fetchAllowed(session.url, record.kind === 'lx' ? null : record.manifest.network.mediaHosts, { ...policyOptions(record), headers: session.headers, signal }), session.recording) || response.body
+      ? this.audioCache?.captureResponse(captureId, session.quality, response, signal => fetchAllowed(session.url, record.kind === 'lx' ? null : record.manifest.network.mediaHosts, { ...sessionPolicyOptions(record,session), headers: session.headers, signal }), session.recording) || response.body
       : response.body;
     return new Response(body, { status: response.status, headers: outgoing });
   }
@@ -648,7 +744,14 @@ class SourceManager {
     session.refreshes += 1;
     const record = this.record(session.id);
     const result = record.kind === 'lx' ? await this.lxPlayback(session.id, session.remoteId, session.quality) : await this.call(session.id, 'resolvePlayback', { remoteId: session.remoteId, quality: session.quality });
-    if (record.kind === 'lx') await checkLxUrl(result?.url, sourcePolicy(record.networkPolicy)); else checkUrl(result?.url, record.manifest.network.mediaHosts);
+    if (!result || typeof result.url !== 'string' || !result.url.trim()) throw new Error('音乐源没有返回播放地址');
+    if (record.kind === 'lx' && result.official) {
+      session.officialHosts = result.officialHosts;
+      session.quality = 'standard';
+    } else {
+      if (record.kind === 'lx') await checkLxUrl(result.url, sourcePolicy(record.networkPolicy)); else checkUrl(result.url, record.manifest.network.mediaHosts);
+      session.officialHosts = undefined;
+    }
     session.url = result.url; session.headers = this.mediaHeaders(result.headers); session.expiresAt = Number(result.expiresAt) || 0;
   }
   async lyrics(track) {
@@ -673,56 +776,297 @@ class SourceManager {
     }
   }
   cover(request, id, remoteId) { return this.artwork.cover(request, id, remoteId); }
-  async prepareOffline(track, quality, signal, progress) {
+  karaokeQualityCandidates(track){
+    const preferred=['lossless24','lossless','high','standard'];
+    const record=this.records.find(item=>item.id===track?.providerId);
+    if(!record)return ['high'];
+    if(record.kind==='lx'){
+      try{
+        const platform=lxCatalog.readInfo(track.remoteId).source;
+        const supported=record.manifest.lxPlatforms?.[platform]?.qualitys||[];
+        const typeFor={lossless24:'flac24bit',lossless:'flac',high:'320k',standard:'128k'};
+        const matched=preferred.filter(quality=>supported.includes(typeFor[quality]));
+        if(matched.length)return matched;
+      }catch{}
+    }
+    return [...new Set([...(record.manifest.qualities||[]),...preferred])];
+  }
+  karaokeSourceCandidates(track){
+    const candidates=[track];
+    try{
+      const platform=lxCatalog.readInfo(track.remoteId).source;
+      for(const record of this.records){
+        if(record.id===track.providerId||!record.enabled||record.kind!=='lx'
+          ||!record.manifest.capabilities.includes('resolvePlayback')
+          ||!record.manifest.lxPlatforms?.[platform])continue;
+        candidates.push({...track,id:`source:${encodeURIComponent(record.id)}:${encodeURIComponent(track.remoteId)}`,
+          providerId:record.id});
+      }
+    }catch{}
+    return candidates;
+  }
+  async prepareOfficialQqKaraoke(track,signal){
+    let musicInfo;
+    try{ musicInfo=lxCatalog.readInfo(track.remoteId); }catch{ return false; }
+    if(musicInfo?.source!=='tx'||typeof musicInfo.songmid!=='string'||!/^[a-z0-9]{6,24}$/i.test(musicInfo.songmid))return false;
+    const record=this.records.find(item=>item.id===track.providerId);
+    if(!record||record.kind!=='lx')return false;
+    const started=Date.now(),policy={allowHttp:false,allowedHosts:QQ_OFFICIAL_HOSTS};
+    try{
+      const payload={
+        req_0:{
+          module:'vkey.GetVkeyServer',
+          method:'CgiGetVkey',
+          param:{guid:'10000',songmid:[musicInfo.songmid],songtype:[0],uin:'0',loginflag:1,platform:'20'},
+        },
+        comm:{uin:0,format:'json',ct:24,cv:0},
+      };
+      const endpoint=new URL('https://u.y.qq.com/cgi-bin/musicu.fcg');
+      endpoint.searchParams.set('data',JSON.stringify(payload));
+      const apiResponse=await fetchAllowed(endpoint.href,null,{
+        ...policy,stateDriven:true,signal,
+        headers:{'User-Agent':'Mozilla/5.0',Referer:'https://y.qq.com/'},
+      });
+      if(!apiResponse.ok)throw Error(`QQ 官方取链接口返回 HTTP ${apiResponse.status}`);
+      let answer;
+      try{ answer=JSON.parse((await readLimited(apiResponse,256*1024)).toString('utf8')); }
+      catch{ throw Error('QQ 官方取链接口返回无效数据'); }
+      const data=answer?.req_0?.data,entry=data?.midurlinfo?.[0];
+      if(answer?.code!==0||answer?.req_0?.code!==0||entry?.songmid!==musicInfo.songmid)throw Error('QQ 官方取链接口返回了不同录音');
+      const expectedMedia=boundedText(musicInfo.strMediaMid,64);
+      if(expectedMedia&&entry.mid!==expectedMedia)throw Error('QQ 官方取链接口返回了不同媒体文件');
+      const filename=boundedText(entry.filename,128),purl=boundedText(entry.purl,4096);
+      if(!filename||!/^[a-z0-9]+\.(?:m4a|mp3)$/i.test(filename)||!purl.startsWith(filename))throw Error('QQ 官方取链接口没有返回可用音频');
+      if(!Array.isArray(data.sip)||typeof data.sip[0]!=='string')throw Error('QQ 官方取链接口缺少媒体服务器');
+      const mediaBase=new URL(data.sip[0]);
+      mediaBase.protocol='https:';
+      const media=new URL(purl,mediaBase.href);
+      if(media.protocol!=='https:'||media.port||media.username||media.password||!/(?:^|\.)qq\.com$/i.test(media.hostname)
+        ||media.pathname!==`/${filename}`)throw Error('QQ 官方媒体地址未通过严格校验');
+      await checkLxUrl(media.href,policy);
+      signal.throwIfAborted();
+      this.networkPreferences?.require('audio');
+      const headers={'User-Agent':'Mozilla/5.0',Referer:'https://y.qq.com/'};
+      const recording=require('./audio-cache.cjs').safeRecording({...track,actualQuality:'128k'});
+      const session={
+        id:record.id,remoteId:track.remoteId,trackId:track.id,quality:'standard',url:media.href,headers,recording,
+        replacement:false,bypassCache:false,inspectionOnly:false,
+        expiresAt:Date.now()+Math.max(60,Math.min(Number(data.expiration)||3600,3600))*1000,
+        refreshes:0,officialHosts:QQ_OFFICIAL_HOSTS,
+      };
+      this.sessions.set(randomUUID(),session);
+      await this.audioCache.prepare(track.id,'standard',async abort=>{
+        signal.throwIfAborted();
+        return fetchAllowed(media.href,null,{...policy,stateDriven:true,headers,signal:abort});
+      },signal,undefined,recording);
+      if(process.env.ZENIX_KARAOKE_BATCH_OUTPUT)console.log('KARAOKE_EXACT_ATTEMPT',JSON.stringify({
+        providerId:'official.qq',quality:'standard',title:track.title,ok:true,remoteId:musicInfo.songmid,
+      }));
+      return true;
+    }catch(error){
+      signal.throwIfAborted();
+      this.diagnostics.record(track.providerId,started,error);
+      if(process.env.ZENIX_KARAOKE_BATCH_OUTPUT)console.log('KARAOKE_EXACT_ATTEMPT',JSON.stringify({
+        providerId:'official.qq',quality:'standard',title:track.title,
+        error:String(error instanceof Error?error.message:error).slice(0,180),
+      }));
+      return false;
+    }
+  }
+  async prepareOfficialKuwoKaraoke(track,signal){
+    let musicInfo;
+    try{ musicInfo=lxCatalog.readInfo(track.remoteId); }catch{ return false; }
+    if(musicInfo?.source!=='kw'||typeof musicInfo.songmid!=='string'||!/^\d{3,16}$/.test(musicInfo.songmid))return false;
+    const record=this.records.find(item=>item.id===track.providerId);
+    if(!record||record.kind!=='lx')return false;
+    const started=Date.now(),policy={allowHttp:false,allowedHosts:KW_OFFICIAL_HOSTS};
+    try{
+      const endpoint=`https://antiserver.kuwo.cn/anti.s?type=convert_url&rid=MUSIC_${musicInfo.songmid}&format=mp3&response=url`;
+      const apiResponse=await fetchAllowed(endpoint,null,{
+        ...policy,stateDriven:true,signal,
+        headers:{'User-Agent':'Mozilla/5.0',Referer:'https://www.kuwo.cn/'},
+      });
+      if(!apiResponse.ok)throw Error(`酷我官方取链接口返回 HTTP ${apiResponse.status}`);
+      const raw=(await readLimited(apiResponse,16*1024)).toString('utf8').trim();
+      if(!raw||raw.length>2048||/\s/.test(raw))throw Error('酷我官方取链接口没有返回可用音频');
+      const media=new URL(raw);
+      if(media.protocol!=='https:'||media.port||media.username||media.password||!/(?:^|\.)kuwo\.cn$/i.test(media.hostname))
+        throw Error('酷我官方媒体地址未通过严格校验');
+      await checkLxUrl(media.href,policy);
+      signal.throwIfAborted();
+      this.networkPreferences?.require('audio');
+      const headers={'User-Agent':'Mozilla/5.0',Referer:'https://www.kuwo.cn/'};
+      const recording=require('./audio-cache.cjs').safeRecording({...track,actualQuality:'128k'});
+      const session={
+        id:record.id,remoteId:track.remoteId,trackId:track.id,quality:'standard',url:media.href,headers,recording,
+        replacement:false,bypassCache:false,inspectionOnly:false,expiresAt:Date.now()+3600*1000,
+        refreshes:0,officialHosts:KW_OFFICIAL_HOSTS,
+      };
+      this.sessions.set(randomUUID(),session);
+      await this.audioCache.prepare(track.id,'standard',async abort=>{
+        signal.throwIfAborted();
+        return fetchAllowed(media.href,null,{...policy,stateDriven:true,headers,signal:abort});
+      },signal,undefined,recording);
+      if(process.env.ZENIX_KARAOKE_BATCH_OUTPUT)console.log('KARAOKE_EXACT_ATTEMPT',JSON.stringify({
+        providerId:'official.kw',quality:'standard',title:track.title,ok:true,remoteId:musicInfo.songmid,
+      }));
+      return true;
+    }catch(error){
+      signal.throwIfAborted();
+      this.diagnostics.record(track.providerId,started,error);
+      if(process.env.ZENIX_KARAOKE_BATCH_OUTPUT)console.log('KARAOKE_EXACT_ATTEMPT',JSON.stringify({
+        providerId:'official.kw',quality:'standard',title:track.title,
+        error:String(error instanceof Error?error.message:error).slice(0,180),
+      }));
+      return false;
+    }
+  }
+  async prepareExactKaraoke(track,signal){
+    signal.throwIfAborted();
+    if(await this.audioCache.findRecording(track,undefined,{allowProviderAlias:true}))return;
+    this.networkPreferences?.require('preload');
+    let lastError;
+    for(const candidate of this.karaokeSourceCandidates(track)){
+      for(const quality of this.karaokeQualityCandidates(candidate)){
+        signal.throwIfAborted();
+        try{
+          const resolved=await this.resolve(candidate,quality,'',false,signal,false,true);
+          signal.throwIfAborted();const cached=await this.audioCache.find(candidate.id,quality);
+          if(cached?.recording?.providerId===candidate.providerId&&cached.recording.remoteId===track.remoteId)return;
+          const session=this.sessions.get(resolved.audioUrl.split('/').at(-1));
+          if(!session)throw Error('无法读取当前录音的完整音频');
+          const record=this.record(session.id),recording=resolved.playbackRecording;
+          if(recording?.providerId!==candidate.providerId||recording.remoteId!==track.remoteId)throw Error('音源返回了不同录音，未生成参照');
+          await this.audioCache.prepare(candidate.id,quality,async abort=>{
+            signal.throwIfAborted();this.networkPreferences?.require('audio');
+            return fetchAllowed(session.url,record.kind==='lx'?null:record.manifest.network.mediaHosts,
+              {...policyOptions(record),stateDriven:true,headers:session.headers,signal:abort});
+          },signal,undefined,recording);
+          return;
+        }catch(error){
+          signal.throwIfAborted();lastError=error;
+          if(process.env.ZENIX_KARAOKE_BATCH_OUTPUT)console.log('KARAOKE_EXACT_ATTEMPT',JSON.stringify({
+            providerId:candidate.providerId,quality,title:candidate.title,
+            error:String(error instanceof Error?error.message:error).slice(0,180),
+          }));
+        }
+      }
+    }
+    if(await this.prepareOfficialQqKaraoke(track,signal))return;
+    if(await this.prepareOfficialKuwoKaraoke(track,signal))return;
+    throw lastError||Error('音乐源没有返回这版录音的可用音质');
+  }
+  async prepareOffline(track, quality, signal, progress, phase) {
     signal ||= new AbortController().signal;
     signal.throwIfAborted(); signal.zenixStateDriven = true;
     if (this.audioCache?.readOnly) throw Error(this.audioCache.cacheError);
     const cached = await this.audioCache?.find(track.id, quality);
     signal.throwIfAborted();
-    if (cached) return { recording: cached.recording || null };
-    this.networkPreferences?.require('preload');
-    const { sameRecordingMetadata } = require('../src/core/searchGroups.cjs');
-    const seen = new Set(), available = this.records.filter(record => record.enabled && record.manifest.capabilities.includes('resolvePlayback'));
-    available.sort((a, b) => Number(b.id === track.providerId) - Number(a.id === track.providerId));
-    let lastError, platform = '', searched = 0;
-    try { platform = lxCatalog.readInfo(track.remoteId).source || ''; } catch {}
-    const attempt = async candidate => {
+    if (cached) {
+      try { await require('./runtime/audio-probe.cjs').assertFullAudioDuration(cached.path,track.duration); return { recording: cached.recording || null, quality }; }
+      catch { await this.audioCache.discard(track.id,quality); }
+    }
+    const recordingAlias = await this.audioCache?.findRecording?.(track,[quality],{allowProviderAlias:true});
+    signal.throwIfAborted();
+    if (recordingAlias) {
+      let complete = true;
+      try { await require('./runtime/audio-probe.cjs').assertFullAudioDuration(recordingAlias.path,track.duration); }
+      catch { complete = false; /* A known preview cannot be reused through its recording alias. */ }
       signal.throwIfAborted();
-      const key = `${candidate.providerId}\0${candidate.remoteId}`;
-      if (seen.has(key) || seen.size >= 3) return null;
-      seen.add(key);
+      if(complete){await this.audioCache.link(track.id,quality,recordingAlias.key);return { recording: recordingAlias.recording || null, quality };}
+    }
+    this.networkPreferences?.require('preload');
+    const available = this.records.filter(record => record.enabled && record.manifest.capabilities.includes('resolvePlayback'));
+    const ranked = (this.sourceHealth||new SourceHealthLedger(ROAMING_RACE_POLICY)).rank(available,track.providerId);
+    let platform = '';
+    try { platform = lxCatalog.readInfo(track.remoteId).source || ''; } catch {}
+    const directCandidate = ranked.map(source => source.id === track.providerId ? track : source.kind === 'lx' && platform && source.manifest.lxPlatforms?.[platform]
+      ? { ...track, id: `source:${encodeURIComponent(source.id)}:${encodeURIComponent(track.remoteId)}`, providerId: source.id }
+      : null).find(Boolean);
+    const raceId = randomUUID();
+    const candidateRecording = (candidate, recording) => recording?.providerId === candidate.providerId
+      && recording?.remoteId === candidate.remoteId;
+    const candidateCacheId = candidate => `roaming-race:${raceId}:${createHash('sha256')
+      .update(`${candidate.providerId}\0${candidate.remoteId}`).digest('hex').slice(0,24)}`;
+    let preparedQuality = quality;
+    const prepareCandidate = async (candidate, context) => {
+      signal.throwIfAborted();
+      const scratchId = candidateCacheId(candidate);
+      let targetQuality = quality;
       try {
-        const resolved = await this.resolve(candidate, quality, '', false, signal);
-        signal.throwIfAborted();
+        phase?.('resolve', { source: candidate.providerId, cache: 'miss' });
+        const resolved = await runWithDeadline(context.signal, SOURCE_PREPARE_STAGES.resolve, '音频解析', abortable =>
+          this.resolve(candidate, quality, '', false, abortable));
+        context.signal.throwIfAborted();
+        context.noteResolved?.();
         const existingKey = resolved.audioUrl.match(/^yzqxy:\/\/cached-audio\/([a-f0-9]{64})$/)?.[1];
         const recording = resolved.playbackRecording;
-        if (existingKey) { signal.throwIfAborted(); await this.audioCache.link(track.id, quality, existingKey); return { recording: recording || null }; }
+        if (!candidateRecording(candidate,recording)) throw Error('音频来源返回了不同录音，不能在漫游中替换歌曲');
+        if (existingKey) {
+          const file = await this.audioCache.byKey(existingKey);
+          if (!file) throw Error('候选缓存文件不完整');
+          await require('./runtime/audio-probe.cjs').assertFullAudioDuration(file.path,track.duration);
+          return { recording, cacheKey: existingKey, scratch: false, quality: resolved.playbackQuality || quality };
+        }
         const session = this.sessions.get(resolved.audioUrl.split('/').at(-1));
         if (!session) throw Error('音频会话无效');
         const record = this.record(session.id);
-        await this.audioCache.prepare(track.id, quality, async abort => {
-          signal.throwIfAborted(); this.networkPreferences?.require('preload'); this.networkPreferences?.require('audio');
-          return fetchAllowed(session.url, record.kind === 'lx' ? null : record.manifest.network.mediaHosts, { ...policyOptions(record), stateDriven: true, headers: session.headers, signal: abort });
-        }, signal, progress, recording);
-        signal.throwIfAborted(); const completed = await this.audioCache.find(track.id, quality); return { recording: completed?.recording || null };
-      } catch (error) { signal.throwIfAborted(); lastError = error; return null; }
+        targetQuality = session.quality || quality;
+        phase?.('download', { source: candidate.providerId, cache: 'miss' });
+        await this.audioCache.prepare(scratchId, targetQuality, async abort => {
+          context.signal.throwIfAborted(); this.networkPreferences?.require('preload'); this.networkPreferences?.require('audio');
+          return fetchAllowed(session.url, record.kind === 'lx' ? null : record.manifest.network.mediaHosts, { ...sessionPolicyOptions(record,session), stateDriven: true, headers: session.headers, signal: abort });
+        }, context.signal, (received,total)=>{
+          if(received>0)context.noteProgress?.();
+          progress?.(received,total);
+        }, recording);
+        context.signal.throwIfAborted();
+        const completed = await this.audioCache.find(scratchId, targetQuality);
+        if (!completed || !candidateRecording(candidate,completed.recording)) throw Error('下载后的缓存录音身份不一致');
+        await require('./runtime/audio-probe.cjs').assertFullAudioDuration(completed.path,track.duration);
+        context.signal.throwIfAborted();
+        return { recording: completed.recording, cacheKey: completed.key, scratch: true, cacheId: scratchId, quality: targetQuality };
+      } catch (error) {
+        if(!context.signal.aborted&&error?.message!=='ROAMING_RACE_WINNER')
+          this.sourceHealth?.failure(candidate.providerId,error?.message);
+        if(this.audioCache?.discard)await this.audioCache.discard(scratchId,targetQuality).catch(()=>{});
+        throw error;
+      }
     };
-    for (const source of available) {
-      signal.throwIfAborted(); if (seen.size >= 3) break;
-      const direct = source.id === track.providerId ? track : source.kind === 'lx' && platform && source.manifest.lxPlatforms?.[platform]
-        ? { ...track, id: `source:${encodeURIComponent(source.id)}:${encodeURIComponent(track.remoteId)}`, providerId: source.id } : null;
-      if (direct) { const result = await attempt(direct); if (result) return result; }
-      if (seen.size >= 3 || !source.manifest.capabilities.includes('search') || searched >= 8) continue;
-      searched++;
-      try {
-        const page = await this.search(source.id, track.title, null, 50, signal); signal.throwIfAborted();
-        const matches = page.items.filter(candidate => sameRecordingMetadata(track, candidate))
-          .sort((a, b) => Math.abs(a.duration - track.duration) - Math.abs(b.duration - track.duration));
-        for (const candidate of matches) { const result = await attempt(candidate); if (result) return result; if (seen.size >= 3) break; }
-      } catch (error) { signal.throwIfAborted(); lastError = error; }
-    }
-    const reason = require('../src/core/sourceDiagnostics.cjs').redact(lastError?.message || '没有同名、同歌手且录音信息一致的候选');
-    throw Error(`离线准备失败：已尝试 ${seen.size}/3 个不同候选。${reason}`);
+    const commitCandidate = async (candidate,result) => {
+      signal.throwIfAborted();
+      if(!await this.audioCache.byKey(result.cacheKey))throw Error('候选缓存文件不完整');
+      if(result.recording?.providerId!==candidate.providerId||result.recording?.remoteId!==candidate.remoteId)
+        throw Error('候选缓存录音身份不一致');
+      phase?.('verify', { source: candidate.providerId });
+      await this.audioCache.link(track.id,result.quality,result.cacheKey);
+      preparedQuality = result.quality;
+      signal.throwIfAborted();
+      if(this.sourceHealth)this.sourceHealth.success(candidate.providerId);
+    };
+    const cleanupCandidate = async result => {
+      if(result?.scratch&&result.cacheId&&this.audioCache?.discard)
+        await this.audioCache.discard(result.cacheId,result.quality).catch(()=>{});
+    };
+    await raceRoamingCandidates({
+      track,
+      sources: ranked,
+      directCandidate,
+      prepareCandidate,
+      commitCandidate,
+      cleanupCandidate,
+      search: (source,value,abortable)=>this.search(source.id,value.title,null,50,abortable),
+      progress: (next,detail)=>phase?.(next,detail),
+      signal,
+      policy: {
+        searchDeadlineMs: SOURCE_PREPARE_STAGES.search,
+        resolveDeadlineMs: SOURCE_PREPARE_STAGES.resolve,
+      },
+    });
+    signal.throwIfAborted();
+    const completed = await this.audioCache.find(track.id,preparedQuality);
+    if(!completed)throw Error('候选缓存未原子关联到歌曲');
+    return { recording: completed.recording || null, quality: preparedQuality };
   }
   coverBytes(id, remoteId) { return this.artwork.get(id, remoteId); }
   async choosePackage(window) {
@@ -739,4 +1083,4 @@ class SourceManager {
   }
 }
 
-module.exports = { SourceManager };
+module.exports = { SourceManager, SOURCE_PREPARE_STAGES };

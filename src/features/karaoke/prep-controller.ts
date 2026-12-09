@@ -215,6 +215,10 @@ export function useKaraokePreparation(
           } catch { /* A cache lookup is optional; network discovery still runs. */ }
         }
         preferred ??= generatedTrack;
+        if(!preferred&&retry===0){
+          setBacking({status:'missing',candidates:[],message:'原声可以直接练唱。需要伴奏时再查找或导入。'});
+          return;
+        }
         let result=await discoverAccompaniment(selected,sourcesRef.current,mobile,request.signal,preferred,{localTracks:library.current});
         if (request.signal.aborted || choice.current) return;
         if (url) {
@@ -261,7 +265,7 @@ export function useKaraokePreparation(
     chartSearch.current=request;
     setChart({status:'pending'});
     const key=reference(pair);
-    void discoverChart(selected,request.signal,pair ? {accompaniment:pair,accompanimentDigest:localDigest.current} : undefined).then(result=>{
+    void discoverChart(selected,request.signal,{accompaniment:pair,accompanimentDigest:localDigest.current}).then(result=>{
       if (request.signal.aborted || chartChoice.current || reference(pairRef.current)!==key) return;
       trustedChart.current=result.chart ? {pair:key,chart:result.chart} : undefined;
       setChart(result);
@@ -405,7 +409,7 @@ export function useKaraokePreparation(
     loader:(signal:AbortSignal)=>Promise<KaraokeImportFile> | KaraokeImportFile,
     source:'imported'|'open'='imported',
   ) {
-    if (!original || !pairRef.current) return;
+    if (!original) return;
     const selectedPair=pairRef.current;
     const request=claimAction();if(!request)return;
     try {
@@ -424,7 +428,7 @@ export function useKaraokePreparation(
   }
   async function confirmChart() {
     const current=pairRef.current;
-    if (!original || !current || !draft) return;
+    if (!original || !draft) return;
     const request=claimAction();if(!request)return;
     try {
       const verified=await confirmPreparedChart(draft.file,{original,accompaniment:current,accompanimentDigest:localDigest.current},request.signal);

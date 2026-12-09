@@ -42,6 +42,12 @@ test('native visual visibility shares one subscription and rejects stale initial
   assert.equal(probe.read(),false,'a fallback read started before a newer native hide cannot reveal it');
  for(const notify of handlers)notify(true);
  assert.equal(probe.read(),true);
+ const olderRead=reads.length;
+ window.dispatchEvent(new Event('focus'));
+ window.dispatchEvent(new Event('focus'));
+ reads[olderRead+1](true);await Promise.resolve();await Promise.resolve();
+ reads[olderRead](false);await Promise.resolve();await Promise.resolve();
+ assert.equal(probe.read(),true,'an older visibility read cannot overwrite a newer focus read');
  stop();assert.equal(handlers.size,1);
  second();assert.equal(handlers.size,0);
    assert.equal(cleared.length,2,'each unmounted subscription clears its fallback timer');

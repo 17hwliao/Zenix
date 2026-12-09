@@ -11,7 +11,8 @@ const publishProgress=(patch:Partial<MobilePlaybackProgress>={})=>{const {track,
 (window as any).fixture={calls,seekRejections:[] as any[],get state(){return state;},search:undefined,setSnapshot(patch:Partial<MobileSnapshot>,publish=true){state={...state,...patch};for(const listener of listeners)listener(state);if(publish)publishProgress();},setProgress(patch:Partial<MobilePlaybackProgress>){publishProgress(patch);}};
 export async function observe(callback:(state:MobileUpdate)=>void){listeners.add(callback);return{remove:async()=>{listeners.delete(callback);}};}
 export async function observePlaybackProgress(callback:(progress:MobilePlaybackProgress)=>void){progressListeners.add(callback);return{remove:async()=>{progressListeners.delete(callback);}};}
-export async function observeAssistantOpen(){return{remove:async()=>{}};}
+const assistantOpenListeners=new Set<()=>void>();
+export async function observeAssistantOpen(callback:()=>void){assistantOpenListeners.add(callback);(window as any).fixture.openNativeAssistant=()=>{for(const listener of assistantOpenListeners)listener();};return{remove:async()=>{assistantOpenListeners.delete(callback);}};}
 export async function command<T>(action:string,payload:Record<string,any>={}):Promise<T>{calls.push({action,payload});let value:any=state;
   if(action==='remote'){
     if(payload.operation==='connect')remoteFixture={phase:'waiting',address:payload.address};

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { PersonalState, Track } from '../../core/types';
 import './tasks.css';
 import {ArrowDownToLine, Check, HardDrive, ListTodo, Wifi} from 'lucide-react';
@@ -11,13 +11,14 @@ const states: Record<string, string> = {queued: '排队中', running: '正在准
 const bytes = (value: number) => `${(value / 1048576).toFixed(1)} MiB`;
 export default function TasksPanel({invoke, personal, current}: {invoke: Invoke; personal?: PersonalState; current?: Track}) {
   const [state, setState] = useState<State>(), [message, setMessage] = useState(''), [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
   const [dismissed, setDismissed] = useState('');
   const [playlist, setPlaylist] = useState('current'), [quality, setQuality] = useState('high'), [group, setGroup] = useState('通勤'), [pin, setPin] = useState(true);
   useEffect(() => { let alive = true, pending = false;
     const refresh = async () => { if (pending || document.hidden) return; pending = true; try { const next = await invoke<State>({operation: 'offlineTasks', action: 'state'}); if (alive) setState(next); } catch (error) { if (alive) setMessage(error instanceof Error ? error.message : '任务读取失败'); } finally { pending = false; } };
     void refresh(); const timer = setInterval(() => void refresh(), 1200); return () => { alive = false; clearInterval(timer); };
   }, [invoke]);
-  const act = async (args: Record<string, unknown>) => { if (busy) return; setBusy(true); setMessage(''); setDismissed(''); try { setState(await invoke<State>({operation: 'offlineTasks', ...args})); } catch (error) { setMessage(error instanceof Error ? error.message : '操作未完成'); } finally { setBusy(false); } };
+  const act = async (args: Record<string, unknown>) => { if (submitting.current) return; submitting.current = true; setBusy(true); setMessage(''); setDismissed(''); try { setState(await invoke<State>({operation: 'offlineTasks', ...args})); } catch (error) { setMessage(error instanceof Error ? error.message : '操作未完成'); } finally { submitting.current = false; setBusy(false); } };
   const selected = personal?.playlists.find(value => value.id === playlist);
   const tracks = playlist === 'current' ? current ? [current] : [] : selected?.tracks || [];
   const alert = message || state?.error || state?.cache.error || '';

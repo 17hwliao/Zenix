@@ -29,6 +29,7 @@ async function runElectronMobileFixture(t, electronFixture) {
   const http = require('node:http').createServer(vite.middlewares);
   await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
   t.after(async () => {
+    http.closeAllConnections();
     await vite.close();
     await new Promise(resolve => http.close(resolve));
     await fsp.rm(folder, { recursive: true, force: true });
