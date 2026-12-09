@@ -44,7 +44,7 @@ html, body, #root { width: 100%; height: 100%; margin: 0; overflow: clip; }
 .yz-window-controls button { position: relative; flex: 1; height: 23px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: rgba(255,255,255,.9); display: grid; place-items: center; transition: background .18s ease, color .18s ease; }
 .yz-window-controls button:hover, .yz-window-controls button:focus-visible { background: rgba(255,255,255,.16); color: #fff; }
 .yz-window-controls button:last-child:hover, .yz-window-controls button:last-child:focus-visible { background: rgba(185,62,70,.32); }
-.yz-titlebar-drag { position: fixed; z-index: 20000; top: 0; left: 0; right: 178px; height: 32px; -webkit-app-region: drag; }
+.yz-titlebar-drag { position: fixed; z-index: 5; top: 0; left: 0; right: 178px; height: 32px; -webkit-app-region: drag; }
 .yz-window-controls, .yz-window-controls button, .yz-header button, .yz-header input, .yz-lattice-back, .yz-lattice-settings { -webkit-app-region: no-drag; }
 /* The hover wrappers must not mask the titlebar drag strip above the actual controls. */
 .yz-home-search-dock { position: absolute; z-index: 85; top: 0; left: 50%; display: flex; align-items: center; width: min(440px, calc(100% - 360px)); height: 76px; transform: translateX(-50%); }
