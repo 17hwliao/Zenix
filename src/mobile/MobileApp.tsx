@@ -40,6 +40,7 @@ import MobileSearchBar from './MobileSearchBar';
 import { MusicToolsButton, type ToolInvoke } from '../ui/MusicTools';
 import SwipeTrackRow from './SwipeTrackRow';
 import SaveFeedback from './SaveFeedback';
+import { useTripleLike } from '../ui/useTripleLike';
 import { useSongGesture } from './useSongGesture';
 import { useGlassConfirm } from '../ui/useGlassConfirm';
 import FeatureLauncherButton from '../features/FeatureLauncherButton';
@@ -382,7 +383,16 @@ export default function MobileApp() {
   async function removeSong(song:Track,fromQueue:boolean){if(fromQueue){const removed=await act<boolean>('removeQueue',{id:song.id});if(!removed)return false;}else{const payload=collectionId.startsWith('list-')?{operation:'removeFromPlaylist',id:collectionId,trackId:song.id}:{operation:'removeSaved',kind:collectionId,id:song.id};const value=await act<MobileSnapshot['personal']>('personal',payload);if(!value)return false;setState(previous=>({...previous,personal:value}));}setToast('已移出当前列表');return true;}
   function add(song: Track) { setAdding(song); setModal('add'); }
   function newList(song?: Track) { setAdding(song); setEditing(''); setName(''); setModal('create'); }
-  function actions(song: Track) { return <div className="track-actions">{(['liked', 'favorites'] as const).map(kind => { const selected = personal[kind].some(item => item.id === song.id), Icon = kind === 'liked' ? Heart : Star; return <button key={kind} aria-label={kind === 'liked' ? '喜欢' : '收藏'} aria-pressed={selected} className={selected ? kind : ''} onClick={() => void toggleSaved(song,kind,selected)}><Icon fill={selected ? 'currentColor' : 'none'} /></button>; })}<button aria-label="加入歌单" onClick={() => add(song)}><ListMusic /></button></div>; }
+  function actions(song: Track) {
+    return <MobileTrackActions
+      song={song}
+      liked={personal.liked.some(item => item.id === song.id)}
+      favorite={personal.favorites.some(item => item.id === song.id)}
+      onToggle={(kind, selected) => void toggleSaved(song, kind, selected)}
+      onTriple={() => void quickSave(song, ['liked', 'favorites'])}
+      onAdd={() => add(song)}
+    />;
+  }
   const presetInstalled = (preset: LxPreset) => state.sources.find(source => presetMatchesOrigin(preset, source.origin.label));
   async function installPreset(preset: LxPreset) {
     if (importing || !preset.url) return;
@@ -584,6 +594,44 @@ const settingsContent = useMemo(() => (page === 'settings' && <MobileSettings st
       {modal === 'lists' && <><h2>我的歌单</h2><MusicToolsButton personal={personal} invoke={mobileTool} platform={mobilePlatform}/>{personal.playlists.map(list => <div className="list-row" key={list.id}><button onClick={() => { collection(list.name, list.tracks, list.id); setModal(null); }}><Art track={list.tracks[0]} /><span>{list.name}<small>{list.tracks.length} 首</small></span></button><button aria-label="重命名" onClick={() => { setName(list.name); setEditing(list.id); setAdding(undefined); setModal('create'); }}><Pencil /></button><button aria-label="删除歌单" onClick={async () => { if (await confirm({title:'删除歌单',message:`删除歌单「${list.name}」？歌曲文件与其他歌单将保留。`,confirmLabel:'删除歌单',danger:true})) saved('deletePlaylist', { id: list.id }); }}><Trash2 /></button></div>)}<button className="pill" onClick={() => newList()}><Plus />新建歌单</button></>}
     </motion.section></motion.div>}</AnimatePresence>
     <Suspense fallback={null}><PlaylistShareInbox/></Suspense>{toast && <div className="mobile-toast glass" role="status"><span style={{pointerEvents:toast.length>180?"auto":"none"}}>{toast}</span><button type="button" aria-label="关闭提示" onClick={() => setToast('')}><X /></button></div>}{!isNativeMobile && <div className="preview-label">{mobilePlatform} 界面预览 · 原生功能需安装应用</div>}{boot && <Suspense fallback={<div className="mobile-boot" role="status" aria-label="Zenix 正在启动"><div><Disc3 /><h1>Zenix<span>.</span></h1></div></div>}>{bootReady ? <ZenixIntro onFinish={finishBoot} /> : <div className="mobile-boot" role="status" aria-label="正在读取个人背景"><div><Disc3 /><h1>Zenix<span>.</span></h1></div></div>}</Suspense>}
+  </div>;
+}
+
+function MobileTrackActions({ song, liked, favorite, onToggle, onTriple, onAdd }: {
+  song: Track;
+  liked: boolean;
+  favorite: boolean;
+  onToggle: (kind: 'liked' | 'favorites', selected: boolean) => void;
+  onTriple: () => void;
+  onAdd: () => void;
+}) {
+  const triple = useTripleLike(onTriple);
+  return <div className={`track-actions${triple.charging ? ' is-triple-charging' : ''}${triple.bursting ? ' is-triple-burst' : ''}`} data-track-id={song.id}>
+    <button
+      type="button"
+      aria-label="喜欢"
+      title={liked ? '取消喜欢（长按一键三连）' : '喜欢（长按一键三连）'}
+      aria-pressed={liked}
+      className={`${liked ? 'liked' : ''}${triple.charging ? ' is-charging' : ''}${triple.bursting ? ' is-burst' : ''}`.trim()}
+      {...triple.handlers}
+      onClick={() => {
+        if (triple.consumeSuppressClick()) return;
+        onToggle('liked', liked);
+      }}
+    >
+      {triple.charging && <svg className="mobile-triple-ring" viewBox="0 0 36 36" aria-hidden="true"><circle className="mobile-triple-ring-track" cx="18" cy="18" r="15" /><circle className="mobile-triple-ring-fill" cx="18" cy="18" r="15" /></svg>}
+      <Heart fill={liked ? 'currentColor' : 'none'} />
+    </button>
+    <button
+      type="button"
+      aria-label="收藏"
+      aria-pressed={favorite}
+      className={`${favorite ? 'favorites' : ''}${triple.bursting ? ' is-burst' : ''}`.trim()}
+      onClick={() => onToggle('favorites', favorite)}
+    >
+      <Star fill={favorite ? 'currentColor' : 'none'} />
+    </button>
+    <button type="button" className={triple.bursting ? 'is-burst' : ''} aria-label="加入歌单" onClick={onAdd}><ListMusic /></button>
   </div>;
 }
 

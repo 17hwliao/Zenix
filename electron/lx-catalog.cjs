@@ -140,8 +140,8 @@ async function searchTx(keyword, page, size) {
       if (file.size_320mp3) txTypes.push({ type: '320k', size: String(file.size_320mp3) });
       if (file.size_flac) txTypes.push({ type: 'flac', size: String(file.size_flac) });
       if (file.size_hires) txTypes.push({ type: 'flac24bit', size: String(file.size_hires) });
-      const types = txTypes.length ? txTypes : [{ type: '128k', size: '' }, { type: '320k', size: '' }, { type: 'flac', size: '' }];
-      const info = { source: 'tx', songmid: String(song.mid || ''), songId: song.id, strMediaMid: mid, albumMid, albumId: albumMid, name: song.title, singer: (song.singer || []).map(item => item.name).join('、'), albumName: song.album?.name, types, _types: defaultTypes(types) };
+      const types = txTypes.length ? txTypes : [{ type: '128k' }, { type: '320k' }, { type: 'flac' }];
+      const info = { source: 'tx', songmid: String(song.mid || ''), songId: song.id, strMediaMid: mid, albumMid, albumId: albumMid, name: song.title, singer: (song.singer || []).map(item => item.name).join('、'), albumName: song.album?.name, types, _types: txTypes.length ? defaultTypes(types) : {} };
       const cover = albumMid ? `https://y.gtimg.cn/music/photo_new/T002R500x500M000${albumMid}.jpg` : '';
       const displayCover = cover || (singerMid ? `https://y.gtimg.cn/music/photo_new/T001R500x500M000${encodeURIComponent(singerMid)}.jpg` : '');
       return mid && info.songmid ? normalize(info.name, info.singer, info.albumName, song.interval, cover, info, displayCover) : null;
@@ -161,8 +161,8 @@ async function searchMg(keyword, page, size) {
   return {
     total: Number(data.songResultData?.totalCount) || 0,
     items: (data.songResultData?.resultList || []).flat().slice(0, size).map(song => {
-      const types = (song.audioFormats || []).map(item => ({ type: ({ PQ: '128k', HQ: '320k', SQ: 'flac', ZQ24: 'flac24bit' })[item.formatType], size: '' })).filter(item => item.type);
-      const info = { source: 'mg', songmid: String(song.songId || ''), copyrightId: song.copyrightId, name: song.name, singer: (song.singerList || []).map(item => item.name).join('、'), albumName: song.album, albumId: song.albumId, lrcUrl: song.lrcUrl, types, _types: defaultTypes(types) };
+      const types = (song.audioFormats || []).map(item => ({ type: ({ PQ: '128k', HQ: '320k', SQ: 'flac', ZQ24: 'flac24bit' })[item.formatType] })).filter(item => item.type);
+      const info = { source: 'mg', songmid: String(song.songId || ''), copyrightId: song.copyrightId, name: song.name, singer: (song.singerList || []).map(item => item.name).join('、'), albumName: song.album, albumId: song.albumId, lrcUrl: song.lrcUrl, types, _types: {} };
       const image = song.img3 || song.img2 || song.img1;
       return info.songmid && info.copyrightId ? normalize(info.name, info.singer, info.albumName, song.duration, image?.startsWith('https:') ? image : '', info, miguArtworkUrl(image)) : null;
     }).filter(Boolean),
