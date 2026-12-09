@@ -21,6 +21,7 @@ export function useDialogFocus<T extends HTMLElement = HTMLElement>(open: boolea
     const previous = returnTarget.current ?? document.activeElement as HTMLElement | null; ref.current?.focus();
     const key = (event: KeyboardEvent) => {
       if(document.activeElement instanceof Element && document.activeElement.closest('dialog[open]')) return;
+      if(document.activeElement instanceof Element && document.activeElement.closest('.zenix-select-menu')) return;
       if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); closeRef.current(); return; }
       if (event.key !== 'Tab') return;
       const nodes = [...(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea,select:not(:disabled),[tabindex="0"]') || [])]

@@ -69,6 +69,109 @@
   gap: 8px;
 }
 
+.zenix-karaoke-mobile-invite {
+  margin: 8px 0 12px;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--zk-line-strong);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--zk-accent-strong) 6%, var(--zk-panel));
+  color: var(--zk-soft);
+}
+
+.zenix-karaoke-mobile-invite .zenix-karaoke-lan-invite-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.zenix-karaoke-mobile-invite .zenix-karaoke-invite-code {
+  padding: 4px 10px;
+  border: 1px solid var(--zk-line-strong);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--zk-accent-strong) 14%, transparent);
+  color: var(--zk-text);
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.zenix-karaoke-mobile-invite .zenix-karaoke-invite-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--zk-muted);
+}
+
+.zenix-karaoke-mobile-invite input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid var(--zk-line);
+  border-radius: 10px;
+  background: var(--zk-bg);
+  color: var(--zk-text);
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 12px;
+}
+
+.zenix-karaoke-mobile-invite .zenix-karaoke-invite-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.zenix-karaoke-mobile-invite .zenix-karaoke-invite-actions button {
+  flex: 1 1 130px;
+}
+
+.zenix-karaoke-mobile-join .zenix-karaoke-quick-invite {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  margin-bottom: 4px;
+  border: 1px solid var(--zk-line-strong);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--zk-accent-strong) 7%, var(--zk-bg));
+}
+
+.zenix-karaoke-mobile-join .zenix-karaoke-quick-invite label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--zk-text);
+}
+
+.zenix-karaoke-mobile-join .zenix-karaoke-quick-invite-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.zenix-karaoke-mobile-join .zenix-karaoke-quick-invite-row button {
+  width: 100%;
+}
+
+.zenix-karaoke-mobile-join .zenix-karaoke-invite-parsed {
+  color: var(--zk-success);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.zenix-karaoke-mobile-join .zenix-karaoke-invite-hint {
+  color: var(--zk-muted);
+  font-size: 12px;
+}
+
 .zenix-karaoke-page.is-mobile .zenix-karaoke-ready-button,
 .zenix-karaoke-page.is-mobile .zenix-karaoke-error-actions button,
 .zenix-karaoke-page.is-mobile .zenix-karaoke-status > button {

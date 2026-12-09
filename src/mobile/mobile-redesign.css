@@ -2,6 +2,16 @@
   background: #03050a;
 }
 
+html:has(.zenix-mobile),
+body:has(.zenix-mobile) {
+  scrollbar-width: none;
+}
+
+html:has(.zenix-mobile)::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
 /*
  * Mobile application chrome.
  *
@@ -259,20 +269,33 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
 
 /* Backdrop and top chrome */
 .zenix-mobile .mobile-backdrop {
+  width: 100vw;
+  height: 100dvh;
   background: var(--zx-bg);
 }
 
 .zenix-mobile .mobile-backdrop > img,
 .zenix-mobile .mobile-backdrop > video {
-  filter: saturate(.88) brightness(.74);
-  opacity: .34;
-  transform: scale(1.015);
+  position: absolute;
+  inset: -1px;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  object-fit: cover;
+  object-position: center;
+  filter: saturate(.94) brightness(.82);
+  opacity: .52;
 }
 
 .zenix-mobile .mobile-backdrop::after {
   background:
-    linear-gradient(180deg, color-mix(in srgb, var(--zx-bg) 22%, transparent), transparent 36%),
-    linear-gradient(0deg, var(--zx-bg) 0%, color-mix(in srgb, var(--zx-bg) 72%, transparent) 23%, transparent 64%);
+    linear-gradient(180deg, color-mix(in srgb, var(--zx-bg) 18%, transparent), transparent 32%),
+    linear-gradient(0deg, color-mix(in srgb, var(--zx-bg) 84%, transparent) 0%, color-mix(in srgb, var(--zx-bg) 42%, transparent) 24%, transparent 58%);
+}
+
+.zenix-mobile.page-home .mobile-backdrop > img,
+.zenix-mobile.page-home .mobile-backdrop > video {
+  filter: saturate(.96) brightness(.9);
+  opacity: .72;
 }
 
 .zenix-mobile .mobile-header {
@@ -354,75 +377,9 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
 .zenix-mobile .personal-home {
   display: grid;
   gap: 18px;
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
-}
-
-.zenix-mobile .home-intro {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-  margin: 2px 0 0;
-  padding: 19px;
-  overflow: hidden;
-  border: 1px solid var(--zx-mobile-line);
-  border-left: 3px solid var(--zx-mobile-accent);
-  border-radius: var(--zx-radius-md);
-  background:
-    linear-gradient(135deg, color-mix(in srgb, var(--zx-mobile-accent) 10%, transparent), transparent 48%),
-    var(--zx-mobile-fill);
-  box-shadow: var(--bento-card-shadow, 0 12px 36px #0004);
-}
-
-.zenix-mobile .home-intro::after {
-  content: "";
-  position: absolute;
-  right: -28px;
-  bottom: -34px;
-  width: 160px;
-  height: 120px;
-  pointer-events: none;
-  border: 1px solid color-mix(in srgb, var(--zx-mobile-accent) 25%, transparent);
-  background:
-    linear-gradient(90deg, color-mix(in srgb, var(--zx-mobile-accent) 12%, transparent) 1px, transparent 1px),
-    linear-gradient(color-mix(in srgb, var(--zx-mobile-accent) 12%, transparent) 1px, transparent 1px);
-  background-size: 18px 18px;
-  transform: rotate(-8deg);
-  mask-image: linear-gradient(135deg, transparent, #000);
-}
-
-.zenix-mobile .home-intro-copy {
-  position: relative;
-  z-index: 1;
-  min-width: 0;
-}
-
-.zenix-mobile .home-intro-copy > span,
-.zenix-mobile .mobile-kicker {
-  display: block;
-  margin-bottom: 9px;
-  color: var(--zx-mobile-accent-strong);
-  font: 600 10px/1.4 ui-monospace, "Cascadia Code", monospace;
-  letter-spacing: .16em;
-}
-
-.zenix-mobile .home-intro h1 {
-  max-width: 13ch;
-  margin: 0;
-  color: var(--zx-text);
-  font-size: clamp(27px, 8.1vw, 38px);
-  font-weight: 720;
-  line-height: 1.08;
-  letter-spacing: -.045em;
-  text-wrap: balance;
-}
-
-.zenix-mobile .home-intro p {
-  max-width: 32ch;
-  margin: 11px 0 0;
-  color: var(--zx-text-secondary);
-  font-size: 13px;
-  line-height: 1.65;
 }
 
 .zenix-mobile .home-entry-actions {
@@ -456,85 +413,148 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
   margin-top: 0;
 }
 
-.zenix-mobile .continuous-orbit {
-  height: clamp(386px, 108vw, 438px);
-  margin: 1px 0 -2px;
-}
-
-.zenix-mobile .orbit-satellite {
+.zenix-mobile .home-tools {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  gap: 13px;
+  scroll-margin-top: calc(var(--zx-mobile-header-height) + 8px);
+  padding: 16px;
+  overflow: hidden;
   border: 1px solid var(--zx-mobile-line);
   border-radius: var(--zx-radius-md);
-  background: var(--zx-mobile-fill);
-  box-shadow: 0 16px 42px #0006;
-}
-
-.zenix-mobile .orbit-satellite::after {
   background:
-    linear-gradient(180deg, transparent 30%, color-mix(in srgb, var(--zx-bg) 87%, transparent)),
-    linear-gradient(90deg, color-mix(in srgb, var(--zx-mobile-accent) 10%, transparent), transparent);
+    linear-gradient(135deg, color-mix(in srgb, var(--zx-mobile-accent) 7%, transparent), transparent 52%),
+    color-mix(in srgb, var(--zx-mobile-fill) 95%, transparent);
 }
 
-.zenix-mobile .orbit-satellite:hover,
-.zenix-mobile .orbit-satellite:focus-visible {
-  border-color: var(--zx-mobile-accent);
-  box-shadow:
-    0 18px 52px #0007,
-    0 0 24px color-mix(in srgb, var(--zx-mobile-accent) 18%, transparent);
+.zenix-mobile .home-tools::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 42%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--zx-mobile-accent));
+  opacity: .72;
 }
 
-.zenix-mobile .gold-card {
-  border: 1px solid color-mix(in srgb, var(--zx-mobile-accent) 58%, #f0cf87);
-  border-radius: var(--zx-radius-md);
-  background:
-    linear-gradient(145deg, color-mix(in srgb, var(--zx-mobile-accent) 20%, #333), #11151d 55%, #05070b);
-  box-shadow:
-    0 20px 58px #0007,
-    inset 0 0 28px color-mix(in srgb, var(--zx-mobile-accent) 10%, transparent);
+.zenix-mobile .home-tools-heading {
+  align-items: center;
+  padding: 0;
 }
 
-.zenix-mobile .gold-card::after {
-  background:
-    linear-gradient(180deg, transparent 16%, color-mix(in srgb, var(--zx-bg) 24%, transparent) 42%, var(--zx-bg) 100%),
-    linear-gradient(120deg, transparent 45%, color-mix(in srgb, var(--zx-mobile-accent) 16%, transparent));
+.zenix-mobile .home-tools-heading > div > span {
+  color: var(--zx-mobile-accent-strong);
+  font: 600 9px/1.4 ui-monospace, "Cascadia Code", monospace;
+  letter-spacing: .15em;
 }
 
-.zenix-mobile .gold-signature,
-.zenix-mobile .gold-profile small,
-.zenix-mobile .edit-label {
-  color: color-mix(in srgb, #f3d694 72%, var(--zx-text));
-}
-
-.zenix-mobile .gold-profile h1 {
-  font-size: clamp(24px, 7.6vw, 32px);
+.zenix-mobile .home-tools-heading h2 {
+  margin-top: 3px;
+  color: var(--zx-text);
+  font-size: 19px;
+  font-weight: 680;
   letter-spacing: -.035em;
 }
 
-.zenix-mobile .gold-profile p {
-  color: var(--zx-text-secondary);
-}
-
-.zenix-mobile .orbit-switch {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 44px 44px;
-  gap: 7px;
-  margin: 0 0 2px;
-}
-
-.zenix-mobile .orbit-switch > button {
-  min-width: 0;
+.zenix-mobile .home-tools-all {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
   min-height: 44px;
+  padding: 0;
   border: 1px solid var(--zx-mobile-line);
   border-radius: var(--zx-radius-sm);
   color: var(--zx-text-secondary);
-  background: var(--zx-mobile-fill);
+  background: var(--zx-mobile-fill-raised);
+  box-shadow: none;
 }
 
-.zenix-mobile .orbit-switch > .glass {
-  display: flex;
-  justify-content: space-between;
-  padding-inline: 14px;
+.zenix-mobile .home-tools-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.zenix-mobile .home-tool-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-content: center;
+  justify-content: stretch;
+  gap: 4px 9px;
+  min-width: 0;
+  min-height: 82px;
+  padding: 13px;
+  overflow: hidden;
+  border: 1px solid var(--zx-mobile-line);
+  border-radius: var(--zx-radius-sm);
   color: var(--zx-text);
   background: var(--zx-mobile-fill-raised);
+  box-shadow: none;
+  text-align: left;
+}
+
+.zenix-mobile .home-tool-card > svg {
+  grid-row: 1 / 3;
+  align-self: center;
+  width: 23px;
+  height: 23px;
+  color: var(--zx-mobile-accent-strong);
+}
+
+.zenix-mobile .home-tool-card > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 680;
+  line-height: 1.25;
+}
+
+.zenix-mobile .home-tool-card > small {
+  min-width: 0;
+  color: var(--zx-text-muted);
+  font-size: 10px;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.zenix-mobile .home-tool-card:hover,
+.zenix-mobile .home-tool-card:focus-visible {
+  border-color: var(--zx-mobile-accent);
+  background: color-mix(in srgb, var(--zx-mobile-accent) 9%, var(--zx-mobile-fill-raised));
+}
+
+.zenix-mobile .home-tool-card--pk {
+  grid-column: 1 / -1;
+  min-height: 94px;
+  border-color: var(--zx-mobile-accent);
+  color: var(--zx-mobile-on-accent);
+  background:
+    linear-gradient(110deg, color-mix(in srgb, var(--zx-mobile-accent) 88%, #111), var(--zx-mobile-accent));
+}
+
+.zenix-mobile .home-tool-card--pk > svg,
+.zenix-mobile .home-tool-card--pk > small {
+  color: color-mix(in srgb, var(--zx-mobile-on-accent) 82%, transparent);
+}
+
+.zenix-mobile .home-tool-card--pk:hover,
+.zenix-mobile .home-tool-card--pk:focus-visible {
+  border-color: var(--zx-mobile-accent-strong);
+  background:
+    linear-gradient(110deg, color-mix(in srgb, var(--zx-mobile-accent-strong) 86%, #111), var(--zx-mobile-accent-strong));
+}
+
+.zenix-mobile .home-tool-card--assistant {
+  grid-column: 1 / -1;
+}
+
+.zenix-mobile .space-tools-trigger {
+  display: inline-flex;
 }
 
 .zenix-mobile .home-collections {
@@ -608,6 +628,8 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
 }
 
 .zenix-mobile .home-recent {
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
   margin-top: 2px;
   padding: 15px 14px 8px;
@@ -1274,11 +1296,26 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
   background: color-mix(in srgb, var(--zx-bg) 82%, transparent);
 }
 
-.zenix-mobile .sticker-toolbar button {
+.zenix-mobile .sticker-toolbar button:not(.track-versions-trigger) {
   width: 44px;
   min-width: 44px;
   height: 44px;
   min-height: 44px;
+  border-radius: calc(var(--zx-radius-sm) - 1px);
+}
+
+.zenix-mobile .sticker-toolbar .track-versions-trigger {
+  flex: 1 1 120px;
+  width: auto !important;
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: 44px;
+  padding: 8px 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+  text-align: left;
   border-radius: calc(var(--zx-radius-sm) - 1px);
 }
 
@@ -1408,8 +1445,13 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
   right: 12px;
   bottom: var(--zx-mobile-safe-bottom);
   left: 12px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
+  min-width: 0;
   height: var(--zx-mobile-nav-height);
   padding: 5px;
+  overflow: hidden;
   border: 1px solid var(--zx-mobile-line);
   border-radius: var(--zx-radius-md);
   background: color-mix(in srgb, var(--zx-mobile-fill) 96%, transparent);
@@ -1421,13 +1463,23 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
 }
 
 .zenix-mobile .mobile-nav > button {
+  width: 100%;
   min-width: 0;
   min-height: 52px;
   margin: 0;
   padding: 5px 3px;
+  overflow: hidden;
   border-radius: var(--zx-radius-sm);
   color: var(--zx-text-muted);
   background: transparent;
+}
+
+.zenix-mobile .mobile-nav > button > span:not(.mobile-nav-selection) {
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .zenix-mobile .mobile-nav > button.selected {
@@ -1514,12 +1566,12 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
   bottom: calc(var(--zx-mobile-dock-top) + 2px);
 }
 
+
+
 .zenix-mobile .mobile-roaming {
-  right: var(--zx-mobile-gutter);
-  bottom: calc(var(--zx-mobile-dock-top) + 10px);
-  left: var(--zx-mobile-gutter);
   min-height: 48px;
   padding: 5px 7px 5px 12px;
+  overflow: hidden;
   border: 1px solid var(--zx-mobile-line);
   border-radius: var(--zx-radius-sm);
   color: var(--zx-text-secondary);
@@ -1528,6 +1580,11 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
 }
 
 .zenix-mobile .mobile-roaming > button {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   min-height: 44px;
   border-radius: var(--zx-radius-sm);
   color: var(--zx-text);
@@ -1545,6 +1602,16 @@ html[data-bento-style="sharp"] .zenix-mobile :where(.mobile-search, .mobile-shee
   color: var(--zx-text);
   background: color-mix(in srgb, var(--zx-mobile-fill) 98%, transparent);
   box-shadow: 0 18px 60px #0009;
+}
+
+/*
+ * The visible companion occupies the full height above the playback dock.
+ * Keep page-level feedback above that real surface while leaving feedback
+ * nested inside the full player unaffected.
+ */
+body:has(.assistant-corner-layer:not([hidden]))
+  .zenix-mobile > :is(.mobile-source-status, .mobile-toast) {
+  bottom: calc(var(--zx-mobile-dock-top) + 174px);
 }
 
 .zenix-mobile .mobile-full-player .mobile-source-status {
@@ -1647,17 +1714,29 @@ html.keyboard-open .zenix-mobile .mobile-content {
     --zx-mobile-mini-height: 70px;
   }
 
-  .zenix-mobile .home-intro {
-    padding: 16px;
-  }
-
   .zenix-mobile .home-entry-actions {
+
     grid-template-columns: 1fr;
   }
 
   .zenix-mobile .home-entry-actions > button {
     min-height: 44px;
     white-space: nowrap;
+  }
+
+  .zenix-mobile .home-tool-card {
+    grid-template-columns: 26px minmax(0, 1fr);
+    gap: 3px 7px;
+    padding: 11px;
+  }
+
+  .zenix-mobile .home-tool-card > svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  .zenix-mobile .home-tool-card > span {
+    font-size: 13px;
   }
 
   .zenix-mobile .mobile-mini > button[aria-label="下一首"] {
@@ -1678,16 +1757,10 @@ html.keyboard-open .zenix-mobile .mobile-content {
 
   .zenix-mobile .mobile-search,
   .zenix-mobile .mobile-sheet,
-  .zenix-mobile .mobile-roaming,
   .zenix-mobile .mobile-source-status,
   .zenix-mobile .mobile-toast {
     right: max(18px, calc(50% - 360px));
     left: max(18px, calc(50% - 360px));
-  }
-
-  .zenix-mobile .home-intro {
-    grid-template-columns: minmax(0, 1.2fr) minmax(280px, .8fr);
-    align-items: end;
   }
 
   .zenix-mobile .home-entry-actions {
@@ -1696,17 +1769,6 @@ html.keyboard-open .zenix-mobile .mobile-content {
 }
 
 @media (max-height: 720px) {
-  .zenix-mobile .continuous-orbit {
-    height: 350px;
-  }
-
-  .zenix-mobile .gold-card {
-    height: 292px;
-  }
-
-  .zenix-mobile .orbit-satellite {
-    height: 240px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

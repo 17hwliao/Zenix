@@ -1,4 +1,5 @@
 import { parseLyrics } from '../../core/lyrics';
+import {createReference,recordingKey,referencePitchTrack,validateReference} from './reference';
 import type { RawLyrics, Track } from '../../core/types';
 import type {
   AccompanimentDescriptor,
@@ -123,6 +124,14 @@ export async function importKaraokePitchReference(
   resolver: KaraokeSongResolver = createKaraokeSongResolver(),
 ): Promise<KaraokeResult<KaraokeTrackDescriptor>> {
   try {
+    if (/\.zenixpitch$/i.test(file.name)) {
+      const text=typeof file.data==='string'?file.data:new TextDecoder().decode(file.data);
+      if(text.length>8*1024*1024)throw Error('音高参考过大');
+      const reference=await validateReference(JSON.parse(text));
+      if(reference.recordingKey!==await recordingKey(track))throw Error('音高参考与当前录音版本不一致');
+      return karaokeOk({schema:1,recordingId:reference.recordingKey,title:track.title,artist:track.artist,
+        durationMs:reference.durationMs,accompaniment:karaokeAccompaniment(track),pitchTrack:referencePitchTrack(reference),reference});
+    }
     const pitchSource = await readSource(file);
     const resolved = await resolver.resolve({
       track,
@@ -136,7 +145,9 @@ export async function importKaraokePitchReference(
     }
     const trusted = resolved.value.pitchTrack?.lines.some((line) => line.notes.length > 0);
     if (!trusted) return karaokeFailure('INVALID_PITCH', '文件里没有可用的可信音高音符');
-    return resolved;
+    if(resolved.value.durationMs>1200000)return resolved;
+    const reference=await createReference(track,resolved.value);
+    return karaokeOk({...resolved.value,reference,pitchTrack:referencePitchTrack(reference)});
   } catch {
     return karaokeFailure('PARSE_FAILED', '无法读取这个音高参考文件');
   }
@@ -186,8 +197,8 @@ export function analyzePitchSamples(
   const energy = Math.min(1, Math.sqrt(squareSum / samples.length));
   if (energy < 0.012) return {atMs: safeAt, midi: null, confidence: 0, energy};
 
-  const minLag = Math.max(2, Math.floor(sampleRate / 1100));
-  const maxLag = Math.min(samples.length - 2, Math.ceil(sampleRate / 65));
+  const minLag = Math.max(2, Math.floor(sampleRate / 2093.75));
+  const maxLag = Math.min(samples.length - 2, Math.ceil(sampleRate / 46.875));
   const correlations: number[] = [];
   let maximum = 0;
   for (let lag = minLag; lag <= maxLag; lag += 1) {
@@ -229,10 +240,10 @@ export function analyzePitchSamples(
     ? Math.max(-0.5, Math.min(0.5, 0.5 * (previous - next) / curvature))
     : 0;
   const frequency = sampleRate / (rawLag + adjustment);
-  if (!Number.isFinite(frequency) || frequency < 65 || frequency > 1100) {
+  if (!Number.isFinite(frequency) || frequency < 46.875 || frequency > 2093.75) {
     return {atMs: safeAt, midi: null, confidence: Math.max(0, current), energy};
   }
-  const midi = Math.round(69 + 12 * Math.log2(frequency / 440));
+  const midi = 69 + 12 * Math.log2(frequency / 440);
   return {
     atMs: safeAt,
     midi: midi >= 0 && midi <= 127 ? midi : null,

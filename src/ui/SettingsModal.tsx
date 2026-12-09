@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react';
-import {Captions,Database,FolderOpen,ImagePlus,Keyboard,MonitorSmartphone,Radio,RefreshCw,Search,Sparkles,Volume2,X} from 'lucide-react';
+import {Captions,Database,FolderOpen,ImagePlus,Keyboard,Radio,RefreshCw,RotateCcw,Search,Sparkles,Volume2,X} from 'lucide-react';
 import type {AppearanceBackground} from '../core/types';
 import {getSoundSettings,playUiSound,setSoundSettings,subscribeSoundSettings,type SoundKind} from '../core/sounds';
 import {DesktopAudioSettings,DesktopDeviceSettings} from './DesktopListeningSettings';
@@ -18,12 +18,8 @@ import {useDialogFocus} from './useDialogFocus';
 import {playableTrack} from './types';
 import '../features/themes/settings-surfaces.css';
 import './SettingsModal.css';
-import type {DesktopHomeStyle} from './DesktopLibraryHome';
-
 type SettingsModalProps = {
   initialTab?: 'options' | 'appearance' | 'sources';
-  homeStyle?: DesktopHomeStyle;
-  onHomeStyleChange?: (style: DesktopHomeStyle) => void;
   tracks?: import('./types').TrackView[];
   reduceMotion: boolean;
   libraryBusy: boolean;
@@ -36,6 +32,7 @@ type SettingsModalProps = {
   onReduceMotionChange: (value: boolean) => void;
   onImportFolder: () => void | Promise<void>;
   onRefreshLibrary?: () => void | Promise<void>;
+  onReplayIntro?: () => void;
   onClose: () => void;
 };
 
@@ -75,8 +72,6 @@ function SettingRow({setting,title,description,status,children,className=''}:{
 export default function SettingsModal({
   tracks=[],
   initialTab='options',
-  homeStyle,
-  onHomeStyleChange,
   reduceMotion,
   libraryBusy,
   appearanceBackground,
@@ -88,6 +83,7 @@ export default function SettingsModal({
   onReduceMotionChange,
   onImportFolder,
   onRefreshLibrary,
+  onReplayIntro,
   onClose,
 }: SettingsModalProps) {
   const [tab,setTab] = useState<SettingsTab>(() => initialCategory(initialTab));
@@ -100,7 +96,6 @@ export default function SettingsModal({
     onClose();
   });
   const [previewError,setPreviewError] = useState(false);
-  const [homeStyleError,setHomeStyleError] = useState(false);
   const [sounds,setSounds] = useState(getSoundSettings);
   const [soundSaveError,setSoundSaveError] = useState('');
   useEffect(() => subscribeSoundSettings(() => setSounds(getSoundSettings())), []);
@@ -273,25 +268,10 @@ export default function SettingsModal({
             {tab === 'space' && <div className="yz-settings-body">
               <div className="yz-settings-intro"><h2>音乐空间</h2><p>主题只改变歌词与视觉，不移动歌曲或歌单。</p></div>
               <ApplicationStyleSettings/>
-              {homeStyle && onHomeStyleChange && <div className="yz-settings-list">
-                <SettingRow setting="desktop-home-style" title="桌面首页风格" description="只切换首页主区的展示方式。">
-                  <GlassSelect label="桌面首页风格" value={homeStyle} options={[{value:'library',label:'曲库首页'},{value:'cards',label:'环绕卡牌'}]} onChange={value => {
-                    if (value !== 'library' && value !== 'cards') return;
-                    try { onHomeStyleChange(value); setHomeStyleError(false); }
-                    catch { setHomeStyleError(true); }
-                  }}/>
-                  {homeStyleError && <small role="alert">首页风格未能保存，请重试。</small>}
-                </SettingRow>
-              </div>}
               <ThemeSettings/>
               <div data-setting="space-presentation"><SpaceAppearanceSettings/></div>
-              <div className="yz-settings-list">
-                <SettingRow setting="simple-list" title="简约列表" description="当前列表沿用贴纸空间的数据契约，以独立黑银 tokens 叠加视觉。" status="紧凑行 · 44px 操作">
-                  <MonitorSmartphone size={18}/>
-                </SettingRow>
-              </div>
               <details className="yz-settings-advanced">
-                <summary><span><strong>背景与卡片</strong><small>图片、视频和首页透明度</small></span><span className="yz-setting-status">{appearanceBackground?.name || '默认背景'}</span></summary>
+                <summary><span><strong>空间背景</strong><small>图片或动态视频</small></span><span className="yz-setting-status">{appearanceBackground?.name || '默认背景'}</span></summary>
                 <div className="yz-appearance-preview">
                   {appearanceBackground?.kind === 'image' && !previewError && <img src={appearanceBackground.url} alt="当前自定义背景" onError={() => setPreviewError(true)}/>}
                   {appearanceBackground?.kind === 'video' && !previewError && <video src={appearanceBackground.url} autoPlay loop muted playsInline aria-label="当前自定义视频背景" onError={() => setPreviewError(true)}/>}
@@ -325,6 +305,9 @@ export default function SettingsModal({
 
             {tab === 'data' && <div className="yz-settings-body">
               <div className="yz-settings-intro"><h2>资料与更新</h2><p>备份、迁移、版本和已收录的歌手与专辑。</p></div>
+              {onReplayIntro && <SettingRow setting="replay-intro" title="重新观看开屏" description="再次播放 Zenix 启动动画，不修改资料、缓存或播放状态。">
+                <button type="button" className="yz-round-button" onClick={() => {onClose();onReplayIntro();}} aria-label="重新观看开屏"><RotateCcw size={17}/></button>
+              </SettingRow>}
               <div data-setting="updates"><UpdateSettings/></div>
               <div data-setting="backup"><BackupSettings pickLocal={() => Promise.resolve(onImportFolder())}/></div>
               <div className="tool-actions" data-setting="music-tools"><MusicToolsButton/><MusicToolsButton initial="stats"/></div>

@@ -13,7 +13,6 @@ export type DisplayPreferenceSnapshot={
   error:string;
 };
 type StorageLike=Pick<Storage,'getItem'|'setItem'>;
-type LegacyPresentation={mode:'sticker'|'orbit'|'list';cardScale:number};
 
 export const defaultPresentation:SpacePresentationSettings=Object.freeze({
   schema:presentationSchema,
@@ -36,17 +35,6 @@ export function normalizePresentation(raw:unknown):SpacePresentationSettings {
   const value=raw as Partial<SpacePresentationSettings>;
   if(value.schema!==presentationSchema||!readMode(value.mode)||!readScale(value.cardScale))throw Error('invalid presentation');
   return {schema:presentationSchema,mode:value.mode,cardScale:clampScale(value.cardScale)};
-}
-
-function normalizeLegacy(raw:unknown):LegacyPresentation {
-  if(!raw||typeof raw!=='object')throw Error('invalid legacy presentation');
-  const value=raw as Partial<LegacyPresentation>;
-  if(!['sticker','orbit','list'].includes(String(value.mode))||!readScale(value.cardScale))throw Error('invalid legacy presentation');
-  return {mode:value.mode!,cardScale:clampScale(value.cardScale)};
-}
-
-function migratedValue(value:LegacyPresentation):SpacePresentationSettings {
-  return {schema:presentationSchema,mode:value.mode==='list'?'list':'sticker',cardScale:value.cardScale};
 }
 
 function serialize(value:SpacePresentationSettings){return JSON.stringify(value);}
@@ -90,38 +78,22 @@ export function readDisplayPreference(storage:StorageLike):DisplayPreferenceSnap
   try {
     legacyRaw=storage.getItem(legacyPresentationKey);
   } catch {
-    return {
-      value:{...defaultPresentation},
-      status:'error',
-      needsOnboarding:false,
-      error:'无法访问音乐空间展示偏好，暂用默认贴纸。原歌单和其他设置未改动。',
-    };
+    return {value:{...defaultPresentation},status:'error',needsOnboarding:false,error:'无法访问旧版音乐空间展示偏好，请稍后重试。'};
   }
-  if(legacyRaw===null){
-    return {value:{...defaultPresentation},status:'missing',needsOnboarding:true,error:''};
-  }
-
+  if(legacyRaw===null)return {value:{...defaultPresentation},status:'missing',needsOnboarding:true,error:''};
   let value:SpacePresentationSettings;
   try {
-    value=migratedValue(normalizeLegacy(JSON.parse(legacyRaw)));
+    const legacy=JSON.parse(legacyRaw);
+    if(!legacy||!['sticker','list','orbit'].includes(legacy.mode)||!readScale(legacy.cardScale))throw Error('invalid legacy presentation');
+    value={schema:presentationSchema,mode:legacy.mode==='list'?'list':'sticker',cardScale:clampScale(legacy.cardScale)};
   } catch {
-    return {
-      value:{...defaultPresentation},
-      status:'error',
-      needsOnboarding:false,
-      error:'旧版音乐空间展示偏好无法读取，暂用默认贴纸。原数据已保留用于诊断，可在设置中重新选择。',
-    };
+    return {value:{...defaultPresentation},status:'error',needsOnboarding:false,error:'旧版音乐空间展示偏好无法读取，原数据已保留，可在设置中重新选择。'};
   }
   try {
     storage.setItem(presentationKey,serialize(value));
     return {value,status:'migrated',needsOnboarding:false,error:''};
   } catch {
-    return {
-      value,
-      status:'error',
-      needsOnboarding:false,
-      error:'旧版音乐空间展示偏好暂时无法写入新格式，本次继续使用原选择。原数据已保留，请检查存储空间。',
-    };
+    return {value,status:'error',needsOnboarding:false,error:'旧版音乐空间展示偏好暂时无法写入新格式，本次继续使用原选择。'};
   }
 }
 

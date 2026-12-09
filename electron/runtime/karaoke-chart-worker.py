@@ -682,6 +682,15 @@ def generate_chart(input_path: Path, output_path: Path, config: ChartConfig) -> 
     bpm, fallback = estimate_bpm(audio, sample_rate, config)
     draft = build_ultrastar(config, config.lyrics, mapped, bpm, fallback)
     _write_atomic(output_path, draft.text)
+    # Preserve continuous F0 and periodicity before UltraStar's pitch/time quantization.
+    reference_frames = [
+        [round(frame.at_ms, 2), round(frame.midi, 4), round(frame.confidence, 4)]
+        for index, frame in enumerate(frames)
+        if index % 2 == 0 and 0 <= frame.at_ms < config.duration_ms
+        and math.isfinite(frame.midi) and 0 <= frame.midi <= 127
+        and frame.confidence >= config.min_confidence and frame.energy >= config.min_energy
+    ]
+    _write_atomic(output_path.with_name(output_path.stem + "-reference.txt"), json.dumps(reference_frames, separators=(",", ":")))
     return {
         "status": "ready",
         "warnings": list(draft.warnings),

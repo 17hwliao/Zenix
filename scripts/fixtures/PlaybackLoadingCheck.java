@@ -15,15 +15,22 @@ public final class PlaybackLoadingCheck {
     private void resolveNext(long token){check(token==generation,"fallback owns selection");resolutions++;}
     private void finishLoading(){}
     private void discardFailedCache(){}
+    private void cancelResolution(){}
+    /* PRODUCTION_SHORT_AUDIO_METHOD */
     /* PRODUCTION_PLAYER_ERROR_METHOD */
     /* PRODUCTION_RECOVERY_METHOD */
     private static final class PlaybackException {int errorCode=2001;}
-    private static final class Decoder {long position;long getCurrentPosition(){return position;}}
+    private static final class Decoder {long position,duration;boolean paused,stopped,cleared;long getCurrentPosition(){return position;}long getDuration(){return duration;}void pause(){paused=true;}void stop(){stopped=true;}void clearMediaItems(){cleared=true;}}
     private static final class Runtime {final Sources sources=new Sources();void emit(){}}
     private static final class Sources {int failures;void playbackFailed(JSONObject result,boolean transport){failures++;}}
     private static final class Roaming {boolean isActive(){return false;}void failed(){}}
     private static void check(boolean value,String message){if(!value)throw new AssertionError(message);}
     public static void main(String[] args){
+        PlaybackLoadingCheck shortAudio=new PlaybackLoadingCheck();Json.put(shortAudio.track,"duration",240);shortAudio.player.duration=11280;shortAudio.attempted.add("bad:high");
+        check(shortAudio.rejectShortAudio()&&shortAudio.resolutions==1&&shortAudio.player.paused&&shortAudio.player.stopped&&shortAudio.player.cleared,"native ready must reject short long-song audio before accepting playback");
+        check(shortAudio.attempted.contains("bad:high")&&shortAudio.attempted.contains("cache"),"short rejection must preserve source failures and bypass the bad cache");
+        for(long duration:new long[]{-1,0,35000,240000}){PlaybackLoadingCheck allowed=new PlaybackLoadingCheck();Json.put(allowed.track,"duration",240);allowed.player.duration=duration;check(!allowed.rejectShortAudio(),"unknown and full-length native audio remain allowed");}
+        Json.put(shortAudio.track,"duration",30);shortAudio.player.duration=11280;check(!shortAudio.rejectShortAudio(),"genuine native short song remains allowed");
         SystemClock.now=0;PlaybackLoadingCheck pending=new PlaybackLoadingCheck();pending.attempted.add("A:320k");
         SystemClock.now=600000;pending.beginRecovery();check(pending.wanted&&pending.resolutions==0&&pending.attempted.contains("A:320k"),"waiting/receiving does not trigger fallback or reset attempts after ten minutes");
         pending.onPlayerError(new PlaybackException());check(pending.resolutions==1&&pending.wanted,"only an explicit decoder/transport failure enters fallback");

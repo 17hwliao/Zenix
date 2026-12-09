@@ -11,7 +11,7 @@ const OUT_BYTES = 190 * MIB;
 const IN_BYTES = 200 * MIB;
 const CHART_BYTES = 2 * MIB;
 const CHART_SIDECAR_BYTES = 3 * MIB;
-const LIMIT_SECONDS = 15 * 60;
+const LIMIT_SECONDS = 20 * 60;
 const DEFAULT_BUDGET = 512 * MIB;
 const DEFAULT_CLOSE_GRACE_MS = 5 * 1000;
 const DEFAULT_CHART_TIMEOUT_MS = 20 * 60 * 1000;
@@ -459,7 +459,7 @@ async function probeAudio(input,cwd,signal) {
   const streamDuration = Number(info?.streams?.[0]?.duration);
   const duration = Number.isFinite(streamDuration) && streamDuration > 0 ? streamDuration : Number(info?.format?.duration);
   if (!info?.streams?.[0]?.codec_name || !Number.isFinite(duration) || duration <= 0 || duration > LIMIT_SECONDS) {
-    throw message('只能分离 15 分钟内且时长有效的完整音频。','INPUT');
+    throw message('只能分离 20 分钟内且时长有效的完整音频。','INPUT');
   }
   return duration;
 }
@@ -478,11 +478,12 @@ async function decodeAudio(input,output,cwd,signal) {
 }
 
 async function verifyAudio(input,cwd,signal) {
-  const result=await childCommand(process.platform==='win32'?'ffmpeg.exe':'ffmpeg',
+  const binary=require('ffmpeg-static').replace(/app\.asar([\\/])/,'app.asar.unpacked$1');
+  const result=await childCommand(binary,
     ['-nostdin','-hide_banner','-v','error','-xerror','-protocol_whitelist','file','-format_whitelist',AUDIO_FORMATS,
       '-i',input,'-map','0:a:0','-vn','-sn','-dn','-f','null','-'],{cwd,signal,killTree:false}).catch(error=>{
     signal?.throwIfAborted();
-    if (error?.code==='ENOENT') throw message(DEPENDENCY,'DEPENDENCY');
+    if (error?.code==='ENOENT') throw message('音频解码组件缺失，请重新安装完整客户端。','DEPENDENCY');
     throw error;
   });
   signal?.throwIfAborted();
@@ -718,7 +719,7 @@ class KaraokeSeparation {
       if (!row || row.schema !== 1 || row.key !== key || row.backingKey !== backingKey
         || row.lyricsDigest !== lyricsDigest || row.optionsDigest !== optionsDigest
         || !row.chart || typeof row.chart !== 'object') return null;
-      const {name,data,warnings,noteCount,lineCount,bpm,bpmFallback,models,sha256} = row.chart;
+      const {name,data,warnings,noteCount,lineCount,bpm,bpmFallback,models,sha256,referenceFrames,contentSha256} = row.chart;
       if (typeof name !== 'string' || !name || name.length > 240 || typeof data !== 'string'
         || typeof sha256 !== 'string' || !HASH.test(sha256)) return null;
       validateChartText(data);
@@ -727,7 +728,7 @@ class KaraokeSeparation {
       if (!Number.isInteger(noteCount) || noteCount < 1 || !Number.isInteger(lineCount) || lineCount < 1) return null;
       if (!Number.isFinite(bpm) || bpm < 20 || bpm > 400 || typeof bpmFallback !== 'boolean') return null;
       if (!models || typeof models !== 'object' || Array.isArray(models)) return null;
-      return {name,data,warnings,noteCount,lineCount,bpm,bpmFallback,lyricsSha256:lyricsDigest,models,key,sha256,cacheHit:true,cachePersisted:true};
+      return {name,data,warnings,noteCount,lineCount,bpm,bpmFallback,lyricsSha256:lyricsDigest,models,key,sha256,referenceFrames,contentSha256,cacheHit:true,cachePersisted:true};
     } catch {
       return null;
     }
@@ -998,7 +999,19 @@ class KaraokeSeparation {
           throw message('生成的曲谱缺少有效 BPM。','OUTPUT');
         }
         report('validating');
+        const referencePath=path.join(stage,'generated-chart-reference.txt');
+        let referenceFrames;
+        const referenceStat=await fs.lstat(referencePath).catch(()=>null);
+        if(referenceStat?.isFile()&&referenceStat.size<=CHART_BYTES){
+          const rows=JSON.parse(await fs.readFile(referencePath,'utf8'));
+          if(!Array.isArray(rows)||rows.length>60001||rows.some((row,i)=>!Array.isArray(row)||row.length!==3||
+            !row.every(Number.isFinite)||row[0]<0||row[0]>=duration*1000||(i>0&&row[0]<=rows[i-1][0])||
+            row[1]<0||row[1]>127||row[2]<.5||row[2]>1))throw message('连续音高参考格式无效。','OUTPUT');
+          referenceFrames=rows;
+        }
         chart = {
+          referenceFrames,
+          contentSha256:contentDigest,
           name:chartFileName(chartOptions.title),
           data:text,
           warnings:metadata.warnings,

@@ -1,4 +1,10 @@
 const test = require('node:test');
+require('./Test-RoamingPreload.cjs');
+require('./Test-ReviewKaraokeRelease.cjs');
+require('./Test-KaraokeScroll.cjs');
+require('./Test-PlaybackDeadlines.cjs');
+require('./Test-PlaybackCacheReturn.cjs');
+require('./Test-KaraokeStartGuide.cjs');
 require('./Test-CatalogSearch.cjs');
 require('./Test-SourceSetup.cjs');
 require('./Test-Artwork.cjs');

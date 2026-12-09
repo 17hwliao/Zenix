@@ -1,14 +1,13 @@
 import {createRoot} from 'react-dom/client';
 import LatticePlayer from '../../src/ui/LatticePlayer';
 import StickerSpace from '../../src/mobile/StickerSpace';
-import {presentationKey,legacyPresentationKey} from '../../src/features/space/presentation';
+import {presentationKey} from '../../src/features/space/presentation';
 import type {Track} from '../../src/core/types';
 
 const params=new URLSearchParams(location.search),platform=params.get('platform')==='mobile'?'mobile':'desktop';
 await(platform==='mobile'?import('../../src/mobile/mobile.css'):import('../../src/ui/Zenix.css'));
 if(params.has('reset')){
  localStorage.removeItem(presentationKey);
- localStorage.removeItem(legacyPresentationKey);
  for(let index=localStorage.length-1;index>=0;index--){const key=localStorage.key(index);if(key?.startsWith('zenix.space.presentation.corrupt.'))localStorage.removeItem(key);}
 }
 if(params.has('corrupt'))localStorage.setItem(presentationKey,'{broken');

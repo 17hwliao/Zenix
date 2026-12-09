@@ -1,0 +1,19 @@
+.zenix-source-progress { box-sizing: border-box; min-width: 0; max-width: 100%; margin: 14px 0; padding: 16px; border: 1px solid var(--zx-accent, #e63946); border-radius: 14px; background: var(--zx-surface, #141823); color: var(--zx-text, #f5f5f6); scroll-margin-block: 16px; }
+.zenix-source-progress-description { min-width: 0; overflow-wrap: anywhere; }
+.zenix-source-progress-description strong { display: block; font-size: 14px; }
+.zenix-source-progress-description p { margin: 7px 0 12px; font-size: 12px; line-height: 1.6; color: inherit; }
+.zenix-source-progress > progress { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+.zenix-source-progress-track { height: 6px; overflow: hidden; border-radius: 3px; background: #ffffff24; }
+.zenix-source-progress-track span { display: block; width: 35%; height: 100%; background: var(--zx-accent, #e63946); border-radius: inherit; animation: zenix-source-wait 1.4s ease-in-out infinite alternate; }
+.zenix-source-progress-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-top: 12px; }
+.zenix-source-progress-footer small { font-size: 12px; font-variant-numeric: tabular-nums; }
+.zenix-source-progress-footer button { min-height: 44px; min-width: 100px; padding: 9px 16px; border: 1px solid currentColor; border-radius: 9px; background: transparent; color: inherit; cursor: pointer; font: inherit; font-size: 13px; }
+.zenix-source-progress-footer button:hover { background: #ffffff18; }
+.zenix-source-progress-footer button:active { background: #ffffff2c; }
+.zenix-source-progress-footer button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.zenix-unified-ui .zenix-source-progress .zenix-source-progress-footer > button.zx-btn { min-height: 44px; height: auto; min-width: 100px; }
+.zenix-unified-ui .zenix-source-progress .zenix-source-progress-footer > button.zx-btn:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+@keyframes zenix-source-wait { from { transform: translateX(0); } to { transform: translateX(185%); } }
+.zenix-source-progress[data-reduced-motion] .zenix-source-progress-track span { animation: none; width: 100%; opacity: .65; }
+@media (prefers-reduced-motion: reduce) { .zenix-source-progress-track span { animation: none; width: 100%; opacity: .65; } }
+@media (max-width: 560px) { .zenix-source-progress { padding: 12px; } }

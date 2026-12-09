@@ -22,6 +22,7 @@ const ENVELOPE_TYPES = new Set<KaraokeLanEnvelopeType>([
   'room.error',
   'room.closed',
   'member.ready',
+  'reference.ready',
   'queue.add',
   'queue.remove',
   'score.line',

@@ -2,11 +2,39 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { captureBody, audioHeader } = require('./runtime/audio-capture.cjs');
+const { ROAMING_RACE_POLICY } = require('./runtime/roaming-race.cjs');
 
 const DAY = 24 * 60 * 60 * 1000;
 const MIB = 1024 * 1024;
 const LIMITS = [512, 1024, 2048, 5120];
 const MAX_TRACK_BYTES = 200 * MIB;
+const AUDIO_CONNECT_MS = ROAMING_RACE_POLICY.connectDeadlineMs;
+const AUDIO_STREAM_IDLE_MS = ROAMING_RACE_POLICY.streamIdleMs;
+
+function withIdleDeadline(operation, controller, label, milliseconds = AUDIO_STREAM_IDLE_MS) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      const error = new Error(`${label}长时间没有数据`);
+      controller.abort(error);
+      reject(error);
+    }, milliseconds);
+    timer.unref?.();
+    Promise.resolve().then(operation).then(value => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    }, error => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(error);
+    });
+  });
+}
 
 function safeRecording(value) {
   if (!value || typeof value.id !== 'string' || !value.id || value.id.length > 32768 || typeof value.providerId !== 'string' || !value.providerId || value.providerId.length > 240 || typeof value.remoteId !== 'string' || !value.remoteId || value.remoteId.length > 32768) return undefined;
@@ -15,7 +43,7 @@ function safeRecording(value) {
 }
 
 class AudioCache {
-  constructor(userDataPath) {
+  constructor(userDataPath,options={}) {
     this.folder = path.join(userDataPath, 'audio-cache');
     this.indexFile = path.join(this.folder, 'index.json');
     this.entries = new Map();
@@ -28,6 +56,8 @@ class AudioCache {
     this.captureQueue = Promise.resolve();
     this.pendingSave = Promise.resolve();
     this.fileQueue = Promise.resolve();
+    this.connectDeadlineMs = Number(options.connectDeadlineMs) || AUDIO_CONNECT_MS;
+    this.streamIdleMs = Number(options.streamIdleMs) || AUDIO_STREAM_IDLE_MS;
   }
   key(trackId, quality) { return createHash('sha256').update(`${trackId}\0${quality}`).digest('hex'); }
   file(key) { return path.join(this.folder, `${key}.bin`); }
@@ -117,9 +147,39 @@ class AudioCache {
     } catch {}
     return null;
   }
+  /** Recording identity survives playlist aliases and source fallback cache keys. */
+  matchesRecording(track, recording, { allowProviderAlias = false } = {}) {
+    if (!track?.providerId || !track?.remoteId || !recording?.providerId || !recording?.remoteId
+      || recording.remoteId !== track.remoteId) return false;
+    if (recording.providerId === track.providerId) return true;
+    if (!allowProviderAlias) return false;
+    const normalize = value => typeof value === 'string' ? value.normalize('NFC').trim() : '';
+    const title = normalize(track.title), artist = normalize(track.artist);
+    const cachedTitle = normalize(recording.title), cachedArtist = normalize(recording.artist);
+    const trackDuration = Number(track.duration), cachedDuration = Number(recording.duration);
+    if (!title || !artist || title !== cachedTitle || artist !== cachedArtist
+      || !Number.isFinite(trackDuration) || trackDuration <= 0
+      || !Number.isFinite(cachedDuration) || cachedDuration <= 0) return false;
+    return Math.abs(trackDuration - cachedDuration) <= Math.max(2, trackDuration * 0.005);
+  }
+  async findRecording(track, qualities = ['lossless24','lossless','high','standard'], options) {
+    if (!track?.providerId || !track?.remoteId) return null;
+    for (const quality of qualities) {
+      for (const entry of this.entries.values()) {
+        const recording = entry.recording;
+        if (entry.quality !== quality || !this.matchesRecording(track, recording, options)) continue;
+        const file = await this.byKey(entry.key);
+        if (file) return {...file,key:entry.key,recording};
+      }
+    }
+    return null;
+  }
   async discard(trackId, quality) {
-    this.ensureWritable();
     const requested = this.key(trackId, quality), key = this.aliases.get(requested) || requested;
+    return this.discardKey(key);
+  }
+  async discardKey(key) {
+    this.ensureWritable();
     if (!this.entries.has(key)) return;
     this.discarding.add(key);
     try { await this.mutateFiles(async () => { this.entries.delete(key); for (const [alias, target] of this.aliases) if (target === key) this.aliases.delete(alias); await fs.rm(this.file(key), { force: true }).catch(() => {}); await this.save().catch(() => {}); }); }
@@ -209,6 +269,7 @@ class AudioCache {
     return captureBody(response.body, {
       temporary, expected, signal: controller.signal,
       commit: async size => {
+          await require('./runtime/audio-probe.cjs').assertFullAudioDuration(temporary,recording?.duration);
         await this.mutateFiles(async () => {
         if (this.clearing || !this.enabled || controller.signal.aborted) return;
         try { await this.makeRoom(size, key); } catch { return; }
@@ -249,7 +310,12 @@ class AudioCache {
     const temporary = path.join(this.folder, `${key}.${randomUUID()}.part`);
     let handle, reader, response;
     try {
-      response = await fetchAudio(controller.signal);
+      response = await withIdleDeadline(
+        () => fetchAudio(controller.signal),
+        controller,
+        '音频连接',
+        this.connectDeadlineMs,
+      );
       if (response.status !== 200 || !response.body) return;
       const contentType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
       if (/text\/(html|plain)|json|mpegurl|dash\+xml/i.test(contentType)) return;
@@ -261,7 +327,12 @@ class AudioCache {
       let size = 0;
       let firstBytes;
       while (true) {
-        const { done, value } = await reader.read();
+        const { done, value } = await withIdleDeadline(
+          () => reader.read(),
+          controller,
+          '音频下载',
+          this.streamIdleMs,
+        );
         if (done) break;
         if (controller.signal.aborted) return;
         if (!firstBytes || firstBytes.length < 64) firstBytes = Buffer.concat([firstBytes || Buffer.alloc(0), Buffer.from(value.subarray(0, 64 - (firstBytes?.length || 0)))]);
@@ -277,6 +348,7 @@ class AudioCache {
       }
       if (size < 1024 || (declared && size !== declared) || controller.signal.aborted || !audioHeader(firstBytes)) return;
       await handle.close(); handle = null;
+        await require('./runtime/audio-probe.cjs').assertFullAudioDuration(temporary,recording?.duration);
       await this.mutateFiles(async () => {
       if (this.clearing || controller.signal.aborted || !this.enabled) return;
       await this.makeRoom(size, key);

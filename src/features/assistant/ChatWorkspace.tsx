@@ -6,7 +6,7 @@ import type {ChatAttachment} from './remote/chat-history';
 import {invokeAssistantModel} from './remote/transport';
 import SessionContent from './remote/SessionContent';
 import {ArrowUp, Check, Copy, ImagePlus, LoaderCircle, MessageSquare, Mic2, Plus, Square, Trash2, X} from 'lucide-react';
-import {useAssistantFigure, zenbotBase} from './ZenbotCharacter';
+import ZenbotCharacter from './ZenbotCharacter';
 import './pocket-chat.css';
 
 function AttachmentPreview({image, mobile}: {image: ChatAttachment; mobile: boolean}) {
@@ -20,9 +20,10 @@ function AttachmentPreview({image, mobile}: {image: ChatAttachment; mobile: bool
   return preview ? <img src={preview} alt={image.name} loading="lazy"/> : <span>{failed ? '图片不可用' : '加载图片…'}</span>;
 }
 
-export default function ChatWorkspace({session, snapshot, mobile = false, onStop, onSubmit}: {
+export default function ChatWorkspace({session, snapshot, mobile = false, onStop, onSubmit, notice}: {
   session: AssistantSession; snapshot: AssistantSessionSnapshot; mobile?: boolean; onStop?: () => void;
   onSubmit?: () => void;
+  notice?: string;
 }) {
   const draft = snapshot.chat?.draft;
   const [text, setText] = useState(draft?.text || '');
@@ -32,7 +33,6 @@ export default function ChatWorkspace({session, snapshot, mobile = false, onStop
   const [importing, setImporting] = useState(false);
   const [copied, setCopied] = useState('');
   const [dragOver, setDragOver] = useState(false);
-  const figure = useAssistantFigure();
   const historyButton = useRef<HTMLButtonElement>(null);
   const dragDepth = useRef(0);
   const file = useRef<HTMLInputElement>(null);
@@ -131,13 +131,15 @@ export default function ChatWorkspace({session, snapshot, mobile = false, onStop
       <button className="zenix-chat-karaoke" onClick={() => {if(window.zenixChat?.pocket)void window.zenixChat.invoke({action:'karaoke'});else window.dispatchEvent(new CustomEvent('zenix-open-workbench', {detail: {tab: 'karaoke'}}));setDrawer(false);}}><Mic2 size={15}/>打开 K 歌<span>↗</span></button>
     </nav>}
     <div className="zenix-chat-feed" ref={feed} role="log" aria-label="聊天消息" aria-live="polite" onScroll={event => {const area = event.currentTarget;followLatest.current = area.scrollHeight - area.scrollTop - area.clientHeight < 80;}}>
+      {notice && <p className="zenix-chat-notice" role="status">{notice}</p>}
+      {mobile && (error || snapshot.chat?.error) && <p className="zenix-chat-error" role="alert">{error || snapshot.chat?.error}</p>}
       {!snapshot.chat?.messages.length && <div className="zenix-chat-empty">
-        <div className="zenix-chat-welcome-portrait"><img src={figure === 'whale' ? zenbotBase.replace(/zenbot$/, 'whale') + '/thumbs/deepseek.png' : zenbotBase + '/expressions/neutral.png'} alt=""/></div>
+        <div className="zenix-chat-welcome-portrait"><ZenbotCharacter state="idle" reduced/></div>
         <h2>今天，想聊些什么？</h2><p>聊聊日常，看看图片，或一起听首歌。</p>
         <div className="zenix-chat-suggestions">{['播放和田光司的 Butter-Fly', '20 分钟后停止播放'].map(value => <button key={value} type="button" onClick={() => {void updateDraft(value, attachments);composer.current?.focus();}}>{value}<ArrowUp size={13}/></button>)}</div>
       </div>}
       {snapshot.chat?.messages.map(message => <article key={message.id} className={`zenix-chat-message is-${message.role}`} data-message-status={message.status}>
-        <span className="zenix-chat-author">{message.role === 'user' ? '你' : figure === 'whale' ? 'DeepSeek 鲸鱼娘' : 'Zenbot'}{message.status === 'cancelled' && <small>已停止</small>}</span>
+        <span className="zenix-chat-author">{message.role === 'user' ? '你' : 'Zenbot'}{message.status === 'cancelled' && <small>已停止</small>}</span>
         {message.attachments.length > 0 && <div className="zenix-chat-attachments">{message.attachments.map(image => <AttachmentPreview key={image.id} image={image} mobile={mobile}/>)}</div>}
         <p>{message.text || (snapshot.busy ? <span className="zenix-thinking-dots" aria-label="正在思考"><i/><i/><i/></span> : '回复未完成')}</p>
         {message.role === 'assistant' && message.text && <button className="zenix-chat-copy" onClick={() => {void navigator.clipboard.writeText(message.text).then(() => setCopied(message.id)).catch(() => setError('复制失败，请选中文字复制'));}}>{copied === message.id ? <Check size={12}/> : <Copy size={12}/>} {copied === message.id ? '已复制' : '复制'}</button>}
@@ -157,7 +159,7 @@ export default function ChatWorkspace({session, snapshot, mobile = false, onStop
         {snapshot.busy || snapshot.confirmation ? <button className="zenix-chat-send is-stop" type="button" aria-label="停止" title="停止回复" onClick={() => {onStop?.();session.cancel();}}><Square size={14} fill="currentColor"/></button> : <button className="zenix-chat-send" type="submit" aria-label="发送" title="发送" disabled={importing || (!text.trim() && !attachments.length)}><ArrowUp size={19}/></button>}
       </div>
     </form>
-    {(error || snapshot.chat?.error) && <p className="zenix-chat-error" role="alert">{error || snapshot.chat?.error}</p>}
+    {!mobile && (error || snapshot.chat?.error) && <p className="zenix-chat-error" role="alert">{error || snapshot.chat?.error}</p>}
     {dragOver && <div className="zenix-chat-drop"><ImagePlus size={28}/><strong>松开，添加到这条消息</strong><span>PNG · JPEG · WebP</span></div>}
   </div>;
 }

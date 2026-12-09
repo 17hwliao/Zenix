@@ -13,7 +13,6 @@
 | 构建 | Vite 7.3.6、@vitejs/plugin-react 5.2.0 | 开发服务、生产构建和 React 编译。 |
 | 交互动效 | Framer Motion 13.4.4、CSS 动画与 3D 变换、Web Animations API | 页面、控件、名片转动、歌词切换和预览动画。 |
 | 开屏动画 | lottie-web 5.13.0，轻量播放器 | 渲染开屏矢量动画数据。 |
-| 动态背景 | @paper-design/shaders-react / shaders 0.0.80、WebGL | MeshGradient 与 Dithering；使用自定义媒体背景时按场景停用底层着色器。 |
 | 图标 | lucide-react 1.48.0、SVG | 主界面功能图标与桌面歌词控件。 |
 | 音频信息 | music-metadata 11.16.1 | 本地音频标题、艺人、专辑、封面及内嵌信息读取。 |
 | 音频播放 | HTMLAudioElement、Media Session API | 播放、解码、时间轴、音量、切歌及系统媒体控制。 |

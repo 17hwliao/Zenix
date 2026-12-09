@@ -1,11 +1,11 @@
 const MAX_BYTES = 48 * 1024 * 1024;
 const SECTIONS = ['liked', 'favorites', 'playlists', 'history', 'profile', 'appearance', 'stats', 'personalFeatures', 'featureSettings'];
-const PROFILE_FIELDS = ['name', 'bio', 'tagline', 'about', 'contact', 'tags', 'cardNumber', 'cardLine', 'lyricColor', 'lyricSize', 'email', 'subject', 'background', 'orbitCovers'];
+const PROFILE_FIELDS = ['name', 'bio', 'tagline', 'about', 'contact', 'tags', 'cardNumber', 'cardLine', 'lyricColor', 'lyricSize', 'email', 'subject', 'background'];
 function fail(message) { throw Error(message || '备份文件结构无效'); }
 function object(value) { return value && typeof value === 'object' && !Array.isArray(value); }
 function text(value, max = 300) { if (typeof value !== 'string' || value.length > max) fail(); return value; }
 function image(value) { if (value === '') return ''; if (typeof value !== 'string' || value.length > 2 * 1024 * 1024 || !/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)) fail('个人资料图片无效或超过 2 MiB'); return value; }
-function cleanProfile(value = {}) { const result = {}; for (const key of PROFILE_FIELDS) if (value[key] !== undefined) { if (key === 'subject' || key === 'background') result[key] = image(value[key]); else if (key === 'orbitCovers') { if (!object(value[key])) fail(); result[key] = {}; for (const kind of ['liked','favorites','history','playlists','library']) if(value[key][kind] !== undefined) result[key][kind] = image(value[key][kind]); } else if (key === 'lyricSize') { if (!Number.isFinite(value[key]) || value[key] < 14 || value[key] > 48) fail(); result[key] = value[key]; } else result[key] = text(value[key], key === 'about' ? 2000 : 300); } return result; }
+function cleanProfile(value = {}) { const result = {}; for (const key of PROFILE_FIELDS) if (value[key] !== undefined) { if (key === 'subject' || key === 'background') result[key] = image(value[key]); else if (key === 'lyricSize') { if (!Number.isFinite(value[key]) || value[key] < 14 || value[key] > 48) fail(); result[key] = value[key]; } else result[key] = text(value[key], key === 'about' ? 2000 : 300); } return result; }
 function localKey(track) { return [track.title, track.artist, track.album || '', Math.round(track.duration || 0)].map(v => String(v).normalize('NFKC').toLowerCase()).join('\0'); }
 function cleanTrack(track) {
   if (!object(track)) fail();

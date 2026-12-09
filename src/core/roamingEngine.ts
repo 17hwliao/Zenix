@@ -1,7 +1,7 @@
 import type { PersonalState, Track } from './types';
 // The universal module is also required directly by Electron; no runtime evaluation.
-// @ts-ignore The build converts the universal CommonJS module to an ES import.
-import importedEngine from '../../electron/roaming-engine.cjs';
+// @ts-ignore Same pure rules are exercised directly by Node tests.
+import * as importedEngine from '../../electron/roaming-engine.cjs';
 
 export type RoamingReason = 'played' | 'skip' | 'failed' | 'dislike';
 export type RoamingFeedback = 'liked' | 'favorites' | 'playlist' | 'dislike';
@@ -25,5 +25,7 @@ export interface RoamingEngine {
   feedback(state: RoamingState, track: Track, kind: RoamingFeedback, now?: number): RoamingState;
   prune(state: RoamingState): RoamingState;
 }
-export const roamingEngine = importedEngine as RoamingEngine;
+const imported = importedEngine as unknown as { default?: RoamingEngine };
+const globalEngine = (globalThis as { zenixRoaming?: RoamingEngine }).zenixRoaming;
+export const roamingEngine = imported.default ?? globalEngine ?? (importedEngine as RoamingEngine);
 export const { identity, createState, queries, rank, consume, feedback, prune } = roamingEngine;

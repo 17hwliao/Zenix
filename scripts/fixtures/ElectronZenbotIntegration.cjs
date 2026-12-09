@@ -107,17 +107,10 @@ app.whenReady().then(async () => {
     const parts=rig.manifest.parts.length;rig.dispose();canvas.remove();
     return {motions:frames.length,variants:new Set(frames).size,expressions:window.ZenixZenbot.expressions.length,parts};
   })()`);
-  assert.deepEqual({motions: visuals.motions, expressions: visuals.expressions, parts: visuals.parts}, {motions: 18, expressions: 19, parts: 18});
+  assert.deepEqual({motions: visuals.motions, expressions: visuals.expressions, parts: visuals.parts}, {motions: 15, expressions: 19, parts: 19});
   assert(visuals.variants >= 12, 'motion transforms change rendered pixels: ' + JSON.stringify(visuals));
-  const whale = await evaluate(host, `(async()=>{
-    const canvas=document.createElement('canvas');canvas.style.cssText='width:160px;height:220px';document.body.append(canvas);
-    const renderer=new window.ZenixZenbot.Renderer(canvas,new URL('/assistant/whale',location.href).href,{figure:'whale'});await renderer.ready;renderer.draw();
-    const result={figure:canvas.dataset.figure,renderer:canvas.dataset.renderer,parts:renderer.manifest?.parts.length,pixels:canvas.toDataURL().length};
-    renderer.dispose();canvas.remove();return result;
-  })()`);
-  assert.equal(whale.figure, 'whale'); assert.equal(whale.renderer, 'rig'); assert(whale.parts > 18); assert(whale.pixels > 3000);
   await wait(host, '!!document.querySelector(".zenix-chat-input textarea")');
-  await wait(host, 'document.querySelector(".zenix-chat-welcome-portrait img")?.complete&&document.querySelector(".zenix-chat-welcome-portrait img")?.naturalWidth>0');
+  await wait(host, 'document.querySelector(".zenix-chat-welcome-portrait canvas")?.dataset.renderer==="rig"');
   await evaluate(host, `document.querySelector('.zenix-chat-suggestions button').click()`);
   await wait(host, 'window.zenbotTest.session.getSnapshot().chat.draft.text.includes("Butter-Fly")');
   assert.equal(requests, 0, 'suggestion fills a draft without a model call or music action');

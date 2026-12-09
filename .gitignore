@@ -31,3 +31,4 @@ ios/**/xcuserdata/
 *.pem
 android/app/src/main/assets/zenix/distribution.json
 android/app/src/main/assets/zenix/assistant/
+release-candidate-*/

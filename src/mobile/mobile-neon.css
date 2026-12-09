@@ -499,10 +499,6 @@
   opacity: .8;
 }
 
-.home-orbit-panel {
-  padding: 18px 12px 12px;
-}
-
 .home-section-title {
   position: relative;
   z-index: 2;
@@ -528,82 +524,6 @@
   color: var(--mobile-muted);
   font-size: 9px;
   text-align: right;
-}
-
-.home-orbit-panel .mobile-orbit {
-  height: 390px;
-}
-
-.home-orbit-panel .orbit-switch {
-  margin-bottom: 4px;
-}
-
-.home-orbit-panel .orbit-switch > .mobile-button,
-.home-orbit-panel .orbit-switch > .glass {
-  min-width: 142px;
-  border-color: var(--mobile-line);
-  color: var(--mobile-text);
-  background: #0c0c0f;
-  box-shadow: none;
-}
-
-.orbit-satellite {
-  border: 1px solid var(--mobile-line);
-  border-radius: calc(var(--mobile-radius) * .72);
-  background: #111114;
-  box-shadow: 0 18px 40px #0008;
-}
-
-.orbit-satellite::after,
-.gold-card::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(180deg, transparent 32%, #060608e8 86%);
-}
-
-.orbit-satellite > .mobile-art {
-  filter: grayscale(.45) saturate(.8);
-}
-
-.orbit-satellite > span {
-  z-index: 2;
-}
-
-.gold-card,
-.mobile-profile-card {
-  border: 1px solid color-mix(in srgb, var(--mobile-accent) 48%, var(--mobile-line));
-  border-radius: calc(var(--mobile-radius) * .82);
-  background:
-    linear-gradient(145deg, color-mix(in srgb, var(--mobile-accent) 16%, #151519), #08080a 48%, #151519);
-  box-shadow:
-    0 22px 50px #0008,
-    inset 0 1px 0 #ffffff12;
-}
-
-.gold-signature {
-  color: var(--mobile-accent);
-}
-
-.gold-profile small {
-  color: color-mix(in srgb, var(--mobile-accent) 65%, var(--mobile-text));
-}
-
-.gold-grip {
-  background: linear-gradient(#101014cc, transparent);
-}
-
-.gold-grip > span {
-  background: var(--mobile-accent);
-}
-
-.gold-layer-toggle {
-  width: 44px;
-  height: 44px;
-  border-color: var(--mobile-line);
-  color: var(--mobile-accent);
-  background: #0d0d10;
 }
 
 .home-collections {
@@ -1317,10 +1237,6 @@
 
   .home-character-stage .zx-blog-turntable-hint {
     display: none;
-  }
-
-  .home-orbit-panel {
-    padding-inline: 8px;
   }
 
   .home-section-title > small {

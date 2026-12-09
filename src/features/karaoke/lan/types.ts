@@ -121,6 +121,7 @@ export type KaraokeLanEnvelopeType =
   | 'room.error'
   | 'room.closed'
   | 'member.ready'
+  | 'reference.ready'
   | 'queue.add'
   | 'queue.remove'
   | 'score.line'

@@ -21,7 +21,7 @@ app.whenReady().then(async()=>{
   const result=`[...document.querySelectorAll('.zenix-karaoke-song-search li button')].find(button=>button.querySelector('strong').textContent===${JSON.stringify(title)})`;
   await wait(`!!(${result})`);
   await evaluate(`(${result}).click()`);
-  await wait(`document.querySelector('.zenix-karaoke-solo-picker select')?.selectedOptions[0]?.textContent.includes(${JSON.stringify(title)})&&!document.querySelector('.zenix-karaoke-song-search')`);
+  await wait(`document.querySelector('.zenix-karaoke-solo-picker .zenix-select-trigger')?.textContent.includes(${JSON.stringify(title)})&&!document.querySelector('.zenix-karaoke-song-search')`);
  };
  for(const mode of ['desktop','mobile']){
   await win.loadURL(process.env.ZENIX_TEST_UI_URL+'?mode='+mode);await wait('!!document.querySelector(".zenix-tools-launch")');
@@ -71,7 +71,7 @@ app.whenReady().then(async()=>{
     }
     if(label==='音乐助手'&&width===1000){
       await wait('document.querySelector(".zenix-figure-settings canvas")?.dataset.renderer==="rig"');
-      assert.deepEqual(await evaluate('Array.from(document.querySelector(".zenix-figure-settings select").options).map(option=>option.value)'),['zenbot','whale']);
+      assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".zenix-scheme-options button")).map(option=>option.textContent)'),['原版（极光蓝）','绯红 Neon','赤陶','紫韵','玫红橙','暗夜纯黑','银白']);
       assert.equal(await evaluate('!!document.querySelector(".assistant-costumes")'),false);
       if(mode==='desktop'){
         const count=await evaluate('window.workbenchFixture.calls.filter(row=>row.action==="figure").length');
@@ -114,13 +114,13 @@ app.whenReady().then(async()=>{
    }
   }
   await evaluate('[...document.querySelectorAll(".zenix-feature-workbench>nav button")].find(button=>button.textContent==="音乐助手").click()');
-  await wait('!!document.querySelector(".zenix-figure-settings select")');
-  await evaluate('(()=>{const select=document.querySelector(".zenix-figure-settings select");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,"whale");select.dispatchEvent(new Event("change",{bubbles:true}));})()');
-  await wait('document.querySelector(".zenix-figure-settings canvas")?.dataset.figure==="whale"&&document.querySelector(".zenix-figure-settings canvas")?.dataset.renderer==="rig"');
-  assert.equal(await evaluate('localStorage.getItem("zenix.assistant.figure.v1")'),'whale');
+  await wait('!!document.querySelector(".zenix-scheme-options button")');
+  await evaluate('document.querySelectorAll(".zenix-scheme-options button")[1].click()');
+  await wait('document.querySelector(".zenix-figure-settings canvas")?.dataset.scheme==="crimson"&&document.querySelector(".zenix-figure-settings canvas")?.dataset.renderer==="rig"');
+  assert.equal(await evaluate('localStorage.getItem("zenix.assistant.zenbot-scheme.v1")'),'crimson');
   assert.equal(await evaluate('window.workbenchFixture.calls.filter(call=>call.action==="skinSave").length'),0);
   await evaluate('[...document.querySelectorAll(".zenix-assistant-panel button")].find(button=>button.textContent==="打开对话与语音").click()');
-  await wait('document.querySelector(".assistant-chat canvas")?.dataset.figure==="whale"&&document.querySelector(".assistant-chat canvas")?.dataset.renderer==="rig"');
+  await wait('document.querySelector(".assistant-chat canvas")?.dataset.scheme==="crimson"&&document.querySelector(".assistant-chat canvas")?.dataset.renderer==="rig"');
   await wait('getComputedStyle(document.querySelector(".assistant-chat")).opacity==="1"');
   assert.equal(await evaluate('getComputedStyle(document.querySelector(".assistant-chat input[type=file]")).display'),'none','native file control stays hidden behind the attachment button');
   await page.capturePage().then(image=>require('node:fs/promises').writeFile(require('node:path').resolve(`release/zenbot-conversation-${mode}-320.png`),image.toPNG()));
@@ -143,7 +143,7 @@ app.whenReady().then(async()=>{
    await evaluate('window.workbenchFixture.finishSearch()');
    await chooseSong('目标歌曲');
    assert.equal(await evaluate('window.workbenchFixture.snapshot.playback.track.id'),'fixture-song','search selection leaves the ordinary player alone');
-   await click('试听原声');
+   await click('仅跟唱，不评分');
    await wait('document.querySelector("[aria-label=暂停演唱]")!=null');
    assert.match(await evaluate('document.querySelector(".karaoke-adapter [role=alert]")?.textContent'),/仍可跟唱/);
    const round=await evaluate('window.workbenchFixture.calls.find(call=>call.native==="karaokeAudio"&&call.operation==="play")?.round');
@@ -152,7 +152,7 @@ app.whenReady().then(async()=>{
    assert.equal(await evaluate('window.workbenchFixture.calls.find(call=>call.native==="karaokeAudio"&&call.operation==="play")?.syncElapsed'),false);
    await click('暂停');await click('继续');
    await evaluate(`window.workbenchFixture.finishSolo(${JSON.stringify(round)})`);
-   await wait('document.querySelector("[aria-label=试听原声]")!=null');
+   await wait('document.querySelector("[aria-label=仅跟唱，不评分]")!=null');
    assert.equal(await evaluate('!!document.querySelector(".zenix-karaoke-complete-inline")'),false,'denied microphone cannot create a score');
    await wait('[...window.workbenchFixture.subscriptions.values()].every(listener=>listener.eventName!=="karaokeAudioStatus")');
    assert.equal(await evaluate(`window.workbenchFixture.calls.filter(call=>call.native==="karaokeAudio"&&call.operation==="stop"&&call.round===${JSON.stringify(round)}).length`),1);
@@ -206,20 +206,20 @@ app.whenReady().then(async()=>{
     };
     window.dispatchEvent(new CustomEvent('zenix-open-workbench',{detail:{tab:'karaoke'}}));
    })()`);
-   await wait('[...document.querySelectorAll(".karaoke-adapter-controls button")].some(x=>x.textContent.trim()==="试听原声"&&!x.disabled)');
-   await evaluate('[...document.querySelectorAll(".karaoke-adapter-controls button")].find(x=>x.textContent.trim()==="试听原声").click()');
+   await wait('[...document.querySelectorAll(".solo-start-guide button")].some(x=>x.textContent.trim()==="仅跟唱，不评分"&&!x.disabled)');
+   await evaluate('[...document.querySelectorAll(".solo-start-guide button")].find(x=>x.textContent.trim()==="仅跟唱，不评分").click()');
    await wait('!!window.resolveSoloMic&&window.soloAudio?.currentTime>0.2&&!!document.querySelector(\'[aria-label="五句歌词窗口"]\')');
    assert.deepEqual(await evaluate('window.soloAttempts'),['fixture:high','fixture:standard','backup:high']);
    assert.deepEqual(await evaluate('window.soloOutcomes.map(({id,played})=>[id,played])'),[['fixture:high',false],['fixture:standard',false],['backup:high',true]]);
-   await evaluate('[...document.querySelectorAll(".karaoke-adapter-controls button")].find(x=>x.textContent.trim()==="暂停").click()');
-   await wait('[...document.querySelectorAll(".karaoke-adapter-controls button")].some(x=>x.textContent.trim()==="继续")');
+   await evaluate('[...document.querySelectorAll(".solo-start-guide button")].find(x=>x.textContent.trim()==="暂停").click()');
+   await wait('[...document.querySelectorAll(".solo-start-guide button")].some(x=>x.textContent.trim()==="继续")');
    const checkpoint=await evaluate('window.soloAudio.currentTime');
-   await evaluate('window.staleSoloAudio=window.soloAudio;window.soloRecover=true;[...document.querySelectorAll(".karaoke-adapter-controls button")].find(x=>x.textContent.trim()==="继续").click()');
-   await wait(`window.soloAudio!==window.staleSoloAudio&&window.soloAudio?.currentTime>${checkpoint + 0.15}&&[...document.querySelectorAll('.karaoke-adapter-controls button')].some(x=>x.textContent.trim()==='暂停'&&!x.disabled)`);
+   await evaluate('window.staleSoloAudio=window.soloAudio;window.soloRecover=true;[...document.querySelectorAll(".solo-start-guide button")].find(x=>x.textContent.trim()==="继续").click()');
+   await wait(`window.soloAudio!==window.staleSoloAudio&&window.soloAudio?.currentTime>${checkpoint + 0.15}&&[...document.querySelectorAll('.solo-start-guide button')].some(x=>x.textContent.trim()==='暂停'&&!x.disabled)`);
    assert.equal(await evaluate('window.staleSoloAudio.hasAttribute("src")'),false,'stale stream is released after its resume HTTP error');
    assert.deepEqual(await evaluate('window.soloAttempts'),['fixture:high','fixture:standard','backup:high'],'recovery uses the completed cache before making another source request');
    assert.match(await evaluate('window.soloOutcomes.at(-1).reason'),/HTTP 504/);
-   await evaluate('[...document.querySelectorAll(".karaoke-adapter-controls button")].find(x=>x.textContent.trim()==="结束演唱").click()');
+   await evaluate('[...document.querySelectorAll(".solo-start-guide button")].find(x=>x.textContent.trim()==="结束演唱").click()');
    assert.equal(await evaluate('window.soloAudio.hasAttribute("src")'),false,'ending releases the standalone audio');
    await evaluate('window.resolveSoloMic({getTracks:()=>[{stop:()=>{window.lateSoloMicStopped=true;}}]})');
    await wait('window.lateSoloMicStopped===true');
@@ -230,14 +230,14 @@ app.whenReady().then(async()=>{
     window.previousSoloAudio=window.soloAudio;
    })()`);
    await openSongSearch();await searchFor('下一首练唱');await chooseSong('下一首练唱');
-   await evaluate('[...document.querySelectorAll(".karaoke-adapter-controls button")].find(x=>x.textContent.trim()==="试听原声").click()');
+   await evaluate('[...document.querySelectorAll(".solo-start-guide button")].find(x=>x.textContent.trim()==="仅跟唱，不评分").click()');
    await wait('window.soloAudio!==window.previousSoloAudio&&window.soloAudio.currentTime>0.15');
-   await evaluate('[...document.querySelectorAll(".karaoke-adapter-controls button")].find(x=>x.textContent.trim()==="暂停").click()');
-   await wait('[...document.querySelectorAll(".karaoke-adapter-controls button")].some(x=>x.textContent.trim()==="继续")');
+   await evaluate('[...document.querySelectorAll(".solo-start-guide button")].find(x=>x.textContent.trim()==="暂停").click()');
+   await wait('[...document.querySelectorAll(".solo-start-guide button")].some(x=>x.textContent.trim()==="继续")');
    const nextCheckpoint=await evaluate('window.soloAudio.currentTime');
-   await evaluate('[...document.querySelectorAll(".karaoke-adapter-controls button")].find(x=>x.textContent.trim()==="继续").click()');
-   await wait(`window.soloAudio.currentTime>${nextCheckpoint+0.15}&&[...document.querySelectorAll('.karaoke-adapter-controls button')].some(x=>x.textContent.trim()==='暂停'&&!x.disabled)`);
-   await evaluate('[...document.querySelectorAll(".karaoke-adapter-controls button")].find(x=>x.textContent.trim()==="结束演唱").click()');
+   await evaluate('[...document.querySelectorAll(".solo-start-guide button")].find(x=>x.textContent.trim()==="继续").click()');
+   await wait(`window.soloAudio.currentTime>${nextCheckpoint+0.15}&&[...document.querySelectorAll('.solo-start-guide button')].some(x=>x.textContent.trim()==='暂停'&&!x.disabled)`);
+   await evaluate('[...document.querySelectorAll(".solo-start-guide button")].find(x=>x.textContent.trim()==="结束演唱").click()');
    assert.deepEqual(await evaluate('window.workbenchFixture.player()'),original,'standalone practice leaves ordinary playback state intact');
   }
   await close();await evaluate('document.querySelector("#main-action").click()');assert.equal(await evaluate('document.querySelector("#main-result").textContent'),'1','main remains interactive after closing');

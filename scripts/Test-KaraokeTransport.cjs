@@ -111,6 +111,28 @@ function networkPair() {
   return { frames, port, dropNextGuestWrite() { dropGuestWrites = true; }, disconnect };
 }
 
+test('Android native host exchanges fragmented masked UTF-8 with a PC WebSocket client and rejects browser Origin',async t=>{
+  const folder=await fsp.mkdtemp(path.join(os.tmpdir(),'zenix-karaoke-host-'));
+  t.after(()=>fsp.rm(folder,{recursive:true,force:true}));
+  const javaHome=process.env.JAVA_HOME||'C:/Program Files/Android/Android Studio/jbr';
+  const bin=name=>path.join(javaHome,'bin',name+(process.platform==='win32'?'.exe':''));
+  await execFile(bin('javac'),['-encoding','UTF-8','-d',folder,
+    path.join(__dirname,'../android/app/src/main/java/com/zenix/musicplayer/KaraokeWebSocket.java'),
+    path.join(__dirname,'fixtures/KaraokeHostCheck.java')],{timeout:30000,windowsHide:true});
+  const child=require('node:child_process').spawn(bin('java'),['-cp',folder,'com.zenix.musicplayer.KaraokeHostCheck'],{windowsHide:true,stdio:['ignore','pipe','pipe']});
+  t.after(()=>child.kill());let output='',errors='';child.stdout.on('data',data=>output+=data);child.stderr.on('data',data=>errors+=data);
+  await until(()=>/PORT (\d+)/.test(output),'native host port');
+  const port=/PORT (\d+)/.exec(output)[1],{WebSocket}=require('ws');
+  const forbidden=new WebSocket(`ws://127.0.0.1:${port}/zenix/karaoke`,{origin:'https://untrusted.example',perMessageDeflate:false});
+  await new Promise(resolve=>{forbidden.on('error',()=>resolve());forbidden.on('open',()=>assert.fail('browser origin accepted'));});
+  const socket=new WebSocket(`ws://127.0.0.1:${port}/zenix/karaoke`,{perMessageDeflate:false});
+  t.after(()=>socket.terminate());await once(socket,'open');
+  const response=once(socket,'message'),text='对战参照已准备 '.repeat(2000),bytes=Buffer.from(text);
+  socket.send(bytes.subarray(0,19),{binary:false,fin:false});socket.send(bytes.subarray(19),{binary:false,fin:true});
+  assert.equal((await response)[0].toString(),text);
+  socket.close();await once(socket,'close');await until(()=>output.includes('KARAOKE_ANDROID_HOST_PASS'),'native host done '+errors);
+});
+
 test('room channel pins the host key, separates directions and rejects replay', async () => {
   const hostKey = await createKaraokeHandshakeKey();
   const guestKey = await createKaraokeHandshakeKey();
@@ -160,13 +182,24 @@ test('encrypted LAN lifecycle covers admission, synced scores, reconnect, and ro
   guest.send({ type: 'member.ready', ready: true });
   guest.send({ type: 'queue.add', recordingId: 'test-song', mode: 'solo' });
   await until(() => host.state.room.members.find(member => member.id === memberId)?.ready && host.state.room.queue.length, 'host queue and ready');
+  const referenceLines=[0,1,2].map(index=>({index,startMs:index*100,endMs:(index+1)*100,text:'Phrase '+index,notes:[{startMs:index*100,endMs:(index+1)*100,midi:69}]}));
+  const reference=await require('../src/features/karaoke/reference.ts').createReference(
+    {id:'fixture',source:'custom',providerId:'fixture',remoteId:'001',duration:1},
+    {durationMs:1000,pitchTrack:{schema:1,source:'manual',lines:referenceLines}});
+  const queuedId=host.state.room.queue[0].id;
+  await host.publishReference(queuedId,reference);
+  await until(()=>guest.state.references?.[queuedId]?.id===reference.id,'encrypted reference chunks verified');
+  guest.send({type:'reference.ready',itemId:queuedId,referenceId:reference.id,recordingKey:reference.recordingKey});
+  await delay(100);
   host.start(host.state.room.queue[0].id);
   await until(() => guest.state.room.status === 'singing', 'synchronized countdown');
+  await delay(350);
   const itemId = guest.state.room.currentItemId;
   const revision = guest.state.room.battle.revision;
   const score = (lineIndex, total) => ({
     type: 'score.line', itemId, revision, lineIndex, clientSentAtMs: Date.now(),
-    lineScore: { lineIndex, startMs: lineIndex * 1000, endMs: (lineIndex + 1) * 1000, pitch: 90, rhythm: 90, lyrics: 90, completeness: 90, breath: 90, total, feedback: [] },
+    lineScore: { lineIndex, startMs: lineIndex * 100, endMs: (lineIndex + 1) * 100, pitch: 90, rhythm: null, lyrics: 0, completeness: 100, breath: 0, total:100, feedback: [] },
+    evidence:{referenceId:reference.id,profile:'pitch-coverage-v2',frames:[0,50].map(offset=>({atMs:lineIndex*100+offset,midi:69+(35+165*(1-(total-20)/80))/100,confidence:1,energy:.2}))},
   });
   guest.send(score(0, 80));
   await until(() => host.state.room.battle.redScore > 0 && guest.state.room.battle.redScore === host.state.room.battle.redScore, 'red score synchronized');
@@ -175,16 +208,16 @@ test('encrypted LAN lifecycle covers admission, synced scores, reconnect, and ro
   guest.send(score(1, 85));
   await until(() => guest.state.phase === 'connected' && guest.state.room.battle.redScore > confirmed, 'reconnected and delivered pending score');
   assert.equal(guest.state.memberId, memberId);
-  assert.equal(host.state.room.battle.redScore, 165);
+  assert.equal(host.state.room.battle.redScore, 55);
 
   network.dropNextGuestWrite();
   guest.send(score(2, 90));
   await until(() => host.state.room.members.some(member => member.id === memberId && !member.connected), 'host observes disconnect');
   host.finish();
   assert.equal(host.state.room.status, 'results');
-  assert.equal(host.state.room.battle.redScore, 165);
+  assert.equal(host.state.room.battle.redScore, 55);
   assert.ok(host.state.room.battle.settlingUntilMs);
-  await until(() => guest.state.phase === 'connected' && guest.state.room.battle.redScore === 255, 'finishing round accepts pending score after reconnect');
+  await until(() => guest.state.phase === 'connected' && guest.state.room.battle.redScore === 85, 'finishing round accepts pending score after reconnect');
   assert.equal(guest.state.unsubmittedScoreCount, 0);
 
   await host.closeRoom();

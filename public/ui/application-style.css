@@ -21,13 +21,13 @@ html[data-bento-style] :is(button,select,input,textarea,summary){accent-color:va
 html[data-bento-style] :is(button,[role=button],a,input,select,textarea,summary):focus-visible{outline:2px solid var(--zx-focus);outline-offset:3px}
 html[data-bento-style] :is(button,select,textarea,input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=color])){border-radius:var(--zx-button-radius);border-color:var(--zx-border);font-family:inherit}
 html[data-bento-style] :is(input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=color]),select,textarea){color:var(--zx-text);background-color:var(--zx-bg)}
-html[data-bento-style] :is(.yz-settings-modal,.yz-settings-top,.yz-settings-nav,.yz-settings-content,.zenix-tools,.zenix-feature-workbench,.zenix-desktop-workspace,.zenix-workspace-heading,.zenix-workspace-body,.yz-search-overlay,.zenix-queue,.yz-pl-dialog,.zenix-glass-dialog-card,.zenix-profile-editor,.zenix-onboarding-card,.mobile-sheet,.mobile-header,.mobile-nav,.mobile-mini,.settings-card,.mobile-settings-advanced,.mobile-settings-category,.zenix-pocket-chat,.zenix-pocket-header,.assistant-chat,.assistant-panel,.zenix-style-settings){
+html[data-bento-style] :is(.yz-settings-modal,.yz-settings-top,.yz-settings-nav,.yz-settings-content,.zenix-tools,.zenix-feature-workbench,.zenix-desktop-workspace,.zenix-workspace-heading,.zenix-workspace-body,.yz-search-overlay,.zenix-queue,.yz-pl-dialog,.zenix-glass-dialog-card,.zenix-onboarding-card,.mobile-sheet,.mobile-header,.mobile-nav,.mobile-mini,.settings-card,.mobile-settings-advanced,.mobile-settings-category,.zenix-pocket-chat,.zenix-pocket-header,.assistant-chat,.assistant-panel,.zenix-style-settings){
  background:var(--zx-bg-elevated);color:var(--zx-text);border-color:var(--zx-border);
 }
 html[data-bento-style] :is(.yz-settings-list,.yz-setting-row,.zenix-source-card,.zenix-source-preview,.platform-replacement,.listening-panel,.zenix-connections-panel,.zenix-tasks-panel,.zenix-local-library,.zenix-assistant-settings,.assistant-plan,.remote-model-settings,.remote-session-status,.yz-playback-error,.yz-runtime-notice){border-color:var(--zx-border);color:var(--zx-text)}
 html[data-bento-style] :is(.yz-settings-modal,.zenix-feature-workbench,.zenix-glass-dialog-card,.mobile-settings,.zenix-pocket-chat) :is(h1,h2,h3,h4,strong,label){color:var(--zx-text)}
 html[data-bento-style] :is(.yz-settings-modal,.zenix-feature-workbench,.mobile-settings,.zenix-pocket-chat) :is(p,small,.muted){color:var(--zx-text-secondary)}
-html[data-bento-style] :is(.yz-settings-modal,.zenix-tools,.zenix-feature-workbench,.yz-search-overlay,.zenix-queue,.yz-pl-dialog,.zenix-glass-dialog-card,.zenix-profile-editor,.mobile-settings,.zenix-pocket-chat) :where(button){background-color:var(--zx-surface);color:var(--zx-text);border-color:var(--zx-border)}
+html[data-bento-style] :is(.yz-settings-modal,.zenix-tools,.zenix-feature-workbench,.yz-search-overlay,.zenix-queue,.yz-pl-dialog,.zenix-glass-dialog-card,.mobile-settings,.zenix-pocket-chat) :where(button){background-color:var(--zx-surface);color:var(--zx-text);border-color:var(--zx-border)}
 html[data-bento-style] :is(.yz-settings-nav,.zenix-desktop-nav,.mobile-nav,.zenix-feature-workbench nav) button:is([aria-current=page],.is-active,[aria-selected=true]),html[data-bento-style] button[aria-pressed=true]{color:var(--primary-400);background-color:var(--zx-surface-active);border-color:var(--primary-500)}
 html[data-bento-style] :is(.zenix-nav-active-surface,.mobile-nav-selection){background:var(--zx-surface-active);border:1px solid var(--zx-border-strong)}
 html[data-bento-style] .zenix-desktop-nav{background:var(--bento-dock-bg);border-color:var(--zx-border)}
@@ -38,7 +38,7 @@ html[data-bento-style] :is(.zenix-desktop-nav-label,.yz-setting-copy small,.yz-s
 html[data-bento-style] :is(.yz-shell--library:not(.has-personal-background),.default-universe,.mobile-backdrop,.mobile-boot){background:var(--zx-bg)}
 html[data-bento-style] :is(.yz-playerbar--home,.yz-playerbar,.mobile-mini){background:var(--bento-dock-bg);color:var(--zx-text);border-color:var(--zx-border)}
 html[data-bento-style] :is(.yz-home-search-dock form,.yz-search-large,.zenix-select-trigger,.zenix-select-menu,.yz-track-actions-menu){background:var(--zx-surface);color:var(--zx-text);border-color:var(--zx-border)}
-html[data-bento-style] :is(.yz-home-search-dock form,.yz-search-large) input{background:transparent}
+html[data-bento-style] :is(.yz-home-search-dock form,.yz-search,.yz-search-large) input{background:transparent;border:0;border-radius:0}
 html[data-bento-style] :is(.yz-switch.is-on,.toggle.on){background:var(--primary-500);border-color:var(--primary-500)}
 html[data-bento-style] :is(.yz-switch.is-on,.toggle.on)>span{background:#fff}
 html[data-bento-style] :is(.is-primary,.tool-primary,.zenix-onboarding-primary,.primary-play,.ui-primary){background:var(--primary-600);border-color:var(--primary-500);color:#fff}
@@ -49,19 +49,19 @@ html[data-bento-style] :is(.zenix-settings-search-result,.yz-setting-search-targ
 
 /* Standard action buttons. Structural targets (artwork, switches, sliders,
    navigation, icon-only transport and draggable stickers) retain their geometry. */
-html[data-bento-style] :is(.zx-action,.yz-setting-control>button:not(.yz-switch),.yz-appearance-actions>button,.zenix-local-toolbar>button,.zenix-collection-toolbar>button,.zenix-feature-content button:not([role=switch]),.zenix-tools-body button:not([role=switch]),.zenix-chat-composer button[type=submit],.zenix-style-settings .zx-button-sample){
+html[data-bento-style] :is(.zx-action,.yz-setting-control>button:not(.yz-switch),.yz-appearance-actions>button,.zenix-local-toolbar>button,.zenix-collection-toolbar>button,.zenix-feature-content button:not([role=switch]),.zenix-tools-body button:not([role=switch]),.zenix-chat-composer button[type=submit]){
  min-height:var(--zx-button-height);border:var(--zx-button-stroke) solid var(--zx-border-strong);border-radius:var(--zx-button-radius);background:var(--zx-surface);color:var(--zx-text);box-shadow:0 var(--zx-button-depth) 0 var(--zx-button-depth-color);transition:transform 120ms,border-color 140ms,background-color 140ms,box-shadow 120ms;
 }
-html[data-bento-style] :is(.zx-action,.yz-setting-control>button:not(.yz-switch),.zenix-feature-content button,.zenix-tools-body button,.zx-button-sample):hover:not(:disabled){border-color:var(--primary-500);translate:0 -1px}
-html[data-bento-style] :is(.zx-action,.yz-setting-control>button:not(.yz-switch),.zenix-feature-content button,.zenix-tools-body button,.zx-button-sample):active:not(:disabled){translate:0 var(--zx-button-depth);box-shadow:none}
-html[data-button-style=solid] :is(.zx-action,.yz-setting-control>button:not(.yz-switch),.zenix-feature-content button:not([role=switch]),.zenix-tools-body button:not([role=switch]),.zx-button-sample){background:var(--primary-600);color:#fff;border-color:var(--primary-500)}
-html[data-button-style=outline] :is(.zx-action,.yz-setting-control>button:not(.yz-switch),.zenix-feature-content button:not([role=switch]),.zenix-tools-body button:not([role=switch]),.zx-button-sample){background:transparent;color:var(--primary-400);border-color:var(--primary-500)}
+html[data-bento-style] :is(.zx-action,.yz-setting-control>button:not(.yz-switch),.zenix-feature-content button,.zenix-tools-body button):hover:not(:disabled){border-color:var(--primary-500);translate:0 -1px}
+html[data-bento-style] :is(.zx-action,.yz-setting-control>button:not(.yz-switch),.zenix-feature-content button,.zenix-tools-body button):active:not(:disabled){translate:0 var(--zx-button-depth);box-shadow:none}
+html[data-button-style=solid] :is(.zx-action,.yz-setting-control>button:not(.yz-switch),.zenix-feature-content button:not([role=switch]),.zenix-tools-body button:not([role=switch])){background:var(--primary-600);color:#fff;border-color:var(--primary-500)}
+html[data-button-style=outline] :is(.zx-action,.yz-setting-control>button:not(.yz-switch),.zenix-feature-content button:not([role=switch]),.zenix-tools-body button:not([role=switch])){background:transparent;color:var(--primary-400);border-color:var(--primary-500)}
 html[data-button-style=pixel]{--zx-button-depth-color:var(--zx-text)}
-html[data-button-style=pixel] :is(.zx-action,.yz-setting-control>button:not(.yz-switch),.zenix-feature-content button:not([role=switch]),.zenix-tools-body button:not([role=switch]),.zx-button-sample){background:var(--zx-bg-elevated);color:var(--zx-text);border-color:var(--zx-text);font-family:ui-monospace,'Microsoft YaHei',monospace}
+html[data-button-style=pixel] :is(.zx-action,.yz-setting-control>button:not(.yz-switch),.zenix-feature-content button:not([role=switch]),.zenix-tools-body button:not([role=switch])){background:var(--zx-bg-elevated);color:var(--zx-text);border-color:var(--zx-text);font-family:ui-monospace,'Microsoft YaHei',monospace}
 @supports(-webkit-mask-box-image:linear-gradient(#000,#000) 10 fill / 10px stretch){
- html[data-button-frame=custom] :is(.zx-action,.zx-button-sample){position:relative;border:0;border-radius:0;-webkit-mask-box-image:var(--bt-mask) var(--bt-slice) fill / var(--bt-border) stretch;padding-inline:20px;min-width:var(--bt-min);filter:drop-shadow(0 var(--zx-button-depth) 0 var(--zx-button-depth-color));box-shadow:none}
- html[data-button-frame=custom] :is(.zx-action,.zx-button-sample):after{content:'';position:absolute;inset:0;pointer-events:none;background:var(--primary-500);-webkit-mask-box-image:var(--bt-rail-mask) var(--bt-slice) fill / var(--bt-border) stretch}
- html[data-button-frame=custom] :is(.zx-action,.zx-button-sample):focus-visible:after{background:var(--zx-text)}
+  html[data-button-frame=custom] .zx-action{position:relative;border:0;border-radius:0;-webkit-mask-box-image:var(--bt-mask) var(--bt-slice) fill / var(--bt-border) stretch;padding-inline:20px;min-width:var(--bt-min);filter:drop-shadow(0 var(--zx-button-depth) 0 var(--zx-button-depth-color));box-shadow:none}
+  html[data-button-frame=custom] .zx-action:after{content:'';position:absolute;inset:0;pointer-events:none;background:var(--primary-500);-webkit-mask-box-image:var(--bt-rail-mask) var(--bt-slice) fill / var(--bt-border) stretch}
+  html[data-button-frame=custom] .zx-action:focus-visible:after{background:var(--zx-text)}
 }
 html[data-bento-style] :is(button,summary):disabled{opacity:.5;cursor:not-allowed}
 html[data-bento-style] :is(button,summary):disabled:hover{translate:none}
@@ -96,9 +96,9 @@ html.zenix-unified-ui[data-bento-style] .yz-play-button{background:var(--primary
 html.zenix-unified-ui[data-bento-style][data-button-style] button[data-appearance-action]:is([aria-pressed=true],[aria-selected=true],.is-active){color:var(--primary-400);background:var(--zx-surface-active);border-color:var(--primary-500)}
 html.zenix-unified-ui[data-bento-style][data-button-style] button[data-appearance-action]:is(.is-danger,.source-delete,[data-danger=true]){color:var(--zx-danger);border-color:var(--zx-danger)}
 @media(prefers-reduced-motion:reduce){html[data-bento-style] :is(button,summary,.bento-card){animation:none!important;transition:none!important}}
-@media(pointer:coarse){html[data-bento-style] :is(.zx-action,.zx-button-sample,.zenix-feature-content button,.zenix-tools-body button,.yz-setting-control>button){min-height:max(44px,var(--zx-button-height))}}
+@media(pointer:coarse){html[data-bento-style] :is(.zx-action,.zenix-feature-content button,.zenix-tools-body button,.yz-setting-control>button){min-height:max(44px,var(--zx-button-height))}}
 @media(pointer:coarse){html[data-bento-style] button[data-appearance-action],html.zenix-unified-ui[data-bento-style][data-button-style] button[data-appearance-action]{min-height:max(44px,var(--zx-button-height))}}
-.zx-route-transition{position:absolute;inset:32px 0 var(--desktop-dock-height,0px) var(--desktop-nav-width,0px);width:calc(100% - var(--desktop-nav-width,0px));height:calc(100% - 32px - var(--desktop-dock-height,0px));z-index:19;pointer-events:none;opacity:0}
+.zx-route-transition{position:absolute;inset:32px 0 var(--desktop-dock-height,0px) var(--desktop-nav-width,0px);width:calc(100% - var(--desktop-nav-width,0px));height:calc(100% - 32px - var(--desktop-dock-height,0px));z-index:19;pointer-events:none;opacity:0;contain:strict;will-change:opacity}
 .zx-route-transition.is-mobile{position:fixed;inset:0;width:100%;height:100dvh;z-index:21}
 @media(prefers-reduced-motion:reduce){.zx-route-transition{display:none}}
 html[data-ui-motion=reduced] .zx-route-transition,html[data-appearance-motion=reduced] .zx-route-transition{display:none}

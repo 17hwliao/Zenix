@@ -4,8 +4,9 @@ require('./Test-BlogTurntable.cjs');
 test('native visual visibility shares one subscription and rejects stale initial reads across remounts', async () => {
  const vm=require('node:vm'),ts=require('typescript');
  const document=Object.assign(new EventTarget(),{visibilityState:'visible',documentElement:{dataset:{}}});
- const reads=[],handlers=new Set();
- const window={yzqxy:{window:{isVisible:()=>new Promise(resolve=>reads.push(resolve)),onVisibilityChanged:callback=>{handlers.add(callback);return()=>handlers.delete(callback);}}}};
+  const reads=[],handlers=new Set(),timers=[],cleared=[];
+  const window=Object.assign(new EventTarget(),{setTimeout:callback=>{timers.push(callback);return timers.length;},clearTimeout:id=>{cleared.push(id);},
+    yzqxy:{window:{isVisible:()=>new Promise(resolve=>reads.push(resolve)),onVisibilityChanged:callback=>{handlers.add(callback);return()=>handlers.delete(callback);}}}});
  const exports={};
  vm.runInNewContext(ts.transpileModule(await fs.readFile(path.resolve('src/core/useDocumentVisible.ts'),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,{
   exports,document,window,Event,require:()=>({useSyncExternalStore:(subscribe,read)=>({subscribe,read})}),
@@ -27,8 +28,29 @@ test('native visual visibility shares one subscription and rejects stale initial
  for(const notify of handlers)notify(true);
  assert.equal(probe.read(),true);
  assert(notices>=4);
+ window.dispatchEvent(new Event('focus'));await Promise.resolve();await Promise.resolve();
+  const focusRead=reads.length-1;
+  assert(reads.length>2,'window focus rechecks native visibility after missed restore events');
+  reads[focusRead](false);await Promise.resolve();await Promise.resolve();
+ assert.equal(probe.read(),false,'focus recheck restores the hidden state');
+  for(const notify of handlers)notify(true);
+  const beforeFallback=reads.length;
+  timers[0]();await Promise.resolve();await Promise.resolve();
+  assert.equal(reads.length,beforeFallback+1,'the fallback timer rechecks once for a host without visibility events');
+  for(const notify of handlers)notify(false);
+  reads[beforeFallback](true);await Promise.resolve();await Promise.resolve();
+  assert.equal(probe.read(),false,'a fallback read started before a newer native hide cannot reveal it');
+ for(const notify of handlers)notify(true);
+ assert.equal(probe.read(),true);
+ const olderRead=reads.length;
+ window.dispatchEvent(new Event('focus'));
+ window.dispatchEvent(new Event('focus'));
+ reads[olderRead+1](true);await Promise.resolve();await Promise.resolve();
+ reads[olderRead](false);await Promise.resolve();await Promise.resolve();
+ assert.equal(probe.read(),true,'an older visibility read cannot overwrite a newer focus read');
  stop();assert.equal(handlers.size,1);
  second();assert.equal(handlers.size,0);
+   assert.equal(cleared.length,2,'each unmounted subscription clears its fallback timer');
 });
 test('model reaction metadata is whitelisted, isolated from visible streaming text and bounded by user settings',()=>{
  const {parseCharacterReply,visibleCharacterReply,validReaction}=load(path.resolve('src/features/assistant/companion-reactions.ts'));
@@ -51,7 +73,7 @@ test('completed model replies trigger presentation once; cancellation and disabl
  }finally{coordinator.dispose();if(descriptor)Object.defineProperty(globalThis,'localStorage',descriptor);else delete globalThis.localStorage;}
 });
 test('application companion physics stays in client coordinates, pauses, turns and settles without changing size',()=>{
- const {stepAppCompanion,companionPhysicsPlan,companionChatRight}=load(path.resolve('src/features/assistant/app-companion.ts'));
+ const {stepAppCompanion,companionPhysicsPlan,companionChatRight,findCompanionGround}=load(path.resolve('src/features/assistant/app-companion.ts'));
  const bounds={width:700,height:500,bodyWidth:112,bodyHeight:149};let state={x:585,y:351,vx:0,vy:0,mode:'idle',direction:1,restUntil:0};
  for(let n=0;n<200;n++)state=stepAppCompanion(state,bounds,.032,n*32,{walk:true,paused:false,reduced:false});
  assert(state.x>=0&&state.x<=588);assert.equal(state.y,351);assert.equal(state.direction,-1);
@@ -69,6 +91,12 @@ test('application companion physics stays in client coordinates, pauses, turns a
  assert.equal(companionChatRight({left:24,width:112,viewportWidth:1280}),766);
  assert.equal(companionChatRight({left:190,width:112,viewportWidth:320}),12);
  assert.equal(companionChatRight(null),22);
+ const surface=(top,kind,priority,hidden=false)=>({dataset:{companionGround:kind,companionGroundPriority:String(priority)},classList:{contains:value=>kind==='navigation'&&value==='mobile-nav'},closest:query=>hidden?{}:null,getBoundingClientRect:()=>({top,bottom:top+72,left:0,right:320,width:320,height:72})});
+ const playback=surface(640,'playback',30),navigation=surface(720,'navigation',20);
+ const ground=findCompanionGround({querySelectorAll:()=>[navigation,playback],defaultView:{innerHeight:800,getComputedStyle:()=>({display:'block',visibility:'visible',opacity:'1'})}});
+ assert.equal(ground.element,playback);assert.equal(ground.top,640);assert.equal(ground.bottomOffset,160);
+ const fallback=findCompanionGround({querySelectorAll:()=>[surface(700,'playback',30,true),navigation],defaultView:{innerHeight:800,getComputedStyle:()=>({display:'block',visibility:'visible',opacity:'1'})}});
+ assert.equal(fallback.element,navigation);assert.equal(fallback.kind,'navigation');assert.equal(fallback.top,720);assert.equal(fallback.bottomOffset,80);
 });
 test('companion movement integrates elapsed time consistently at 10, 60, 120 and 165 Hz',()=>{
  const {stepAppCompanion}=load(path.resolve('src/features/assistant/app-companion.ts'));

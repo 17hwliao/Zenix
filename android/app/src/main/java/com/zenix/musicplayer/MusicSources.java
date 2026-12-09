@@ -23,6 +23,8 @@ final class MusicSources implements AutoCloseable {
     private final ThreadLocal<Boolean> offlining=ThreadLocal.withInitial(()->false);
     private final ThreadLocal<Boolean> inspecting=ThreadLocal.withInitial(()->false);
     private final ThreadLocal<KaraokeResolution> karaokeResolution=new ThreadLocal<>();
+    private final ThreadLocal<PlaybackResolution> playbackResolution=new ThreadLocal<>();
+    private final Set<PlaybackResolution> playbackResolutions=java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.atomic.AtomicReference<okhttp3.Call> inspectionProbe=new java.util.concurrent.atomic.AtomicReference<>(),playbackProbe=new java.util.concurrent.atomic.AtomicReference<>();
     private final PlaybackSourcePlan sourcePlan=new PlaybackSourcePlan(android.os.SystemClock::elapsedRealtime);
     private final Map<String,JSONObject> previews=new HashMap<>();
@@ -43,9 +45,12 @@ final class MusicSources implements AutoCloseable {
     private Object catalogCall(String method,Object payload) throws Exception {return catalogCall(method,payload,false,20000,"catalog");}
     private Object catalogCall(String method,Object payload,boolean playback,long timeout) throws Exception {return catalogCall(method,payload,playback,timeout,"catalog");}
     private Object catalogCall(String method,Object payload,boolean playback,long timeout,String laneId) throws Exception {
+        final long wait=playback?0:timeout;
         KaraokeResolution karaoke=karaokeResolution.get();
-        if(karaoke!=null)return karaoke.catalog.call("catalog",()->new ScriptEngine(context,"",new JSONObject(),null,true,false,playback),engine->engine.call(method,payload,new JSONObject(),timeout));
-        return (offlining.get()?offlineCatalog:inspecting.get()?inspectionCatalog:playback?playbackCatalog:browseCatalog).call(laneId,()->new ScriptEngine(context,"",new JSONObject(),null,true,false,playback),engine->engine.call(method,payload,new JSONObject(),timeout));
+        if(karaoke!=null)return karaoke.catalog.call("catalog",()->new ScriptEngine(context,"",new JSONObject(),null,true,false,playback),engine->engine.call(method,payload,new JSONObject(),wait));
+        PlaybackResolution selection=playbackResolution.get();
+        if(selection!=null)return selection.catalog.call(laneId,()->{selection.check();return new ScriptEngine(context,"",new JSONObject(),null,true,false,playback);},engine->{selection.check();return engine.call(method,payload,new JSONObject(),wait);});
+        return (offlining.get()?offlineCatalog:inspecting.get()?inspectionCatalog:playback?playbackCatalog:browseCatalog).call(laneId,()->new ScriptEngine(context,"",new JSONObject(),null,true,false,playback),engine->engine.call(method,payload,new JSONObject(),wait));
     }
     private ScriptEngine engine(JSONObject source) throws Exception {
         return engine(source,false);
@@ -58,10 +63,26 @@ final class MusicSources implements AutoCloseable {
     }
     private Object invoke(JSONObject source,String method,Object payload,JSONObject settings) throws Exception {return invoke(source,method,payload,settings,false,20000);}
     private Object invoke(JSONObject source,String method,Object payload,JSONObject settings,boolean playback,long timeout) throws Exception {
+        final long wait=playback?0:timeout;
         KaraokeResolution karaoke=karaokeResolution.get();
-        SourceEngineLane<ScriptEngine> lane=karaoke!=null?karaoke.source:offlining.get()?offlineLane:inspecting.get()?inspectionLane:playback?playbackLane:browseLane;
-        return lane.call(source.getString("id"),()->engine(source,playback),engine->engine.call(method,payload,settings,timeout));
+        PlaybackResolution selection=playbackResolution.get();
+        SourceEngineLane<ScriptEngine> lane=karaoke!=null?karaoke.source:selection!=null?selection.source:offlining.get()?offlineLane:inspecting.get()?inspectionLane:playback?playbackLane:browseLane;
+        return lane.call(source.getString("id"),()->{if(selection!=null)selection.check();return engine(source,playback);},engine->{if(selection!=null)selection.check();return engine.call(method,payload,settings,wait);});
     }
+    final class PlaybackResolution implements AutoCloseable {
+        private final SourceEngineLane<ScriptEngine> source=new SourceEngineLane<>(),catalog=new SourceEngineLane<>();
+        private final java.util.concurrent.atomic.AtomicReference<okhttp3.Call> probe=new java.util.concurrent.atomic.AtomicReference<>();
+        private volatile boolean cancelled;
+        void check(){if(cancelled||Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();}
+        <T> T run(java.util.concurrent.Callable<T> operation)throws Exception{
+            check();playbackResolution.set(this);
+            try{T value=operation.call();check();return value;}
+            finally{playbackResolution.remove();close();}
+        }
+        void cancel(){cancelled=true;source.cancel();catalog.cancel();okhttp3.Call call=probe.getAndSet(null);if(call!=null)call.cancel();}
+        @Override public void close(){cancel();playbackResolutions.remove(this);}
+    }
+    PlaybackResolution newPlaybackResolution(){PlaybackResolution selection=new PlaybackResolution();playbackResolutions.add(selection);return selection;}
     final class KaraokeResolution {
         private final SourceEngineLane<ScriptEngine> source=new SourceEngineLane<>();
         private final SourceEngineLane<ScriptEngine> catalog=new SourceEngineLane<>();
@@ -69,11 +90,14 @@ final class MusicSources implements AutoCloseable {
         private final Map<String,JSONObject> matched=new LinkedHashMap<>();
         private boolean exactRecording;
         JSONObject resolveTrack(JSONObject track,boolean exact,java.util.function.BooleanSupplier cancelled)throws Exception{
+            return resolveTrack(track,exact,new HashSet<>(),cancelled);
+        }
+        JSONObject resolveTrack(JSONObject track,boolean exact,Set<String> attempted,java.util.function.BooleanSupplier cancelled)throws Exception{
             karaokeResolution.set(this);
             exactRecording=exact;
             try{
                 PlaylistReplacement.check(cancelled);
-                return resolve(track,new HashSet<>(),"high",(phase,message)->{},cancelled);
+                return resolve(track,attempted,"high",(phase,message)->{},cancelled);
             }finally{
                 karaokeResolution.remove();
                 cancel();
@@ -83,9 +107,9 @@ final class MusicSources implements AutoCloseable {
     }
     JSONObject resolveOffline(JSONObject track,String quality,java.util.function.BooleanSupplier cancelled)throws Exception{offlining.set(true);try{PlaylistReplacement.check(cancelled);return resolve(track,new HashSet<>(),quality,(phase,message)->{},cancelled);}finally{offlining.remove();}}
     void cancelOffline(){offlineLane.cancel();offlineCatalog.cancel();}
-    void cancelPlayback(){playbackLane.cancel();playbackCatalog.cancel();okhttp3.Call call=playbackProbe.getAndSet(null);if(call!=null)call.cancel();}
+    void cancelPlayback(){for(PlaybackResolution selection:playbackResolutions)selection.cancel();playbackLane.cancel();playbackCatalog.cancel();okhttp3.Call call=playbackProbe.getAndSet(null);if(call!=null)call.cancel();}
     void cancelReplacement(){inspectionLane.cancel();inspectionCatalog.cancel();okhttp3.Call call=inspectionProbe.getAndSet(null);if(call!=null)call.cancel();}
-    private void invalidate(String id){playbackLane.cancel(id);browseLane.cancel(id);offlineLane.cancel(id);browseCatalog.cancel(id);synchronized(searchEpochs){searchEpochs.merge(id,1L,Long::sum);}synchronized(searchFlights){searchFlights.clear();}searchCache.clear();}
+    private void invalidate(String id){for(PlaybackResolution selection:playbackResolutions){selection.source.cancel(id);selection.catalog.cancel(id);}playbackLane.cancel(id);browseLane.cancel(id);offlineLane.cancel(id);browseCatalog.cancel(id);synchronized(searchEpochs){searchEpochs.merge(id,1L,Long::sum);}synchronized(searchFlights){searchFlights.clear();}searchCache.clear();}
     synchronized JSONObject preview(String text,String origin,String originKind) throws Exception {
         if(text.length()>1024*1024)throw new Exception("音乐源文件不能超过 1 MiB");
         JSONObject manifest,pack;String kind;
@@ -110,6 +134,7 @@ final class MusicSources implements AutoCloseable {
         JSONObject response=SourceHttp.request(url,new JSONObject(),null,null,url.startsWith("http://"));if(response.getInt("status")!=200)throw new Exception("音乐源地址返回 HTTP "+response.optInt("status"));
         return preview(new String(Base64.decode(response.getString("data"),Base64.DEFAULT),StandardCharsets.UTF_8),url,"url");
     }
+    synchronized void cancelImport(String token) { previews.remove(token); }
     synchronized JSONArray install(String token,JSONObject requestedPolicy) throws Exception {
         JSONObject preview=previews.get(token);if(preview==null)throw new Exception("导入预览已失效，请重新选择");JSONObject manifest=preview.getJSONObject("manifest"),pack=preview.getJSONObject("pack");String id=manifest.getString("id");
         JSONObject oldSource=null;try{oldSource=find(id);}catch(Exception ignored){}
@@ -383,7 +408,7 @@ final class MusicSources implements AutoCloseable {
         JSONArray result=new JSONArray(),installed=list();for(int i=0;i<installed.length();i++){
             PlaylistReplacement.check(cancel);JSONObject source=installed.getJSONObject(i);String caps=source.getJSONObject("manifest").getJSONArray("capabilities").toString();if(!source.optBoolean("enabled")||!caps.contains("\"search\"")||!caps.contains("\"resolvePlayback\""))continue;
             String name=source.getJSONObject("manifest").optString("name","音乐源");requested++;progress.update("resolving","正在搜索歌名 · "+keyword+" · "+name);
-            try{JSONArray rows=search(source.getString("id"),keyword,"",true,0).getJSONArray("items");completed++;progress.update("resolving",name+" 返回 "+rows.length()+" 项结果，正在选取前三个候选");for(int j=0;j<rows.length();j++){try{JSONObject row=ReplacementRules.target(rows.getJSONObject(j));if(seen.add(ReplacementRules.key(row)))result.put(row);}catch(Exception invalid){}if(result.length()>=limit)return result;}}catch(Exception failure){PlaylistReplacement.check(cancel);last=failure;progress.update("switching",name+" 搜索失败 · "+SourceDiagnostics.reason(failure));}
+            try{JSONArray rows=search(source.getString("id"),keyword,"",true,18000).getJSONArray("items");completed++;progress.update("resolving",name+" 返回 "+rows.length()+" 项结果，正在选取前三个候选");for(int j=0;j<rows.length();j++){try{JSONObject row=ReplacementRules.target(rows.getJSONObject(j));if(seen.add(ReplacementRules.key(row)))result.put(row);}catch(Exception invalid){}if(result.length()>=limit)return result;}}catch(Exception failure){PlaylistReplacement.check(cancel);last=failure;progress.update("switching",name+" 搜索失败 · "+SourceDiagnostics.reason(failure));}
         }
         if(requested==0)throw new Exception("没有已启用且支持搜索与播放的音乐源");
         if(completed==0)throw new Exception("歌名搜索全部失败，尚未解析任何候选 · "+SourceDiagnostics.reason(last));
@@ -392,7 +417,7 @@ final class MusicSources implements AutoCloseable {
     JSONObject replacementExact(JSONObject target,String originalId)throws Exception{
         JSONObject source=find(target.getString("providerId"));if(!source.optBoolean("enabled"))throw new Exception("替代音源已停用");boolean lx=source.optString("kind").equals("lx");JSONObject info=lx?readInfo(target):null;JSONArray qualities=lx?source.getJSONObject("manifest").getJSONObject("lxPlatforms").getJSONObject(info.getString("source")).getJSONArray("qualitys"):source.getJSONObject("manifest").getJSONArray("qualities");String chosen="",normalized="";
         for(String q:List.of("320k","128k","flac")){String tier=q.equals("320k")?"high":q.equals("128k")?"standard":"lossless";if(qualities.toString().contains(JSONObject.quote(lx?q:tier))){chosen=q;normalized=tier;break;}}if(chosen.isEmpty())throw new Exception("音源不支持此歌曲目录或品质");
-        Object value=lx?invoke(source,"lx",Json.obj("source",info.getString("source"),"action","musicUrl","info",Json.obj("type",chosen,"musicInfo",info)),source.getJSONObject("settings"),true,0):invoke(source,"resolvePlayback",Json.obj("remoteId",target.getString("remoteId"),"quality",normalized),source.getJSONObject("settings"),true,0);
+        Object value=lx?invoke(source,"lx",Json.obj("source",info.getString("source"),"action","musicUrl","info",Json.obj("type",chosen,"musicInfo",info)),source.getJSONObject("settings"),true,18000):invoke(source,"resolvePlayback",Json.obj("remoteId",target.getString("remoteId"),"quality",normalized),source.getJSONObject("settings"),true,18000);
         JSONObject result=value instanceof String?Json.obj("url",value):Json.copy((JSONObject)value);String url=result.optString("url");JSONArray hosts=SourcePolicy.hosts(source,"mediaHosts");SourceHttp.check(url,hosts,SourcePolicy.allowHttp(source));Json.put(result,"allowHttp",SourcePolicy.allowHttp(source));if(hosts!=null)Json.put(result,"mediaHosts",hosts);Json.put(result,"providerId",source.getString("id"));Json.put(result,"providerName",source.getJSONObject("manifest").optString("name"));Json.put(result,"quality",normalized);Json.put(result,"playbackRecording",playbackRecording(target,source));Json.put(result,"cacheKey",originalId+":"+normalized+":"+sha(source.getString("id")+"\n"+url));return result;
     }
     /** Three replacement SONGS; each song uses the same bounded source/quality plan as normal playback. */
@@ -416,7 +441,7 @@ final class MusicSources implements AutoCloseable {
     }
     void replacementProbe(JSONObject result)throws Exception{
         okhttp3.Request.Builder request=new okhttp3.Request.Builder().url(result.getString("url")).header("Range","bytes=0-4095");JSONObject headers=result.optJSONObject("headers");if(headers!=null)for(Iterator<String> keys=headers.keys();keys.hasNext();){String key=keys.next();if(!key.matches("(?i)host|content-length|range"))request.header(key,headers.optString(key));}
-        okhttp3.Call call=SourceHttp.playbackClient(result.optJSONArray("mediaHosts"),result.optBoolean("allowHttp")).newCall(request.build());java.util.concurrent.atomic.AtomicReference<okhttp3.Call> active=inspecting.get()?inspectionProbe:playbackProbe;active.set(call);
+        okhttp3.Call call=SourceHttp.playbackClient(result.optJSONArray("mediaHosts"),result.optBoolean("allowHttp")).newCall(request.build());PlaybackResolution selection=playbackResolution.get();java.util.concurrent.atomic.AtomicReference<okhttp3.Call> active=selection!=null?selection.probe:inspecting.get()?inspectionProbe:playbackProbe;if(selection!=null)selection.check();active.set(call);if(selection!=null&&selection.cancelled){call.cancel();selection.check();}
         try(okhttp3.Response response=call.execute()){
             if(!response.isSuccessful()||response.body()==null)throw new Exception("音频返回HTTP "+response.code());byte[] bytes=new byte[64];int count=0;java.io.InputStream input=response.body().byteStream();while(count<16){int read=input.read(bytes,count,bytes.length-count);if(read<0)break;count+=read;}if(!audioPrefix(bytes,count))throw new Exception("响应不是可识别的音频");
         }finally{active.compareAndSet(call,null);}
@@ -442,7 +467,7 @@ final class MusicSources implements AutoCloseable {
                     candidate=null;
                     String matchKey=track.optString("id")+":"+id; synchronized(matchesBySource){candidate=matchesBySource.get(matchKey);}
                     if(candidate==null){if(attempted.contains(id+":match"))continue;attempted.add(id+":match");
-                    JSONArray matches=search(id,track.optString("title")+" "+track.optString("artist"),"",true,0).getJSONArray("items");
+                    JSONArray matches=search(id,track.optString("title")+" "+track.optString("artist"),"",true,18000).getJSONArray("items");
                     for(int j=0;j<matches.length();j++){JSONObject match=matches.getJSONObject(j);if(sameRecordingMetadata(track,match)){candidate=match;break;}}
                     if(candidate!=null)synchronized(matchesBySource){if(matchesBySource.size()>=32)matchesBySource.remove(matchesBySource.keySet().iterator().next());matchesBySource.put(matchKey,candidate);}}
                     if(candidate==null)continue;
@@ -461,8 +486,8 @@ final class MusicSources implements AutoCloseable {
                         Object value;
                         for(int retry=0;;retry++){
                             try {
-                                value=lx?invoke(source,"lx",Json.obj("source",info.optString("source"),"action","musicUrl","info",Json.obj("type",q,"musicInfo",info)),source.getJSONObject("settings"),true,0)
-                                    :invoke(source,"resolvePlayback",Json.obj("remoteId",candidate.getString("remoteId"),"quality",normalized),source.getJSONObject("settings"),true,0);
+                                value=lx?invoke(source,"lx",Json.obj("source",info.optString("source"),"action","musicUrl","info",Json.obj("type",q,"musicInfo",info)),source.getJSONObject("settings"),true,18000)
+                                    :invoke(source,"resolvePlayback",Json.obj("remoteId",candidate.getString("remoteId"),"quality",normalized),source.getJSONObject("settings"),true,18000);
                                 break;
                             }catch(Exception failure){
                                 if(cancelled.getAsBoolean()||Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();

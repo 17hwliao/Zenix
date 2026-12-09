@@ -23,6 +23,8 @@ public class ZenixNativePlugin extends Plugin {
     private AssistantModel assistantModel;
     private KaraokeAudio karaokeAudio;
     private KaraokeAudio karaokeProbe;
+    private KaraokeReferenceGenerator karaokeReference;
+    private KaraokeLyricsRecognizer karaokeLyrics;
     private final java.util.concurrent.ExecutorService assistantModelWork=new java.util.concurrent.ThreadPoolExecutor(2,2,0L,java.util.concurrent.TimeUnit.MILLISECONDS,new java.util.concurrent.ArrayBlockingQueue<>(8));
     private final RemoteClient remoteClient=new RemoteClient();
     private final KaraokeSocket karaokeSocket=new KaraokeSocket();
@@ -39,6 +41,8 @@ public class ZenixNativePlugin extends Plugin {
             new JSObject().put("round",event.optString("round")).put("state",event.optString("state"))
                 .put("message",event.optString("message")).put("positionMs",event.optLong("positionMs"))));
         karaokeProbe=new KaraokeAudio(getContext(),runtime,event->{},true);
+        karaokeReference=new KaraokeReferenceGenerator(getContext(),runtime);
+        karaokeLyrics=new KaraokeLyricsRecognizer(getContext());
         runtime.ensureService();
         runtime.observe(this,true);
     }
@@ -46,7 +50,7 @@ public class ZenixNativePlugin extends Plugin {
     @Override protected void handleOnPause(){runtime.observe(this,false);if(assistantVoice!=null){assistantVoice.cancel(null);assistantVoice.stopSpeaking();}}
     @Override protected void handleOnStop(){if(karaokeAudio!=null)karaokeAudio.foreground(false);if(karaokeProbe!=null)karaokeProbe.foreground(false);}
     @Override protected void handleOnStart(){if(karaokeAudio!=null)karaokeAudio.foreground(true);if(karaokeProbe!=null)karaokeProbe.foreground(true);}
-    @Override protected void handleOnDestroy(){if(karaokeAudio!=null)karaokeAudio.destroy();if(karaokeProbe!=null)karaokeProbe.destroy();karaokeSocket.destroy();if(assistantModel!=null)assistantModel.close();assistantModelWork.shutdownNow();if(assistantVoice!=null)assistantVoice.close();runtime.removeObserver(this);if(replacementTask!=null)replacementTask.cancel(true);runtime.sources.cancelReplacement();replacementWork.shutdownNow();remoteClient.close();remoteWork.shutdownNow();if(updates!=null){updates.cancel();updates.worker.shutdown();}}
+    @Override protected void handleOnDestroy(){if(karaokeLyrics!=null)karaokeLyrics.close();if(karaokeReference!=null)karaokeReference.destroy();if(karaokeAudio!=null)karaokeAudio.destroy();if(karaokeProbe!=null)karaokeProbe.destroy();karaokeSocket.destroy();if(assistantModel!=null)assistantModel.close();assistantModelWork.shutdownNow();if(assistantVoice!=null)assistantVoice.close();runtime.removeObserver(this);if(replacementTask!=null)replacementTask.cancel(true);runtime.sources.cancelReplacement();replacementWork.shutdownNow();remoteClient.close();remoteWork.shutdownNow();if(updates!=null){updates.cancel();updates.worker.shutdown();}}
     void publish(JSONObject state){try{notifyListeners("snapshot",new JSObject(state.toString()));}catch(Exception ignored){}}
     void publishPrepared(JSObject state){notifyListeners("snapshot",state);}
     void publishProgress(JSONObject progress){try{notifyListeners("playbackProgress",new JSObject(progress.toString()));}catch(Exception ignored){}}
@@ -85,6 +89,20 @@ public class ZenixNativePlugin extends Plugin {
                 karaokeAudio.invoke(args,error->{if(error==null)result(call,true);else call.reject(Json.message(error));});
             });
             return;
+        }
+        if(action.equals("karaokeReference")){
+            if(args.optString("operation").equals("release-recording")){KaraokeRecordingSnapshots.release(args.optString("token"));result(call,true);return;}
+            if(args.optString("operation").equals("cancel")){karaokeReference.cancel(args.optString("requestId"));result(call,true);return;}
+            if(!args.optString("operation").equals("analyze")&&!args.optString("operation").equals("recording")){call.reject("未知音高分析操作");return;}
+            karaokeReference.analyze(args,(value,error)->{if(error==null)result(call,value);else call.reject(Json.message(error));});return;
+        }
+        if(action.equals("karaokeLyrics")){
+            String operation=args.optString("operation");
+            if(operation.equals("cancel")){karaokeLyrics.cancel(args.optString("requestId"));result(call,true);return;}
+            java.util.function.BiConsumer<JSONObject,Exception> done=(value,error)->{if(error==null)result(call,value);else call.reject(Json.message(error));};
+            if(operation.equals("prepare"))karaokeLyrics.prepare(args,done);
+            else if(operation.equals("recognize"))karaokeLyrics.recognize(args,done);
+            else call.reject("未知唱词识别操作");return;
         }
         if(action.equals("karaokeNetwork")){
             try{result(call,karaokeSocket.invoke(args,event->notifyListeners("karaokeNetwork",event)));}
@@ -185,6 +203,7 @@ public class ZenixNativePlugin extends Plugin {
                 case "lyrics":value=runtime.sources.lyrics(args.getJSONObject("track"));break;
                 case "sourceDigest":String digestText=args.getString("text");if(digestText.getBytes(StandardCharsets.UTF_8).length>512*1024)throw new Exception("脚本不能超过 512 KiB");value=MusicSources.sha(digestText);break;
                 case "importUrl":value=runtime.sources.importUrl(args.getString("url"));break;
+                case "cancelImport":runtime.sources.cancelImport(args.getString("token"));value=true;break;
                 case "previewSourceText":String sourceOrigin=args.getString("url");boolean localSource=args.optString("originKind").equals("file");if(localSource){if(sourceOrigin.isBlank()||sourceOrigin.length()>240)throw new Exception("本地源文件名无效");}else{java.net.URI sourceAddress=new java.net.URI(sourceOrigin);if(!java.util.Set.of("https","http").contains(sourceAddress.getScheme())||sourceAddress.getHost()==null||sourceAddress.getUserInfo()!=null)throw new Exception("分享源地址无效");}value=runtime.sources.preview(args.getString("text"),sourceOrigin,localSource?"file":"url");break;
                 case "install":value=runtime.sources.install(args.getString("token"),args.optJSONObject("networkPolicy"));break;
                 case "sourceEnable":value=runtime.sources.update(args.getString("id"),"enable",args);break;

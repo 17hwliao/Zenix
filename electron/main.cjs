@@ -17,8 +17,15 @@ const {DesktopControls}=require('./runtime/desktop-controls.cjs');
 let desktopTray,desktopControls;
 const { KaraokeSockets } = require('./runtime/karaoke-sockets.cjs');
 const { KaraokeSeparation } = require('./runtime/karaoke-separation.cjs');
+const {analyzeKaraokeReference}=require('./runtime/karaoke-reference.cjs');
+const {KaraokeRecordings}=require('./runtime/karaoke-recordings.cjs');
+const karaokeRecordings=new KaraokeRecordings(),recordingOwners=new Set();
+const {recognizeKaraokeLyrics}=require('./runtime/karaoke-lyrics.cjs');
 const { normalizeGenerationRequest, normalizeRequestId } = require('./runtime/karaoke-generation-request.cjs');
 const karaokeSockets = new KaraokeSockets(payload => broadcast('karaoke:network-event', payload));
+if (process.env.ZENIX_KARAOKE_BATCH_PROFILE) {
+  app.setPath('userData', path.resolve(process.env.ZENIX_KARAOKE_BATCH_PROFILE));
+}
 let companion, musicWidget;
 let updates;
 let personalFeatures, offlineTasks, assistant, assistantModel;
@@ -92,13 +99,16 @@ async function trustedSeparationSource(track,signal) {
   }
   if (!['custom','online'].includes(track.source) || typeof track.providerId !== 'string' || typeof track.remoteId !== 'string' || !track.providerId || !track.remoteId) return null;
   for (const quality of ['lossless24','lossless','high','standard']) {
-    const cached = await audioCache.find(track.id,quality);
+    const direct = await audioCache.find(track.id,quality);
+    const cached = direct && audioCache.matchesRecording(track,direct.recording,{allowProviderAlias:true})
+      ? direct : await audioCache.findRecording(track,[quality],{allowProviderAlias:true});
     signal.throwIfAborted();
-    if (cached?.recording?.providerId === track.providerId && cached.recording.remoteId === track.remoteId) {
+    if (cached && audioCache.matchesRecording(track,cached.recording,{allowProviderAlias:true})) {
       try {
         await karaokeSeparation.verify(cached.path,signal);
-      } catch {
+      } catch (error) {
         signal.throwIfAborted();
+        if(error?.code==='DEPENDENCY')throw error;
         continue;
       }
       const recording = cached.recording;
@@ -272,6 +282,7 @@ function createWindow() {
   const win = mainWindow;
   win.once('ready-to-show', () => {
     if (win.isDestroyed()) return;
+    if (process.env.ZENIX_KARAOKE_BATCH_OUTPUT) return;
     win.show();
     win.focus();
   });
@@ -283,7 +294,7 @@ function createWindow() {
   const publishVisibility = () => {
     if (!win.isDestroyed()) win.webContents.send('window:visibility-changed', win.isVisible() && !win.isMinimized());
   };
-  for (const event of ['show', 'hide', 'minimize', 'restore']) win.on(event, publishVisibility);
+  for (const event of ['show', 'hide', 'minimize', 'restore', 'focus']) win.on(event, publishVisibility);
   mainWindow.on('close', event => desktopTray?.close(event, win));
   mainWindow.on('closed', () => {
     musicWidget?.close();
@@ -610,6 +621,61 @@ function registerHandlers() {
   });
   handleApp('karaoke:separation',(event,action,track,id)=>separationTask(event.sender.id,action,track,id));
   handleApp('karaoke:generation',(event,track,id,lyrics,options)=>generationTask(event.sender,track,id,lyrics,options));
+  handleApp('karaoke:lyrics',async(event,id,pcmBase64,language)=>{
+    normalizeRequestId(id);const key=`${event.sender.id}:${id}`;
+    if(separationRequests.has(key)||separationRequests.size>=3)throw Error('本机分析繁忙，本句唱词暂未评估');
+    const request=new AbortController();separationRequests.set(key,request);
+    try{return await recognizeKaraokeLyrics({requestId:id,pcmBase64,language,signal:request.signal,
+      folder:app.isPackaged?path.join(process.resourcesPath,'karaoke-asr'):path.join(__dirname,'../android/app/src/main/assets/zenix/karaoke-asr')});}
+    finally{separationRequests.delete(key);}
+  });
+  handleApp('karaoke:lyrics-cancel',(event,id)=>{normalizeRequestId(id);separationRequests.get(`${event.sender.id}:${id}`)?.abort();});
+  handleApp('karaoke:lyrics-prepare',async(event,id,language)=>{
+    normalizeRequestId(id);const key=`${event.sender.id}:${id}`;
+    if(separationRequests.has(key)||separationRequests.size>=3)throw Error('本机分析繁忙，请稍后重试');
+    const request=new AbortController();separationRequests.set(key,request);
+    try{await recognizeKaraokeLyrics({requestId:id,language,signal:request.signal,prepare:true,
+      folder:app.isPackaged?path.join(process.resourcesPath,'karaoke-asr'):path.join(__dirname,'../android/app/src/main/assets/zenix/karaoke-asr')});}
+    finally{separationRequests.delete(key);}
+  });
+  handleApp('karaoke:reference',async(event,track,id,lyrics)=>{
+    normalizeRequestId(id);const key=`${event.sender.id}:${id}`;
+    if(separationRequests.has(key)||separationRequests.size>=3)throw Error('音高分析正在进行，请稍后再试');
+    const request=new AbortController();separationRequests.set(key,request);
+    try{
+      let source=await trustedSeparationSource(track,request.signal);
+      const acquisition=source?'cache':'source';
+      if(!source&&track&&['custom','online'].includes(track.source)){
+        await sourceManager.prepareExactKaraoke(track,request.signal);
+        source=await trustedSeparationSource(track,request.signal);
+      }
+      if(!source)throw Error('无法读取这版录音，请检查本地歌曲或音乐源');
+      const accepted=normalizeGenerationRequest(source.track,id,lyrics,{schemaVersion:1},source.track.duration*1000);
+      const analysis=await analyzeKaraokeReference({input:source.input,lyrics:accepted.lyrics,signal:request.signal,
+        modelsFolder:app.isPackaged?path.join(process.resourcesPath,'karaoke-models'):path.join(__dirname,'../android/app/src/main/assets/zenix/karaoke-models')});
+      return {...analysis,acquisition,recording:{
+        id:source.track.id,source:source.track.source,providerId:source.track.providerId,
+        remoteId:source.track.remoteId,title:source.track.title,artist:source.track.artist,
+        duration:source.track.duration,
+      }};
+    }finally{separationRequests.delete(key);}
+  });
+  handleApp('karaoke:recording-release',(event,token)=>karaokeRecordings.release(event.sender.id,token));
+  handleApp('karaoke:recording',async(event,track,id,sha)=>{
+    normalizeRequestId(id);const key=`${event.sender.id}:${id}`;
+    if(separationRequests.has(key)||separationRequests.size>=3)throw Error('录音准备繁忙，请稍后重试');
+    const owner=event.sender.id;
+    if(!recordingOwners.has(owner)){recordingOwners.add(owner);event.sender.once('destroyed',()=>{recordingOwners.delete(owner);void karaokeRecordings.releaseOwner(owner).catch(()=>{});});}
+    const request=new AbortController();separationRequests.set(key,request);
+    try{
+      let source=await trustedSeparationSource(track,request.signal);
+      if(!source&&track&&['custom','online'].includes(track.source)){
+        await sourceManager.prepareExactKaraoke(track,request.signal);source=await trustedSeparationSource(track,request.signal);
+      }
+      if(!source)throw Error('无法读取本轮原始录音，请重新准备音高表');
+      return await karaokeRecordings.prepare(owner,source.input,sha,request.signal);
+    }finally{separationRequests.delete(key);}
+  });
   handleApp('sources:list', () => { sourceManager.assertWritable(); return sourceManager.list(); });
   handleApp('sources:import-file', () => sourceManager.choosePackage(mainWindow));
   handleApp('sources:import-folder', () => sourceManager.chooseFolder(mainWindow));
@@ -642,6 +708,36 @@ function registerHandlers() {
   handleApp('sources:probe',(event,url,id)=>sourceManager.request(event.sender.id,id,signal=>sourceManager.probe(url,signal),true));
   handleApp('sources:cancel-request', (event, requestId) => sourceManager.cancelRequest(event.sender.id, requestId));
   handleApp('sources:cached', (_event, track, quality) => sourceManager.cached(track, quality));
+  handleApp('sources:roaming-prepare',(event,track,requestId)=>sourceManager.request(event.sender.id,requestId,async signal=>{
+    const report=(phase,detail={})=>{
+      if(!event.sender.isDestroyed())event.sender.send('sources:roaming-progress',{requestId,phase,...detail});
+    };
+    report('cache');
+    const existing=await sourceManager.cachedBest(track,['high','standard','lossless','lossless24']);signal.throwIfAborted();
+    if(existing){
+      const key=existing.audioUrl.match(/^yzqxy:\/\/cached-audio\/([a-f0-9]{64})$/)?.[1];
+      const file=key&&await audioCache.byKey(key);
+      if(file){
+        try{await require('./runtime/audio-probe.cjs').assertFullAudioDuration(file.path,track.duration);signal.throwIfAborted();return {...track,...existing};}
+        catch(error){signal.throwIfAborted();await audioCache.discard(track.id,existing.playbackQuality||'high');}
+      }
+    }
+    try{
+      if(!audioCache.enabled||audioCache.clearing||audioCache.readOnly)throw Error('缓存不可用');
+      sourceManager.networkPreferences?.require('preload');sourceManager.networkPreferences?.require('audio');
+    }catch{throw Error('ROAMING_PRELOAD_BLOCKED:预载暂不可用，请检查网络权限与音频缓存设置');}
+    const prepared=await sourceManager.prepareOffline(
+      track,
+      'high',
+      signal,
+      (received,total)=>report('download',{received,total}),
+      (phase,detail)=>report(phase,detail),
+    );
+    report('verify');
+    const targetQuality=prepared?.quality||'high';
+    signal.throwIfAborted();const cached=await sourceManager.cached(track,targetQuality);
+    if(!cached)throw Error('下一首尚未取得完整音频缓存');return {...track,...cached,playbackQuality:targetQuality};
+  },true,{priority:'background'}));
   handleApp('sources:cached-best', (_event, track, qualities) => sourceManager.cachedBest(track, qualities));
   handleApp('sources:move', (_event, id, direction) => sourceManager.move(id, direction));
   handleApp('sources:diagnostics', () => sourceManager.diagnostics.state());
@@ -734,7 +830,7 @@ function registerHandlers() {
 
 // Existing installations keep their local library and Chromium storage after the visible rename.
 const previousUserData = path.join(app.getPath('appData'), 'YzqxY Music Player');
-if (fs.existsSync(previousUserData)) app.setPath('userData', previousUserData);
+if (!process.env.ZENIX_KARAOKE_BATCH_PROFILE && fs.existsSync(previousUserData)) app.setPath('userData', previousUserData);
 
 function prepareApplicationServices() {
   const userData = app.getPath('userData');
@@ -803,7 +899,6 @@ async function initializeApplicationServices() {
   ipcMain.handle('widget:action', (event, action) => { if (!musicWidget.trusted(event)) throw Error('未授权组件请求'); musicWidget.action(action); });
   sourceManager.metadataCache.limit = Math.max(8, Math.min(64, audioCache.stats().limitMiB / 8)) * 1024 * 1024;
   await Promise.all([companion.backup.load(), networkPolicyLoad]);
-  registerMediaProtocol({ protocol, sourceManager, audioCache, library, appearance, karaokeSeparation });
   coreReady = true;
   settleCoreGate();
   await optionalLoads;
@@ -822,6 +917,9 @@ if (primaryInstance) app.whenReady().then(() => {
     console.error('Zenix shell preparation failed:', error);
   }
   registerHandlers();
+  // The scheme handler must exist before the first navigation: a page loaded
+  // before protocol.handle never routes its yzqxy:// requests to the handler.
+  registerMediaProtocol({ protocol, sourceManager, audioCache, library, appearance, karaokeSeparation,karaokeRecordings });
   const win = createWindow();
   app.on('activate', () => {
     showMainWindow();

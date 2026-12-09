@@ -3,6 +3,57 @@
   "id": "zenbot-rig",
   "name": "zenbot",
   "source": "assets/characters/zenbot/source/zenbot-master-trim.png",
+  "schemes": [
+    {
+      "id": "aurora",
+      "label": "原版（极光蓝）",
+      "accent": "#4D9CFF",
+      "dir": ""
+    },
+    {
+      "id": "crimson",
+      "label": "绯红 Neon",
+      "accent": "#FF2E55",
+      "dir": "schemes/crimson/"
+    },
+    {
+      "id": "claude",
+      "label": "赤陶",
+      "accent": "#D97757",
+      "dir": "schemes/claude/"
+    },
+    {
+      "id": "qwen",
+      "label": "紫韵",
+      "accent": "#7F69F0",
+      "dir": "schemes/qwen/"
+    },
+    {
+      "id": "minimax",
+      "label": "玫红橙",
+      "accent": "#D92D7A",
+      "dir": "schemes/minimax/"
+    },
+    {
+      "id": "harness",
+      "label": "暗夜纯黑",
+      "accent": "#555555",
+      "dir": "schemes/harness/"
+    },
+    {
+      "id": "chatgpt",
+      "label": "银白",
+      "accent": "#303030",
+      "dir": "schemes/chatgpt/"
+    }
+  ],
+  "outfits": [
+    {
+      "id": "default",
+      "label": "经典夹克",
+      "partFiles": {}
+    }
+  ],
   "drawing": {
     "logoHeight": 292,
     "centerX": 128,
@@ -55,7 +106,8 @@
     "hair_front": "parts/hair-front.png",
     "headphones": "parts/headphones.png",
     "hair_ornament": "parts/hair-ornament.png",
-    "face_base": "parts/face-base.png"
+    "face_base": "parts/face-base.png",
+    "sit_full": "parts/sit-full.png"
   },
   "deformers": {
     "root": {
@@ -136,6 +188,14 @@
       "pivot": [
         152,
         175
+      ]
+    },
+    "sit_full": {
+      "kind": "rot",
+      "parent": "root",
+      "pivot": [
+        128,
+        256
       ]
     }
   },
@@ -290,6 +350,25 @@
       "parent": "skirt",
       "z": 40,
       "alpha": 1,
+      "blend": "normal"
+    },
+    {
+      "id": "sit_full",
+      "tex": "sit_full",
+      "file": "parts/sit-full.png",
+      "box": [
+        12.26,
+        3.52,
+        231.49,
+        253.3
+      ],
+      "grid": [
+        12,
+        16
+      ],
+      "parent": "sit_full",
+      "z": 80,
+      "alpha": 0,
       "blend": "normal"
     },
     {
@@ -588,16 +667,6 @@
       "source": "procedural",
       "spec": "motions/spec.json"
     },
-    "sleep": {
-      "seconds": 0.8,
-      "source": "procedural",
-      "spec": "motions/spec.json"
-    },
-    "dizzy": {
-      "seconds": 3.2,
-      "source": "procedural",
-      "spec": "motions/spec.json"
-    },
     "walk": {
       "seconds": 12,
       "source": "procedural",
@@ -627,11 +696,6 @@
       "seconds": 1.5,
       "source": "procedural",
       "spec": "motions/spec.json"
-    },
-    "dance": {
-      "seconds": 3.4,
-      "source": "procedural",
-      "spec": "motions/spec.json"
     }
   },
   "motionBindings": {
@@ -646,14 +710,12 @@
   },
   "expressionAliases": {
     "listening": "neutral",
-    "sleep": "sleepy",
     "content": "happy",
     "waking": "sleepy",
     "squeeze": "neutral",
     "bowing": "happy",
     "dragged": "scared",
-    "run": "determined",
-    "dizzy": "confused"
+    "run": "determined"
   },
   "fallback": {
     "figure": "sprite",

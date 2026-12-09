@@ -53,6 +53,15 @@ public final class MobilePlaybackContractCheck {
         }finally{sources.close();}
         PrivateStore cacheStore=new PrivateStore();for(String id:List.of("A","C")){cacheStore.sources.put(source(id));Files.writeString(new File(packs,id+".json").toPath(),Json.obj("script",id).toString());}
         MusicSources cacheIsolation=new MusicSources(new android.content.Context(folder),cacheStore);android.os.SystemClock.now=0;
+        try {
+            MusicSources.KaraokeResolution solo=cacheIsolation.new KaraokeResolution();Set<String> attempted=new HashSet<>();
+            JSONObject first=solo.resolveTrack(track("A"),true,attempted,()->false);
+            check(first.optString("quality").equals("high"),"karaoke first decoder candidate");
+            JSONObject fallback=solo.resolveTrack(track("A"),true,attempted,()->false);
+            check(fallback.optString("quality").equals("standard"),"karaoke decoder failure skips the failed candidate");
+            check(fallback.optString("providerId").equals("A"),"strict accompaniment retains its recording identity");
+            solo.cancel();
+        }catch(Exception failure){cacheIsolation.close();throw failure;}
         try{JSONObject a=track("A"),c=track("A");c.put("preferredPlaybackProviderId","C");JSONObject fromA=cacheIsolation.resolve(a,new HashSet<>(),"high",(phase,message)->{},()->false),fromC=cacheIsolation.resolve(c,new HashSet<>(),"high",(phase,message)->{},()->false);check(fromA.optString("quality").equals(fromC.optString("quality"))&&!fromA.getString("cacheKey").equals(fromC.getString("cacheKey")),"same song/quality fallback must not mix cached bytes from different providers");}finally{cacheIsolation.close();}
         store.sources=new JSONArray();for(String id:List.of("slowA","slowB","slowC","slowD")){store.sources.put(source(id));Files.writeString(new File(packs,id+".json").toPath(),Json.obj("script",id).toString());}
         MusicSources allSlow=new MusicSources(new android.content.Context(folder),store);ScriptEngine.calls.clear();android.os.SystemClock.now=0;
@@ -178,7 +187,16 @@ public final class MobilePlaybackContractCheck {
         PlaylistBatch.apply(personal,Json.obj("id","one","target","two","edit","move","ids",Json.array("b"),"expected",Json.array("a","b")));check(personal.getJSONArray("playlists").getJSONObject(0).getJSONArray("tracks").length()==1,"native batch removes selected only");check(personal.getJSONArray("playlists").getJSONObject(1).getJSONArray("tracks").getJSONObject(0).getString("id").equals("b"),"native batch writes destination");
     }
     static void networkPreferences(File folder)throws Exception{PrivateStore store=new PrivateStore();android.content.Context context=new android.content.Context(folder);if(!NetworkPreferences.allows(context,store,"audio"))throw new AssertionError("default audio policy changed");Json.put(store.data,"offlineTasks",Json.obj("policy",Json.obj("audio","unmetered","lyrics","never")));android.net.ConnectivityManager.metered=true;if(NetworkPreferences.allows(context,store,"audio"))throw new AssertionError("metered audio escaped policy");android.net.ConnectivityManager.metered=false;if(!NetworkPreferences.allows(context,store,"audio"))throw new AssertionError("unmetered audio blocked");android.net.ConnectivityManager.connected=false;if(NetworkPreferences.allows(context,store,"audio"))throw new AssertionError("unknown treated as wifi");boolean rejected=false;try{NetworkPreferences.require(context,store,"lyrics");}catch(Exception expected){rejected=true;}if(!rejected)throw new AssertionError("lyrics deny ignored");android.net.ConnectivityManager.connected=true;JSONObject detached=store.offlineNetworkPolicy();Json.put(detached,"audio","never");check(store.data.getJSONObject("offlineTasks").getJSONObject("policy").optString("audio").equals("unmetered"),"network policy must be a small detached copy");Json.put(store.data,"offlinePins",Json.obj("fixed",Json.array("commute")));check(store.offlinePinned("fixed")&&!store.offlinePinned("missing"),"fixed lookup reads the actual private store map");}
-    public static void main(String[] args)throws Exception{networkPreferences(new File(args[0]));queueAndBatch();lanes();sources(new File(args[0]));patientSongs(new File(args[0]));cacheAndCollections();matchingAndBackgrounds(new File(args[0]));System.out.println("MOBILE_PLAYBACK_CONTRACT_PASS");}
+    static void offlineIdentity(){
+        JSONObject a=Json.obj("track",Json.obj("id","a")),b=Json.obj("track",Json.obj("id","b"));
+        JSONArray items=Json.array(a,b);JSONObject task=Json.obj("quality","high","group","通勤","pin",true,"status","complete","items",items);
+        check(OfflineTaskIdentity.matches(task,"high","通勤",true,Json.array(b,a)),"same song set is idempotent regardless of order");
+        check(!OfflineTaskIdentity.matches(task,"standard","通勤",true,items),"quality has its own preparation");
+        check(!OfflineTaskIdentity.matches(task,"high","睡前",true,items),"scene pins remain independent");
+        check(!OfflineTaskIdentity.matches(task,"high","通勤",false,items),"pin intent stays independent");
+        Json.put(task,"status","cancelled");check(!OfflineTaskIdentity.matches(task,"high","通勤",true,items),"cancelled task can be replaced");
+    }
+    public static void main(String[] args)throws Exception{offlineIdentity();networkPreferences(new File(args[0]));queueAndBatch();lanes();sources(new File(args[0]));patientSongs(new File(args[0]));cacheAndCollections();matchingAndBackgrounds(new File(args[0]));System.out.println("MOBILE_PLAYBACK_CONTRACT_PASS");}
 }
 
 final class PrivateStore {
@@ -208,12 +226,14 @@ final class SourceHttp {
     static void check(String url,JSONArray hosts,boolean allowHttp,long timeout)throws Exception{if(timeout<=0)throw new TimeoutException("DNS deadline exhausted");check(url,hosts,allowHttp);}
 }
 final class ScriptEngine implements AutoCloseable {
+    static CountDownLatch blockedEntered,releaseBlocked,blockedExited,nextEntered,releaseNext;
+    static volatile ScriptEngine blockedEngine,nextEngine;
     static JSONArray catalogRows=new JSONArray();static Runnable afterResolve;
     static final List<String> searchKeywords=new java.util.concurrent.CopyOnWriteArrayList<>();
     static boolean failReplacement,failSearch,forgedPlaybackRecording;
     static int resets;
     static final List<String> calls=new java.util.concurrent.CopyOnWriteArrayList<>();
-    final String script;boolean closed;
+    final String script;volatile boolean closed;
     ScriptEngine(android.content.Context context,String script,JSONObject info,JSONArray hosts,boolean catalog){this.script=script;}
     ScriptEngine(android.content.Context context,String script,JSONObject info,JSONArray hosts,boolean catalog,boolean allowHttp){this.script=script;}
     ScriptEngine(android.content.Context context,String script,JSONObject info,JSONArray hosts,boolean catalog,boolean allowHttp,boolean stateDriven){this.script=script;}
@@ -221,6 +241,13 @@ final class ScriptEngine implements AutoCloseable {
     JSONObject ready(){return new JSONObject();}
     Object call(String method,Object payload,JSONObject settings)throws Exception{return call(method,payload,settings,20000);}
     Object call(String method,Object payload,JSONObject settings,long timeout)throws Exception {
+        String remote=payload instanceof JSONObject?((JSONObject)payload).optString("remoteId"):"";
+        if(remote.equals("blocked-A")&&blockedEntered!=null){
+            blockedEngine=this;blockedEntered.countDown();
+            try{while(true)try{releaseBlocked.await();break;}catch(InterruptedException ignored){/* Simulate uninterruptible DNS/JS. */}}finally{blockedExited.countDown();}
+            if(closed)throw new CancellationException("old engine closed");
+        }
+        if(remote.equals("new-B")&&nextEntered!=null){nextEngine=this;nextEntered.countDown();releaseNext.await();if(closed)throw new CancellationException("new engine closed");}
         String quality=payload instanceof JSONObject?((JSONObject)payload).optString("quality"):"";calls.add(script+":"+method+":"+quality);if(timeout!=0&&(method.equals("resolvePlayback")||method.equals("lx")))throw new AssertionError("playback must await explicit completion");
         if((method.equals("catalog:search")||method.equals("search"))&&failSearch)throw new IOException("HTTP 503");
         if(method.equals("catalog:search"))return Json.obj("items",catalogRows);

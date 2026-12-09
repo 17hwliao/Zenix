@@ -37,10 +37,37 @@ test('offline tasks finish without any mounted page, persist sanitized data and 
   allowSecond=true;await tasks.invoke({action:'retry',id:current.id});await settled(tasks);assert.deepEqual(calls,['first','second','second']);assert.equal(tasks.state().tasks[0].status,'complete');
   const reloaded=new OfflineTasks({folder,sources,cache});t.after(()=>reloaded.close());await reloaded.load();assert.equal(reloaded.state().tasks[0].status,'complete');
 });
+
+test('official quality downgrade stays pinned, survives task reload and never repeats a complete task',async t=>{
+  const {folder,cache}=await setup(t);let calls=0;
+  const sources={prepareOffline:async(track,_quality,signal)=>{calls++;await cache.prepare(track.id,'standard',response,signal);return {quality:'standard'};}};
+  const tasks=new OfflineTasks({folder,sources,cache});t.after(()=>tasks.close());await tasks.load();
+  const input={action:'prepare',tracks:[song('downgraded')],quality:'high',group:'通勤'};
+  await tasks.invoke(input);await settled(tasks);assert.equal(tasks.state().tasks[0].items[0].quality,'standard');
+  assert(cache.isPinned(cache.key('downgraded','standard')));assert(!cache.isPinned(cache.key('downgraded','high')));
+  const reloaded=new OfflineTasks({folder,sources,cache});t.after(()=>reloaded.close());await reloaded.load();
+  assert.equal(reloaded.state().tasks[0].items[0].quality,'standard');
+  await reloaded.invoke(input);await settled(reloaded);assert.equal(calls,1);
+  await reloaded.invoke({action:'unpin',id:reloaded.state().tasks[0].id});assert(!cache.isPinned(cache.key('downgraded','standard')));
+});
 test('network preferences wait on unknown metering and never modify another transport', async t => {
   const network=new NetworkPreferences();network.configure({preload:'unmetered',audio:'always',artwork:'never'});assert(network.allows('audio'));assert(!network.allows('preload'));assert.throws(()=>network.require('artwork'),/封面/);network.network='unmetered';assert(network.allows('preload'));
   const {folder,cache}=await setup(t);let calls=0;network.network='unknown';
   const tasks=new OfflineTasks({folder,cache,network,sources:{prepareOffline:async()=>{calls++;}}});t.after(()=>tasks.close());await tasks.load();await tasks.invoke({action:'prepare',tracks:[song('waiting')]});assert.equal(tasks.state().tasks[0].status,'waiting');assert.equal(calls,0);
+});
+
+test('repeated prepare shares its task while running and complete; evicted files requeue the same task', async t => {
+  const {folder,cache}=await setup(t);let requests=0,release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  const tasks=new OfflineTasks({folder,cache,sources:{prepareOffline:async(track,quality,signal)=>{requests++;await gate;await cache.prepare(track.id,quality,response,signal);}}});
+  t.after(()=>tasks.close());await tasks.load();
+  const input={action:'prepare',tracks:[song('same')],group:'通勤',pin:false};
+  await tasks.invoke(input);const id=tasks.state().tasks[0].id;
+  await tasks.invoke(input);assert.equal(tasks.state().tasks.length,1);release();await settled(tasks);
+  await tasks.invoke(input);assert.equal(tasks.state().tasks.length,1);assert.equal(requests,1);
+  await cache.clear();await tasks.invoke(input);await settled(tasks);
+  assert.equal(tasks.state().tasks[0].id,id);assert.equal(tasks.state().tasks.length,1);assert.equal(requests,2);
+  await tasks.invoke({...input,group:'睡前'});await settled(tasks);assert.equal(tasks.state().tasks.length,2);
 });
 test('pause cancels its own download and preserves completed items for resume', async t => {
   const {folder,cache}=await setup(t);let started;const ready=new Promise(resolve=>{started=resolve;});let resumes=false;

@@ -2,6 +2,9 @@ import type {Track} from '../../core/types';
 import {importKaraokePitchReference, type KaraokeImportFile} from './adapter';
 import type {KaraokeTrackDescriptor} from './contracts';
 import {fetchOpenChart, matchesOpenChart, openCharts, type OpenChart} from './open-charts';
+import {readReference,saveReference} from './reference-store';
+import {referencePitchTrack} from './reference';
+import {karaokeAccompaniment} from './adapter';
 
 const MAX_BYTES = 2 * 1024 * 1024;
 const DATABASE = 'zenix-karaoke-prep-charts';
@@ -9,7 +12,7 @@ const STORE = 'verified';
 
 export interface ChartBinding {
   original: Track;
-  accompaniment: Track;
+  accompaniment?: Track;
   /** Optional content digests supplied by the owner of the original or accompaniment bytes. */
   originalDigest?: string;
   accompanimentDigest?: string;
@@ -63,7 +66,7 @@ function version(track: Track, contentDigest?: string): readonly unknown[] | nul
 async function bindingKey(binding: ChartBinding, signal: AbortSignal): Promise<string | null> {
   signal.throwIfAborted();
   const original = version(binding.original,binding.originalDigest);
-  const backing = version(binding.accompaniment,binding.accompanimentDigest);
+  const backing = binding.accompaniment ? version(binding.accompaniment,binding.accompanimentDigest) : original;
   if (!original || !backing) return null;
   const key = await hash(new TextEncoder().encode(JSON.stringify([original,backing])));
   signal.throwIfAborted();
@@ -132,12 +135,13 @@ function bytesOf(file: KaraokeImportFile): Uint8Array<ArrayBuffer> {
 export async function validatePreparedChart(file: KaraokeImportFile, binding: ChartBinding, signal: AbortSignal): Promise<VerifiedChart> {
   signal.throwIfAborted();
   const bytes = bytesOf(file);
-  if (![binding.original.duration,binding.accompaniment.duration].every(value => Number.isFinite(value) && value > 0 && value <= 86400)) {
-    throw Error('需要原曲和伴奏的时长才能确认曲谱时间轴。');
+  const audio = binding.accompaniment ?? binding.original;
+  if (![binding.original.duration,audio.duration].every(value => Number.isFinite(value) && value > 0 && value <= 86400)) {
+    throw Error('需要演唱音轨的时长才能确认曲谱时间轴。');
   }
-  const backingMs = Math.round(binding.accompaniment.duration*1000);
+  const backingMs = Math.round(audio.duration*1000);
   // Parse once on a longer axis so parsers cannot trim away the out-of-range notes.
-  const checked = await importKaraokePitchReference({name:file.name,data:bytes},{...binding.original,duration:86_401});
+  const checked = await importKaraokePitchReference({name:file.name,data:bytes},/\.zenixpitch$/i.test(file.name)?binding.original:{...binding.original,duration:86_401});
   signal.throwIfAborted();
   if (!checked.ok) throw Error(checked.error.message);
   const lines = checked.value.pitchTrack!.lines;
@@ -152,7 +156,7 @@ export async function validatePreparedChart(file: KaraokeImportFile, binding: Ch
   return {descriptor:parsed.value,name:file.name,sha256};
 }
 
-/** Called only after the user confirms this exact accompaniment and chart play on the same timeline. */
+/** Called after confirming the reference against the selected original and optional accompaniment. */
 export async function confirmPreparedChart(
   file: KaraokeImportFile,
   binding: ChartBinding,
@@ -165,6 +169,7 @@ export async function confirmPreparedChart(
   if (!key) return {...chart,persisted:false};
   const row: StoredChart = {key,version:1,name:chart.name,sha256:chart.sha256,bytes,at:Date.now()};
   try {
+    if(chart.descriptor.reference)await saveReference(chart.descriptor.reference,signal);
     await transaction('readwrite',signal,store => store.put(row));
     return {...chart,persisted:true};
   } catch (error) {
@@ -210,7 +215,13 @@ export async function discoverChart(track: Track, signal: AbortSignal, binding?:
       return {status:'error',candidates,message:'无法读取或校验已配对曲谱，可以重新确认曲谱或直接跟唱。'};
     }
   }
+  if(!binding?.accompaniment)try{
+    const reference=await readReference(track,signal);
+    if(reference)return {status:'ready',candidates,chart:{name:'已保存的音高表',sha256:reference.id,
+      descriptor:{schema:1,recordingId:reference.recordingKey,title:track.title,artist:track.artist,
+        durationMs:reference.durationMs,accompaniment:karaokeAccompaniment(track),pitchTrack:referencePitchTrack(reference),reference}}};
+  }catch{signal.throwIfAborted();}
   return candidates.length
-    ? {status:'review',candidates,message:'找到同名同歌手的开放曲谱，确认与这条伴奏对齐后才可评分。'}
+    ? {status:'review',candidates,message:'找到同名同歌手的开放曲谱，确认与演唱音轨对齐后即可评分。'}
     : {status:'missing',candidates,message:'暂无匹配曲谱，可继续不计分演唱。'};
 }

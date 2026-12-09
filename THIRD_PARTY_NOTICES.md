@@ -15,8 +15,6 @@ DeepSeek 鲸鱼娘的 PNG、分件模型与人物清单来自用户本地 codex-
 | 组件 | 版本 | 许可证 | 保留的原文 |
 | --- | --- | --- | --- |
 | @borewit/text-codec | 0.2.2 | MIT | [LICENSE.txt](licenses/_borewit_text-codec/LICENSE.txt) |
-| @paper-design/shaders | 0.0.80 | Apache-2.0 | [LICENSE](licenses/_paper-design_shaders/LICENSE)、[NOTICE](licenses/_paper-design_shaders/NOTICE) |
-| @paper-design/shaders-react | 0.0.80 | Apache-2.0 | [LICENSE](licenses/_paper-design_shaders-react/LICENSE)、[NOTICE](licenses/_paper-design_shaders-react/NOTICE) |
 | @tokenizer/inflate | 0.4.1 | MIT | [LICENSE](licenses/_tokenizer_inflate/LICENSE) |
 | @tokenizer/token | 0.3.0 | MIT | 安装包的 `package.json` 声明 MIT；[上游项目](https://github.com/Borewit/tokenizer-token) |
 | @types/react | 19.3.0 | MIT | [LICENSE](licenses/_types_react/LICENSE) |
@@ -204,3 +202,19 @@ The manifest records the site owner's approved ImageGen Zenbot artwork from
 front, viewer-right profile, back, viewer-left profile, front. The React host
 uses the Zenix lifecycle and theme tokens, with no dependency on the blog's
 Next.js runtime or its original directory.
+
+## Local karaoke analysis and lyric recognition
+
+The application bundles the Spleeter 2-stem FP16 models distributed by
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases/tag/source-separation-models)
+(Spleeter, MIT), [SwiftF0 v0.1.1](https://github.com/lars76/swift-f0/tree/v0.1.1)
+(MIT), and the Whisper tiny INT8 models distributed in
+[sherpa-onnx ASR models](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models)
+(Whisper, MIT). Sherpa-onnx 2.0.3 is Apache-2.0 and ONNX Runtime is MIT.
+Windows decodes audio using the FFmpeg 6.1.1 static GPLv3 build distributed by
+[ffmpeg-static](https://github.com/eugeneware/ffmpeg-static/releases/tag/b6.1.1).
+The Android application uses its platform audio decoder.
+
+License texts, model identities and source/build references are in
+`licenses/karaoke-analysis/`. Recognition runs locally; the expected lyric text
+is compared after recognition and is not supplied as an ASR prompt.

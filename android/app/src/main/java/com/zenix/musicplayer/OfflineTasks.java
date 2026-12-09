@@ -31,12 +31,21 @@ final class OfflineTasks implements AutoCloseable {
         if(action.equals("pin")){pinTrack(args.optString("trackId"),args.optString("quality","high"),args.optString("group","手动保留"),args.optBoolean("keep",true));return state();}
         JSONArray tasks=data.getJSONArray("tasks");
         if(action.equals("prepare")){
-            tasks=new JSONArray(tasks.toString());
             if(!runtime.store.readKeys("cacheEnabled").optBoolean("cacheEnabled",true))throw new Exception("请先开启音频缓存");
             JSONArray selected=args.optJSONArray("tracks");if(selected==null||selected.length()==0||selected.length()>2000)throw new Exception("每次请选择1至2000首歌曲");
-            if(tasks.length()>=20){JSONArray next=new JSONArray();boolean removed=false;for(int i=0;i<tasks.length();i++){JSONObject value=tasks.getJSONObject(i);if(!removed&&Set.of("complete","cancelled").contains(value.optString("status"))){removed=true;continue;}next.put(value);}if(!removed)throw new Exception("任务过多，请先取消不需要的任务");tasks=next;}
             JSONArray items=new JSONArray();Set<String> seen=new HashSet<>();for(int i=0;i<selected.length();i++){JSONObject track=clean(selected.getJSONObject(i));if(seen.add(track.getString("id")))items.put(Json.obj("track",track,"status","pending","received",0,"total",0));}
             String quality=args.optString("quality","high");if(!Set.of("standard","high","lossless","lossless24").contains(quality))quality="high";
+            String group=bounded(args.optString("group","离线收纳"),80);boolean pin=args.optBoolean("pin",true);
+            for(int i=tasks.length()-1;i>=0;i--){JSONObject existing=tasks.getJSONObject(i);if(!OfflineTaskIdentity.matches(existing,quality,group,pin,items))continue;
+                if(existing.optString("status").equals("complete")){
+                    JSONArray saved=existing.getJSONArray("items");boolean available=true;
+                    for(int j=0;j<saved.length();j++){JSONObject song=saved.getJSONObject(j).getJSONObject("track");if(!song.optString("source").equals("local")&&(runtime.service==null||!runtime.service.completeCachedForInspection(song))){available=false;break;}}
+                    if(!available){for(int j=0;j<saved.length();j++)Json.put(saved.getJSONObject(j),"status","pending");Json.put(existing,"status","queued");save();}
+                }
+                pump();return state();
+            }
+            JSONArray staged=new JSONArray();for(int i=0;i<tasks.length();i++)staged.put(tasks.get(i));tasks=staged;
+            if(tasks.length()>=20){JSONArray next=new JSONArray();boolean removed=false;for(int i=0;i<tasks.length();i++){JSONObject value=tasks.getJSONObject(i);if(!removed&&Set.of("complete","cancelled").contains(value.optString("status"))){removed=true;continue;}next.put(value);}if(!removed)throw new Exception("任务过多，请先取消不需要的任务");tasks=next;}
             tasks.put(Json.obj("id",UUID.randomUUID().toString(),"name",bounded(args.optString("name","离线收纳"),80),"quality",quality,"group",bounded(args.optString("group","离线收纳"),80),"pin",args.optBoolean("pin",true),"status","queued","createdAt",System.currentTimeMillis(),"items",items));
             if(tasks.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length>8*1024*1024-1024)throw new Exception("后台任务资料过大，请减少歌曲数量");Json.put(data,"tasks",tasks);
         }else{

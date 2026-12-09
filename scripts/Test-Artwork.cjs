@@ -27,7 +27,35 @@ for (const native of [false, true]) test(`${native ? 'portable' : 'desktop'} cat
   assert.equal(api.readInfo(track.remoteId).img, null, 'cover hints cannot change saved song IDs'); assert.equal(calls.length, 1);
   assert.equal(await api.artwork({ source: 'kg', hash: 'HASH', songmid: 12 }), track.coverUrl); assert.equal(calls.length, 2);
   assert.equal(await api.artwork({ source: 'wy', img: 'http://p1.music.126.net/album.jpg' }), 'https://p1.music.126.net/album.jpg');
+  assert.equal(await api.artwork({ source: 'kw', img: 'https://img1.kwcdn.kuwo.cn/star/albumcover/500/s4s41/52/1.jpg' }), 'https://img1.kuwo.cn/star/albumcover/500/s4s41/52/1.jpg', 'kwcdn certificate-invalid host is normalised to kuwo.cn');
+  assert.equal(await api.artwork({ source: 'mg', img: '/data/oss/service213/00/5g/q7/abc.jpg' }), 'https://d.musicapp.migu.cn/data/oss/service213/00/5g/q7/abc.jpg', 'migu bare OSS path is served from the app CDN');
 });
+for (const native of [false, true]) test(`${native ? 'portable' : 'desktop'} cover display metadata preserves existing QQ and Migu song identity`, async () => {
+  const qqSong = {mid:'song',id:42,file:{media_mid:'media'},title:'Song',interval:120,album:{name:'Album'},singer:[{name:'Artist',mid:'artist'}]};
+  const miguSong = {songId:'song',copyrightId:'copyright',name:'Song',singerList:[{name:'Artist'}],album:'Album',albumId:'album',duration:120,img3:'/data/oss/album.jpg',audioFormats:[{formatType:'PQ'}]};
+  const transport = async url => {
+    const response = String(url).includes('u.y.qq.com')
+      ? {req:{data:{meta:{sum:1},body:{song:{list:[qqSong]}}}}}
+      : {code:'000000',songResultData:{totalCount:1,resultList:[miguSong]}};
+    return new Response(JSON.stringify(response));
+  };
+  let api;
+  if (native) {
+    const context={Buffer,URL,URLSearchParams,AbortSignal,fetch:transport,lx:{utils:{crypto:{md5:value=>require('node:crypto').createHash('md5').update(value).digest('hex')}}}};
+    vm.runInNewContext((await import('./Portable-Catalog.mjs')).portableCatalog(),context);
+    api=context.zenixCatalog;
+  } else api=isolated('electron/lx-catalog.cjs',{'./runtime/source-network.cjs':{fetchAllowed:transport,readLimited:async response=>Buffer.from(await response.arrayBuffer())}});
+  const tx=(await api.search('tx','Song',1,25)).items[0];
+  const mg=(await api.search('mg','Song',1,25)).items[0];
+  // These are the serialized identities emitted before the cover-only update.
+  const txIdentity={source:'tx',songmid:'song',songId:42,strMediaMid:'media',albumMid:'',albumId:'',name:'Song',singer:'Artist',albumName:'Album',types:[{type:'128k'},{type:'320k'},{type:'flac'}],_types:{},interval:'02:00',img:null,lrc:null,typeUrl:{},otherSource:null};
+  const mgIdentity={source:'mg',songmid:'song',copyrightId:'copyright',name:'Song',singer:'Artist',albumName:'Album',albumId:'album',types:[{type:'128k'}],_types:{},interval:'02:00',img:null,lrc:null,typeUrl:{},otherSource:null};
+  assert.equal(tx.remoteId,Buffer.from(JSON.stringify(txIdentity)).toString('base64url'));
+  assert.equal(mg.remoteId,Buffer.from(JSON.stringify(mgIdentity)).toString('base64url'));
+  assert.equal(tx.coverUrl,'https://y.gtimg.cn/music/photo_new/T001R500x500M000artist.jpg');
+  assert.equal(mg.coverUrl,'https://d.musicapp.migu.cn/data/oss/album.jpg');
+});
+
 async function service(t, fetcher, resolve) {
   let artwork,metadataCache;const root = await folder(t,async()=>{artwork?.close();clearTimeout(metadataCache?.timer);await metadataCache?.pending;});metadataCache = new MetadataCache(root); await metadataCache.probeWritable();
   const { SourceArtwork } = isolated('electron/runtime/source-artwork.cjs', { './source-network.cjs': { fetchAllowed: (url, _patterns, options) => fetcher(url, options), readLimited: async r => Buffer.from(await r.arrayBuffer()) } });

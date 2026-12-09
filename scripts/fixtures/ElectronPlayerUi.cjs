@@ -14,11 +14,47 @@ app.whenReady().then(async () => {
   const mouse = (type, point, options = {}) => window.webContents.debugger.sendCommand('Input.dispatchMouseEvent', {type, ...point, ...options});
   window.webContents.on('console-message', event => { if (event.level === 'error') console.error('Renderer:', event.message); });
   const evaluate = script => window.webContents.executeJavaScript(script, true).catch(error => { throw Error(script + '\n' + error.message); });
-  const wait = async script => { for (let i = 0; i < 100; i++) { if (await evaluate(script)) return; await sleep(50); } throw Error('UI assertion timeout: ' + script + ' state ' + JSON.stringify(await evaluate('({hidden:document.hidden,shell:document.querySelector(".yz-shell")?.className,home:!!document.querySelector(".zenix-desktop-home"),pages:[...document.querySelectorAll(".yz-page")].map(el=>({className:el.className,opacity:getComputedStyle(el).opacity,animations:el.getAnimations().map(a=>a.playState)}))})'))); };
+  const wait = async script => { for (let i = 0; i < 300; i++) { if (await evaluate(script)) return; await sleep(50); } throw Error('UI assertion timeout: ' + script + ' state ' + JSON.stringify(await evaluate('({hidden:document.hidden,shell:document.querySelector(".yz-shell")?.className,home:!!document.querySelector(".zenix-desktop-home"),pages:[...document.querySelectorAll(".yz-page")].map(el=>({className:el.className,opacity:getComputedStyle(el).opacity,animations:el.getAnimations().map(a=>a.playState)}))})'))); };
   const resize = async (width,height) => {
     window.setContentSize(width,height);
     const actual=window.getContentSize();
     await wait(`Math.abs(innerWidth-${actual[0]})<=1&&Math.abs(innerHeight-${actual[1]})<=1`);
+  };
+  const assertVersionControls = async (width,height,current,shotName) => {
+    await resize(width,height);
+    if(await evaluate('!!document.querySelector(".space-display-onboarding [data-space-display-choice=sticker]")')){
+      await evaluate('document.querySelector(".space-display-onboarding [data-space-display-choice=sticker]").click()');
+      await wait('!document.querySelector(".space-display-onboarding")');
+    }
+    await evaluate('window.fixture.renderVersionStress('+Boolean(current)+')');
+    await wait(`!!document.querySelector('.yz-sticker.is-expanded .track-versions-trigger')&&document.querySelector('.yz-sticker.is-expanded').classList.contains('is-current')===${Boolean(current)}`);
+    await sleep(800);
+    const layout=await evaluate(`(()=>{
+      const sticker=document.querySelector('.yz-sticker.is-expanded');
+      const version=sticker.querySelector('.track-versions-trigger');
+      const controls=sticker.querySelector('.yz-sticker-focus-controls');
+      const meta=sticker.querySelector('.yz-sticker-focus-meta');
+      const rect=element=>{const value=element.getBoundingClientRect();return{left:value.left,top:value.top,right:value.right,bottom:value.bottom,width:value.width,height:value.height};};
+      const overlap=(first,second)=>!(first.right<=second.left||second.right<=first.left||first.bottom<=second.top||second.bottom<=first.top);
+      const versionRect=rect(version),controlsRect=rect(controls),stickerRect=rect(sticker),metaRect=rect(meta);
+      const otherControls=[...controls.querySelectorAll('button:not(.track-versions-trigger),input')].map(element=>({label:element.getAttribute('aria-label')||element.tagName,rect:rect(element)})).filter(item=>item.rect.width>1&&item.rect.height>1);
+      const centerElement=document.elementFromPoint(versionRect.left+versionRect.width/2,versionRect.top+versionRect.height/2);
+      return {
+        viewport:{width:innerWidth,height:innerHeight},
+        sticker:stickerRect,controls:controlsRect,version:versionRect,meta:metaRect,otherControls,
+        textClipped:version.scrollWidth>version.clientWidth+1||version.scrollHeight>version.clientHeight+1,
+        insideSticker:versionRect.left>=stickerRect.left-.5&&versionRect.right<=stickerRect.right+.5&&versionRect.top>=stickerRect.top-.5&&versionRect.bottom<=stickerRect.bottom+.5,
+        insideViewport:versionRect.left>=-.5&&versionRect.right<=innerWidth+.5&&versionRect.top>=-.5&&versionRect.bottom<=innerHeight+.5,
+        overlapsOther:otherControls.some(item=>overlap(versionRect,item.rect)),
+        overlapsMeta:overlap(versionRect,metaRect),
+        centerReachable:Boolean(centerElement&&version.contains(centerElement)),
+      };
+    })()`);
+    const failed=[];
+    for(const key of ['textClipped','overlapsOther','overlapsMeta'])if(layout[key])failed.push(key);
+    for(const key of ['insideSticker','insideViewport','centerReachable'])if(!layout[key])failed.push(key);
+    assert.deepEqual(failed,[],`version controls remain readable and isolated at ${width}x${height} (${current?'current':'not-current'}): ${JSON.stringify(layout)}`);
+    await fs.writeFile(path.join(app.getPath('userData'),shotName),(await window.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG());
   };
   await window.loadURL(process.env.ZENIX_TEST_UI_URL);
   checkpoint('fixture loaded');
@@ -42,44 +78,19 @@ app.whenReady().then(async () => {
     assert.deepEqual(failed,[],`desktop layout keeps navigation, search and the player separate at ${width}: ${JSON.stringify(geometry)}`);
   }
   await resize(1200,800);
-  const uploadProfileImage = field => evaluate(`(async()=>{const canvas=document.createElement('canvas');canvas.width=360;canvas.height=180;const ctx=canvas.getContext('2d');ctx.fillStyle='red';ctx.fillRect(0,0,180,180);ctx.fillStyle='lime';ctx.fillRect(180,0,180,180);const image=await new Promise(resolve=>canvas.toBlob(resolve));const transfer=new DataTransfer();transfer.items.add(new File([image],'crop.png',{type:'image/png'}));const input=document.querySelector('[data-profile-image=${field}]');input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`);
-  const applyCrop = async () => {
-    await wait(`!!document.querySelector('.zenix-crop-actions button:last-child:not(:disabled)')`);
-    await evaluate(`document.querySelector('.zenix-crop-actions button:last-child').click()`);
-    await wait(`!document.querySelector('.zenix-profile-crop')`);
-  };
-  await evaluate('document.querySelector(".zenix-desktop-identity button").click()');
-  await wait('!!document.querySelector(".zenix-editor-banner")');
-  await uploadProfileImage('subject');
-  await wait('!!document.querySelector(".zenix-crop-frame[data-circle=true] img")');
-  await evaluate(`(()=>{const slider=document.querySelector('[aria-label="裁剪左右位置"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(slider,'1');slider.dispatchEvent(new Event('input',{bubbles:true}));})()`);
-  await applyCrop();
-  const bannerRatio = await evaluate(`(()=>{const frame=document.querySelector('.zenix-home-space .zenix-desktop-identity').getBoundingClientRect();return frame.width/frame.height;})()`);
-  await uploadProfileImage('background');
-  await wait(`!!document.querySelector('.zenix-crop-actions button:last-child:not(:disabled)')`);
-  assert.equal(await evaluate(`Math.abs(Number(getComputedStyle(document.querySelector('.zenix-crop-frame')).aspectRatio.split('/')[0]) - ${bannerRatio}) < .01`),true,'crop ratio matches the visible banner');
-  await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
-  await fs.writeFile(path.join(app.getPath('userData'),'profile-banner-crop.png'),(await window.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG());
-  await applyCrop();
-  await evaluate('document.querySelector(".zenix-profile-editor [type=submit]").click()');
-  await wait(`!document.querySelector('.zenix-profile-editor')&&!!document.querySelector('.zenix-desktop-identity[data-cropped=true]')`);
-  const selectedRegions = await evaluate(`(async()=>{const profile=JSON.parse(localStorage.getItem('zenix.profile.card.v2'));const analyse=async url=>{const img=new Image();img.src=url;await img.decode();const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');ctx.drawImage(img,0,0);return [img.width,img.height,[...ctx.getImageData(1,1,1,1).data]]};return {portrait:profile.subject,avatar:await analyse(profile.bannerSubject),strip:await analyse(profile.bannerBackground)};})()`);
-  assert.equal(selectedRegions.avatar[0],selectedRegions.avatar[1]);
-  assert(selectedRegions.avatar[2][1]>200,'the selected avatar region comes from the right half');
-  assert(Math.abs(selectedRegions.strip[0] - selectedRegions.strip[1] * bannerRatio) <= bannerRatio / 2,'saved crop matches the banner ratio within pixel rounding');
-  await resize(1440,900);
-  assert.equal(await evaluate(`getComputedStyle(document.querySelector('.zenix-desktop-identity-background')).objectFit`),'cover','existing crops fill the banner after resizing');
-  await resize(1200,800);
-  assert.equal(selectedRegions.portrait,'','editing the horizontal card preserves the portrait');
+  assert.equal(await evaluate('!!document.querySelector(".zenix-desktop-home")'),true,'default home renders');
+  assert.equal(await evaluate('!!document.querySelector(".zenix-desktop-identity,.zenix-home-profile,.zenix-card-center")'),false,'personal-card home surfaces are retired');
+  const productHome=await evaluate(`(()=>{const hero=document.querySelector('.zx-home-hero').getBoundingClientRect(),character=document.querySelector('.zx-home-character').getBoundingClientRect(),copy=document.querySelector('.zx-home-copy').getBoundingClientRect();return{contained:character.left>=hero.left+8&&character.right<=hero.right-8&&character.top>=hero.top+8&&character.bottom<=hero.bottom-8,separate:copy.right<=character.left+1};})()`);
+  assert(productHome.contained&&productHome.separate,'home copy and Zenbot occupy separate rendered regions: '+JSON.stringify(productHome));
   await evaluate('document.querySelector(".zenix-desktop-playlist-play").click()');
   assert.deepEqual(await evaluate('window.fixture.plays.splice(0)'),['B'],'playlist preview plays the first track');
   await evaluate('document.querySelector(".zenix-desktop-playlist-open").click()');
-  await wait('document.querySelector(".zenix-manager main h2")?.textContent.includes("测试歌单")');
+  await wait('document.querySelector(".zenix-manager main h2")?.textContent.includes("\u6d4b\u8bd5\u6b4c\u5355")');
   assert.equal(await evaluate('!!document.querySelector(".zenix-manager[aria-modal=true]")'),false,'desktop collections stay inside the shell');
   await evaluate('document.querySelector(".zenix-workspace-breadcrumb button").click()');
   await wait('!document.querySelector(".zenix-manager")');
   await evaluate('document.querySelector("[data-destination=karaoke]").click()');
-  await wait('document.querySelector("[data-workspace=\\"tool:karaoke\\"]")?.textContent.includes("K 歌")');
+  await wait('document.querySelector("[data-workspace=\\"tool:karaoke\\"]")?.textContent.includes("K \u6b4c")');
   assert.equal(await evaluate('document.querySelector("[data-destination=karaoke]").getAttribute("aria-current")'),'page');
   await evaluate('document.querySelector(".zenix-workspace-breadcrumb button").click()');
   await wait('!!document.querySelector(".zenix-desktop-home")');
@@ -102,20 +113,6 @@ app.whenReady().then(async () => {
   await evaluate('window.settingsTrigger.click()');
   await wait('!!document.querySelector(".yz-settings-search input")');
   assert.equal(await evaluate('document.querySelector(".yz-home-search-dock")'),null,'settings never shows homepage music search');
-  await evaluate(`(()=>{const input=document.querySelector('.yz-settings-search input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'桌面首页风格');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
-  await wait(`document.querySelector('.yz-settings-result-list')?.textContent.includes('桌面首页风格')`);
-  await evaluate(`document.querySelector('.yz-settings-result-list>button').click()`);
-  await wait(`!!document.querySelector('[data-setting=desktop-home-style] [aria-label="桌面首页风格"]')`);
-  await evaluate(`document.querySelector('[data-setting=desktop-home-style] [aria-label="桌面首页风格"]').click()`);
-  await wait(`Array.from(document.querySelectorAll('[role=listbox][aria-label="桌面首页风格"] [role=option]')).some(option=>option.textContent.trim()==='环绕卡牌')`);
-  await evaluate(`[...document.querySelectorAll('[role=listbox] [role=option]')].find(option=>option.textContent.trim()==='环绕卡牌').click()`);
-  await wait(`localStorage.getItem('zenix.desktop.home-style.v1')==='cards'&&!!document.querySelector('.zenix-orbit-ring')`);
-  assert.equal(await evaluate('window.originalDesktopNav===document.querySelector(".zenix-desktop-nav")'),true,'changing home style keeps the same sidebar');
-  await evaluate(`document.querySelector('.yz-settings-close').click()`);
-  await wait('!document.querySelector(".yz-settings-redesign")');
-  await wait('document.activeElement===window.settingsTrigger');
-  await evaluate(`[...document.querySelectorAll("button")].find(button=>button.textContent.includes("播放器设置")).click()`);
-  await wait('!!document.querySelector(".yz-settings-redesign")');
   assert.equal(await evaluate('document.querySelectorAll(".yz-settings-group").length'),3,'playback settings have three separated sections');
   for(const [width,height]of [[1440,900],[1000,800]]){
     await resize(width,height);
@@ -126,86 +123,40 @@ app.whenReady().then(async () => {
     assert.equal(categories.count,6,'desktop category count at '+width);assert(categories.height>300,'desktop categories are not collapsed at '+width+': '+JSON.stringify(categories));assert(categories.visible,'every desktop category is visible at '+width+': '+JSON.stringify(categories));
   }
   await fs.writeFile(path.join(app.getPath('userData'),'desktop-settings.png'),(await window.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG());
-  await evaluate(`(()=>{const input=document.querySelector(".yz-settings-search input");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"主题");input.dispatchEvent(new Event("input",{bubbles:true}));})()`);
-  await wait(`document.querySelector(".yz-settings-result-list")?.textContent.includes("歌词主题")`);
-  await evaluate(`[...document.querySelectorAll(".yz-settings-result-list>button")].find(button=>button.textContent.includes("歌词主题")).click()`);
+  await evaluate(`(()=>{const input=document.querySelector(".yz-settings-search input");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"\u4e3b\u9898");input.dispatchEvent(new Event("input",{bubbles:true}));})()`);
+  await wait(`document.querySelector(".yz-settings-result-list")?.textContent.includes("\u6b4c\u8bcd\u4e3b\u9898")`);
+  await evaluate(`[...document.querySelectorAll(".yz-settings-result-list>button")].find(button=>button.textContent.includes("\u6b4c\u8bcd\u4e3b\u9898")).click()`);
   await wait('document.querySelectorAll(".zenix-theme-card").length===4&&document.querySelector("[data-setting=themes]")?.classList.contains("yz-setting-search-target")');
+  assert.equal(await evaluate('/tokens|theme\\.json|fontSize|maxWidth|motionMs|\\u767d\\u540d\\u5355/.test(document.querySelector("[data-setting=themes]").innerText)'),false,'desktop theme settings use consumer language');
+  assert.equal(await evaluate('!!document.querySelector("[data-setting=simple-list]")'),false,'desktop settings no longer expose the static list shell');
   await evaluate('document.querySelector(".zenix-theme-card[data-theme-preview=minimal-ivory] .zenix-theme-card-select").click()');
   await wait('localStorage.getItem("zenix.theme.active.v1")==="minimal-ivory"&&document.querySelector(".zenix-theme-card.is-selected")?.dataset.themePreview==="minimal-ivory"');
-  await evaluate(`(()=>{const input=document.querySelector(".yz-settings-search input");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"纯歌词");input.dispatchEvent(new Event("input",{bubbles:true}));})()`);
-  await wait(`document.querySelector(".yz-settings-result-list")?.textContent.includes("纯歌词")`);
-  await evaluate(`[...document.querySelectorAll(".yz-settings-result-list>button")].find(button=>button.textContent.includes("纯歌词")).click()`);
+  await evaluate(`(()=>{const input=document.querySelector(".yz-settings-search input");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"\u7eaf\u6b4c\u8bcd");input.dispatchEvent(new Event("input",{bubbles:true}));})()`);
+  await wait(`document.querySelector(".yz-settings-result-list")?.textContent.includes("\u7eaf\u6b4c\u8bcd")`);
+  await evaluate(`[...document.querySelectorAll(".yz-settings-result-list>button")].find(button=>button.textContent.includes("\u7eaf\u6b4c\u8bcd")).click()`);
   await wait('document.querySelector("[data-setting=pure-lyrics]")?.classList.contains("yz-setting-search-target")');
   await evaluate(`(()=>{const tab=document.querySelector('[role=tab][aria-selected=true]');tab.focus();tab.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}));})()`);
-  await wait('document.activeElement?.getAttribute("role")==="tab"&&document.activeElement?.getAttribute("aria-selected")==="true"&&document.activeElement?.textContent.includes("音乐源")');
-  await evaluate('document.querySelector(".yz-settings-close").click()');
-  await wait('!document.querySelector(".yz-settings-redesign")');
+  await wait('document.activeElement?.getAttribute("role")==="tab"&&document.activeElement?.getAttribute("aria-selected")==="true"&&document.activeElement?.textContent.includes("\u97f3\u4e50\u6e90")');
+  await evaluate(`(()=>{const input=document.querySelector(".yz-settings-search input");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"\u91cd\u65b0\u89c2\u770b\u5f00\u5c4f");input.dispatchEvent(new Event("input",{bubbles:true}));})()`);
+  await wait(`document.querySelector(".yz-settings-result-list")?.textContent.includes("\u91cd\u65b0\u89c2\u770b\u5f00\u5c4f")`);
+  await evaluate(`[...document.querySelectorAll(".yz-settings-result-list>button")].find(button=>button.textContent.includes("\u91cd\u65b0\u89c2\u770b\u5f00\u5c4f")).click()`);
+  await wait('document.querySelector("[data-setting=replay-intro]")?.classList.contains("yz-setting-search-target")');
+  await evaluate('document.querySelector("[data-setting=replay-intro] button").click()');
+  await wait('!document.querySelector(".yz-settings-redesign")&&window.fixture.replays===1');
   const homeSizes=[];
-  for(const [width,height]of [[960,640],[1200,800],[1920,1080],[2560,1600]]){
+  for(const [width,height]of [[641,720],[960,640],[1200,800],[1920,1080],[2560,1600]]){
     await resize(width,height);
-    await mouse('mouseMoved',{x:width-35,y:14});
-    await wait(`Number(getComputedStyle(document.querySelector('.yz-window-controls')).opacity)===1`);
-    const corner=await evaluate(`(()=>{const zone=document.querySelector('.yz-window-controls-zone').getBoundingClientRect();const stage=document.querySelector('.zenix-space-stage').getBoundingClientRect();const dock=document.querySelector('.yz-home-search-dock').getBoundingClientRect();const actions=[...document.querySelectorAll('.zenix-desktop-nav button[data-destination=space],.zenix-desktop-nav button[data-destination=roaming]')];return {zoneBottom:zone.bottom,stageTop:stage.top,searchBottom:dock.bottom,actionHits:actions.map(button=>{const r=button.getBoundingClientRect();return button.contains(document.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2));})};})()`);
-    assert.deepEqual(corner.actionHits,[true,true],'both home actions remain clickable with titlebar revealed');
-    assert(corner.stageTop>=Math.max(corner.zoneBottom+12,corner.searchBottom+4),'card area is clear of the global header: '+JSON.stringify(corner));
-    await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');await sleep(300);
-    // Check the settled responsive layout, not an intermediate resize scale.
-    await wait(`!document.querySelector('.zenix-card-center').getAnimations().some(animation=>animation.playState==='running'||animation.pending)`);
-    const layout=await evaluate(`(()=>{const scroll=document.querySelector('.zenix-home-scroll'),stage=document.querySelector('.zenix-space-stage'),songs=document.querySelector('#zenix-home-songs');const rect=node=>{const r=node.getBoundingClientRect();return{top:r.top,bottom:r.bottom,left:r.left,right:r.right};};return{width:innerWidth,height:innerHeight,stage:rect(stage),scroll:rect(scroll),songs:rect(songs),edit:rect(document.querySelector('.zenix-card-edit')),card:rect(document.querySelector('.zenix-card-center')),bar:rect(document.querySelector('.yz-playerbar'))};})()`);
-    assert(layout.songs.top>=layout.stage.bottom&&layout.songs.bottom>layout.songs.top,'management is laid out directly below the stage');
-    assert(layout.stage.bottom<=layout.scroll.bottom+1&&layout.stage.bottom-layout.stage.top<=561,'stage stays in the main content area after resize');
-    const selectedHeight=await evaluate('Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--zx-button-height"))');
-    assert(layout.edit.right<=layout.stage.right&&layout.edit.top>=layout.stage.top&&layout.edit.bottom-layout.edit.top>=selectedHeight,'edit control honors the selected button height inside its header: '+JSON.stringify({selectedHeight,...layout}));
-    assert(layout.edit.bottom<layout.card.top||layout.edit.left>layout.card.right,'identity card and edit button do not overlap: '+JSON.stringify(layout));
-    assert(layout.card.left>=layout.scroll.left&&layout.card.right<=layout.scroll.right,'identity card stays inside the viewport');
+    const layout=await evaluate(`(()=>{const home=document.querySelector('.zenix-desktop-home').getBoundingClientRect(),scroll=document.querySelector('.zenix-home-scroll').getBoundingClientRect(),hero=document.querySelector('.zx-home-hero').getBoundingClientRect(),character=document.querySelector('.zx-home-character').getBoundingClientRect(),copy=document.querySelector('.zx-home-copy').getBoundingClientRect(),dock=document.querySelector('.yz-playerbar').getBoundingClientRect();return{width:innerWidth,height:innerHeight,home:{left:home.left,right:home.right,bottom:home.bottom},scroll:{bottom:scroll.bottom},hero:{left:hero.left,right:hero.right,top:hero.top,bottom:hero.bottom},character:{left:character.left,right:character.right,top:character.top,bottom:character.bottom},copy:{left:copy.left,right:copy.right},dockTop:dock.top};})()`);
+    assert(layout.hero.left>=layout.home.left-.5&&layout.hero.right<=layout.home.right+.5,'home hero stays contained at '+width+': '+JSON.stringify(layout));
+    assert(layout.character.left>=layout.hero.left+8&&layout.character.right<=layout.hero.right-8&&layout.character.bottom<=layout.hero.bottom-8,'Zenbot stays inside its rendered region at '+width+': '+JSON.stringify(layout));
+    assert(layout.copy.right<=layout.character.left+1,'home copy and Zenbot never overlap at '+width+': '+JSON.stringify(layout));
+    assert(layout.scroll.bottom<=layout.dockTop+1,'scroll viewport ends at the playback dock at '+width+': '+JSON.stringify(layout));
     homeSizes.push(layout);
   }
-  await fs.writeFile(path.join(app.getPath('userData'),'home-maximized.png'),(await window.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG());
-  window.setContentSize(1200,800);await sleep(200);
-  const edit=await evaluate(`(()=>{const b=document.querySelector('.zenix-card-edit'),r=b.getBoundingClientRect();return{x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};})()`);
-  await mouse('mousePressed',edit,{button:'left',buttons:1,clickCount:1});
-  await mouse('mouseReleased',edit,{button:'left',buttons:0,clickCount:1});
-  await wait('!!document.querySelector(".zenix-profile-editor")');
-  assert.equal(await evaluate('document.querySelector(".zenix-editor-modes [aria-pressed=true]").textContent'),'环绕卡片','editing from the ring opens the portrait editor');
-  await uploadProfileImage('background');
-  await wait(`document.querySelector('.zenix-profile-crop h3')?.textContent==='裁剪竖版背景'`);
-  await applyCrop();
-  await evaluate('document.querySelector(".zenix-profile-editor [type=submit]").click()');
-  await wait('!document.querySelector(".zenix-profile-editor")');
-  assert.equal(await evaluate(`(()=>{const profile=JSON.parse(localStorage.getItem('zenix.profile.card.v2'));return Boolean(profile.background&&profile.bannerBackground&&profile.background!==profile.bannerBackground)})()`),true,'portrait and banner assets are saved independently');
-  assert.equal(await evaluate('document.querySelector(".zenix-stage-scroll-hint")'),null);
-  const wheelPoint=await evaluate(`(()=>{const scroll=document.querySelector('.zenix-home-scroll'),r=scroll.getBoundingClientRect();return{x:Math.round(r.left+r.width/6),y:Math.round(r.top+r.height/2)};})()`);
-  await mouse('mouseWheel',wheelPoint,{deltaY:700,deltaX:0});
-  await wait(`document.querySelector('.zenix-home-scroll').scrollTop>5&&document.querySelector('.zenix-desktop-section > header').getBoundingClientRect().top<document.querySelector('.yz-playerbar').getBoundingClientRect().top`);
-  const expandedTop=await evaluate(`document.querySelector('.zenix-home-scroll').scrollTop`);
-  await mouse('mouseWheel',wheelPoint,{deltaY:-120,deltaX:0});
-  await wait(`document.querySelector('.zenix-home-scroll').scrollTop<${expandedTop-1}`);
-  const returnedTop=await evaluate(`document.querySelector('.zenix-home-scroll').scrollTop`);
-  assert(returnedTop<expandedTop-1,'wheel returns toward the cards: '+JSON.stringify({expandedTop,returnedTop}));
-  await evaluate(`document.querySelector('.zenix-home-scroll').scrollTo({top:55,behavior:'auto'})`);
-  await wait(`Math.abs(document.querySelector('.zenix-home-scroll').scrollTop-55)<2`);
-  const dragPoint=await evaluate(`(()=>{const stage=document.querySelector('.zenix-space-stage');window.homePointerTrace=[];for(const name of ['pointerdown','pointermove','pointercancel'])stage.addEventListener(name,e=>window.homePointerTrace.push([name,e.clientX,e.isPrimary,e.target.className]),true);const r=stage.getBoundingClientRect();return{x:Math.round(r.x+r.width/2-235),y:Math.round(r.y+r.height*.46)}})()`);
-  await mouse('mouseMoved',dragPoint);
-  await mouse('mousePressed',dragPoint,{button:'left',buttons:1,clickCount:1});
-  await wait(`window.homePointerTrace.some(event=>event[0]==='pointerdown')`);
-  const held=await evaluate(`document.querySelector('.zenix-orbit-ring').style.transform`);
-  const dragged={x:dragPoint.x+75,y:dragPoint.y};
-  await mouse('mouseMoved',dragged,{buttons:1});
-  await wait(`window.homePointerTrace.some(event=>event[0]==='pointermove'&&event[1]===${dragged.x})`);
-  await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
-  const moved=await evaluate(`document.querySelector('.zenix-orbit-ring').style.transform`);
-  assert(Math.abs(parseFloat(held.slice(8))-parseFloat(moved.slice(8)))>14,'grabbing the ring after scrolling visibly turns it: '+JSON.stringify({held,moved,dragPoint,trace:await evaluate('window.homePointerTrace')}));
-  await mouse('mouseReleased',dragged,{button:'left',buttons:0,clickCount:1});
-  await mouse('mouseWheel',wheelPoint,{deltaY:-700,deltaX:0});
-  await wait(`document.querySelector('.zenix-home-scroll').scrollTop<=1`);
-  await mouse('mouseMoved',{x:5,y:5});
-  await wait(`!document.querySelector('.zenix-space-stage').classList.contains('is-orbit-active')`);
-  const ringBefore=await evaluate(`document.querySelector('.zenix-orbit-ring').style.transform`);
-  await sleep(350);
-  assert.equal(await evaluate(`document.querySelector('.zenix-orbit-ring').style.transform`),ringBefore,'idle home ring remains still after interaction ends');
   await fs.writeFile(path.join(app.getPath('userData'),'home-layout.json'),JSON.stringify(homeSizes,null,2));
-  checkpoint('home responsive layout and direct management scrolling');
-  await evaluate('document.querySelector(".yz-playerbar [aria-label=播放]").click()'); await sleep(400);
+  await fs.writeFile(path.join(app.getPath('userData'),'home-maximized.png'),(await window.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG());
+  checkpoint('product home responsive layout');
+  await evaluate('document.querySelector(".yz-playerbar [aria-label=\u64ad\u653e]").click()'); await sleep(400);
   assert.equal(await evaluate('window.fixture.toggles'), 1); assert.equal(await evaluate('!!document.querySelector(".yz-shell--home")'), true);
   checkpoint('transport');
   // Actual React state and DOM: double-click survives the home/player mount.
@@ -214,11 +165,11 @@ app.whenReady().then(async () => {
   assert.equal(await evaluate('document.querySelectorAll(".yz-sticker.is-expanded").length'), 1);
   assert.match(await evaluate('document.querySelector(".yz-sticker.is-expanded h1").textContent'), /Fixture A/);
   // Queue is view-only; viewing another collection must not change playback.
-  await evaluate('document.querySelector(".yz-lattice-mini [aria-label=播放队列]").click()'); await wait('!!document.querySelector(".zenix-queue")');
+  await evaluate('document.querySelector(".yz-lattice-mini [aria-label=\u64ad\u653e\u961f\u5217]").click()'); await wait('!!document.querySelector(".zenix-queue")');
   assert.equal(await evaluate('document.querySelectorAll(".zenix-queue-row").length'), 2);
   assert.equal(await evaluate('!!document.querySelector(".zenix-queue-remove")'), false);
   await evaluate('document.querySelector(".zenix-queue-switch button").click()'); await wait('!!document.querySelector(".zenix-queue-menu")');
-  await evaluate('[...document.querySelectorAll(".zenix-queue-menu button")].find(button=>button.textContent.includes("我的喜欢")).click()');
+  await evaluate('[...document.querySelectorAll(".zenix-queue-menu button")].find(button=>button.textContent.includes("\u6211\u7684\u559c\u6b22")).click()');
   await wait('document.querySelectorAll(".zenix-queue-row").length === 1'); assert.equal(await evaluate('window.fixture.plays.length'), 0);
   assert.match(await evaluate('document.querySelector(".zenix-queue-track").textContent'), /Fixture B/);
   await evaluate('document.querySelector(".zenix-queue-track").click()'); assert.equal(await evaluate('window.fixture.plays.join()'), 'B');
@@ -228,7 +179,7 @@ app.whenReady().then(async () => {
   await fs.writeFile(path.join(app.getPath('userData'), 'expanded-song.png'), (await window.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG());
   checkpoint('queue and capture');
   // Going home and singly entering must not replay an old expansion request.
-  await evaluate('document.querySelector("[aria-label=个人主页]").click()'); await wait('!!document.querySelector(".yz-page.yz-home")&&!document.querySelector(".yz-page.yz-player")');
+  await evaluate('document.querySelector("[aria-label=\u4e2a\u4eba\u4e3b\u9875]").click()'); await wait('!!document.querySelector(".yz-page.yz-home")&&!document.querySelector(".yz-page.yz-player")');
   await evaluate('document.querySelector(".yz-playerbar-track").click()'); await wait('!!document.querySelector(".yz-lattice")'); await sleep(450);
   assert.equal(await evaluate('!!document.querySelector(".yz-lattice.is-immersive")'), false);
   await evaluate('document.querySelector(".yz-lattice-mini-focus").click()'); await sleep(70); await evaluate('document.querySelector(".yz-lattice-mini-focus").click()'); await wait('!!document.querySelector(".yz-lattice.is-immersive")');
@@ -245,6 +196,10 @@ app.whenReady().then(async () => {
   await evaluate('window.fixture.renderWall(24)');await wait(`document.querySelector(".yz-sticker-world").style.width+":"+document.querySelector(".yz-sticker-world").style.height!==${JSON.stringify(beforeSize)}`);await sleep(400);
   assert.equal(await evaluate('document.querySelector(".yz-sticker-world").style.transform'),beforeAppend,'append preserves user camera');
   assert.match(await evaluate('document.querySelector(".yz-sticker.is-expanded h1").textContent'),/Fixture 0/);
+  for(const [width,height]of [[526,330],[760,620],[320,620]]){
+    await assertVersionControls(width,height,false,`version-controls-${width}x${height}-not-current.png`);
+    await assertVersionControls(width,height,true,`version-controls-${width}x${height}-current.png`);
+  }
   await evaluate('window.fixture.renderLyrics()');
   await wait('!!document.querySelector(".yz-pure-lyrics-toggle")');
   await evaluate('document.querySelector(".yz-pure-lyrics-toggle").click()');

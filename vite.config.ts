@@ -5,7 +5,6 @@ import { renameSync } from 'node:fs';
 function vendorChunks(id: string): string | undefined {
   if (id.includes('node_modules')) {
     if (id.includes('lottie-web')) return 'vendor-lottie';
-    if (id.includes('@paper-design/shaders')) return 'vendor-shaders';
     if (id.includes('framer-motion')) return 'vendor-motion';
     if (id.includes('lucide-react')) return 'vendor-icons';
     if (id.includes('react-dom') || id.includes('/react/') || id.includes('\\react\\') || id.includes('scheduler')) return 'vendor-react';

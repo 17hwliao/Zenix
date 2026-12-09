@@ -5,6 +5,8 @@ import { KaraokeLanRateLimiter, KaraokeLanReconnectPolicy } from './protocol';
 import { KaraokeLanSnapshotConsumer } from './snapshot';
 import { KARAOKE_LAN_LIMITS, type KaraokeLanAuthorization, type KaraokeLanEnvelope, type KaraokeLanResult } from './types';
 import { createKaraokeRoomNetwork, type KaraokeRoomNetwork, type KaraokeSocketEvent } from './network';
+import {validateReference,withScoreProfile,type ReferencePackage} from '../reference';
+import type {ScoreProfileId} from '../lyrics-score';
 import {
   createKaraokeHandshakeKey, KaraokeSecureChannel, makeKaraokeChallenge,
   parseKaraokeAddress, validKaraokeEndpoint, type KaraokeHandshakeKey,
@@ -24,6 +26,8 @@ interface JoinForm {
 }
 
 export interface KaraokeTransportState {
+  references?:Readonly<Record<string,ReferencePackage>>;
+  scoreProfile?:ScoreProfileId;
   phase: 'idle' | 'opening' | 'waiting' | 'connected' | 'reconnecting' | 'rejected' | 'closed' | 'failed';
   room?: KaraokeRoomState;
   memberId?: string;
@@ -78,11 +82,11 @@ interface Host {
   attempts: KaraokeLanRateLimiter;
 }
 
-const INITIAL: KaraokeTransportState = { phase: 'idle', requests: [], clockOffsetMs: 0, pendingScoreCount: 0, unsubmittedScoreCount: 0 };
+const INITIAL: KaraokeTransportState = { phase: 'idle', references:{},requests: [], clockOffsetMs: 0, pendingScoreCount: 0, unsubmittedScoreCount: 0 };
 const MAX_PENDING_LINES = 128;
 const HANDSHAKE_TIMEOUT = 8_000;
 const APPROVAL_TIMEOUT = 120_000;
-const CHILD_EVENTS = new Set(['member.ready', 'queue.add', 'queue.remove', 'score.line']);
+const CHILD_EVENTS = new Set(['member.ready', 'reference.ready', 'queue.add', 'queue.remove', 'score.line']);
 let guestSequence = 0;
 
 function peerFor(id: string, address: string): Peer {
@@ -119,6 +123,10 @@ function unwrap<T>(value: KaraokeLanResult<T>): T {
 }
 
 export class KaraokeRoomTransport {
+  private selectedScoreProfile:ScoreProfileId='pitch-coverage-v2';
+  private profileRevision=0;
+  private referencePreparation=new AbortController();
+  private referenceParts?:{itemId:string;id:string;parts:string[];total:number;at:number};
   private snapshot: KaraokeTransportState = INITIAL;
   private readonly listeners = new Set<(state: KaraokeTransportState) => void>();
   private readonly network: KaraokeRoomNetwork;
@@ -134,6 +142,42 @@ export class KaraokeRoomTransport {
   }
 
   get state(): KaraokeTransportState { return this.snapshot; }
+  async setScoreProfile(profile:ScoreProfileId){
+    const host=this.host;if(!host||!['lobby','results'].includes(host.engine.state.status))return;
+    const revision=++this.profileRevision;
+    try{
+      const prepared=[];
+      for(const item of host.engine.state.queue.filter(item=>item.state==='queued')){
+        const reference=this.state.references?.[item.id];if(reference)prepared.push({itemId:item.id,reference:await withScoreProfile(reference,profile)});
+      }
+      if(profile==='lyrics-v2'&&prepared.length){
+        const {prepareLyrics}=await import('../lyric-capture'),{lyricLanguage}=await import('../lyrics-score');
+        const languages=new Set(prepared.map(({reference})=>lyricLanguage(reference.lines.map(line=>line.text).join(' '))));
+        for(const language of languages)await prepareLyrics(this.mobile,language,this.referencePreparation.signal);
+      }
+      if(this.host!==host||revision!==this.profileRevision||!['lobby','results'].includes(host.engine.state.status))return;
+      this.selectedScoreProfile=profile;this.update({scoreProfile:profile});
+      for(const {itemId,reference} of prepared)await this.publishReference(itemId,reference);
+    }catch(error){this.report(error);}
+  }
+  async publishReference(itemId:string,reference:ReferencePackage):Promise<void>{
+    const host=this.host;if(!host)throw Error('只有房主可以准备音高表');
+    const checked=await withScoreProfile(await validateReference(reference),this.selectedScoreProfile);if(this.host!==host)return;
+    if(checked.profile==='lyrics-v2'){
+      const {prepareLyrics}=await import('../lyric-capture'),{lyricLanguage}=await import('../lyrics-score');
+      await prepareLyrics(this.mobile,lyricLanguage(checked.lines.map(line=>line.text).join(' ')),this.referencePreparation.signal);
+    }
+    if(this.host!==host||this.selectedScoreProfile!==checked.profile)return;
+    unwrap(await host.engine.prepareReference(host.authorization,itemId,checked,Date.now()));
+    if(this.host!==host)return;
+    this.update({references:{...this.state.references,[itemId]:checked}});
+    await Promise.all([...host.peers.values()].filter(peer=>peer.authorization).map(peer=>this.sendReference(peer,itemId,checked)));
+  }
+  private async sendReference(peer:Peer,itemId:string,reference:ReferencePackage){
+    const data=JSON.stringify(reference),size=18000,total=Math.ceil(data.length/size);
+    if(total>128)throw Error('音高参考包过大');
+    for(let index=0;index<total;index++)await this.sendSecure(peer,{op:'reference',itemId,id:reference.id,index,total,data:data.slice(index*size,(index+1)*size)});
+  }
 
   subscribe(listener: (state: KaraokeTransportState) => void): () => void {
     this.listeners.add(listener);
@@ -165,7 +209,7 @@ export class KaraokeRoomTransport {
   }
 
   async create(input: { displayName: string; password?: string }): Promise<void> {
-    if (this.mobile) return;
+    this.selectedScoreProfile='pitch-coverage-v2';
     const operation = ++this.operation;
     await this.closeActive();
     if (operation !== this.operation) return;
@@ -178,7 +222,10 @@ export class KaraokeRoomTransport {
         hostId: crypto.randomUUID(), hostDisplayName: input.displayName,
         joinPassword: input.password, nowMs: Date.now(),
       }));
+      engine.enforceReferenceScoring();
       const started = unwrap(engine.start(Date.now()));
+      unwrap(engine.assignSide(started.authorization,started.authorization.memberId,'blue',Date.now()));
+      unwrap(engine.handleClientEvent(started.authorization,{type:'member.ready',ready:false},Date.now()));
       const host: Host = { engine, authorization: started.authorization, key, peers: new Map(), authorizations: new Map(), attempts: new KaraokeLanRateLimiter(8) };
       this.host = host;
       const endpoints = await this.network.invoke<string[]>({ action: 'listen' });
@@ -369,6 +416,7 @@ export class KaraokeRoomTransport {
     peer.unsubscribe = unwrap(host.engine.subscribe(authorization, envelope => {
       void this.sendSecure(peer, { op: 'snapshot', envelope }).catch(() => this.dropHostPeer(host, peer));
     }, Date.now()));
+    for(const [itemId,reference] of Object.entries(this.state.references??{}))await this.sendReference(peer,itemId,reference);
     this.refreshHost(host);
   }
 
@@ -407,7 +455,12 @@ export class KaraokeRoomTransport {
     this.releasePeer(peer);
     if (this.host === host && host.engine.status === 'started') {
       if (peer.pendingId) host.engine.rejectJoin(host.authorization, peer.pendingId, Date.now());
-      if (peer.authorization) host.engine.disconnect(peer.authorization, Date.now());
+      if (peer.authorization) {
+        host.engine.disconnect(peer.authorization, Date.now());
+        const state=host.engine.state;
+        if(state.status==='singing'&&state.queue.find(item=>item.id===state.currentItemId)?.singerIds.includes(peer.authorization.memberId))
+          host.engine.pause(host.authorization,Date.now());
+      }
       this.refreshHost(host);
     }
   }
@@ -455,6 +508,25 @@ export class KaraokeRoomTransport {
     const now = Date.now();
     guest.lastResponse = now;
     switch (message.op) {
+      case 'reference': {
+        const itemId=readText(message.itemId,256),id=readText(message.id,64),part=readText(message.data,18000);
+        const index=message.index,total=message.total;
+        if(!/^[a-f0-9]{64}$/.test(id)||!Number.isSafeInteger(index)||!Number.isSafeInteger(total)||
+          Number(total)<1||Number(total)>128||Number(index)<0||Number(index)>=Number(total))throw Error('音高分包无效');
+        if(index===0)this.referenceParts={itemId,id,parts:[],total:Number(total),at:now};
+        const pending=this.referenceParts;
+        if(!pending||pending.id!==id||pending.itemId!==itemId||pending.parts.length!==index||pending.total!==total||now-pending.at>120000)
+          throw Error('音高分包顺序或归属无效');
+        pending.parts.push(part);
+        if(pending.parts.length===total){
+          this.referenceParts=undefined;
+          const reference=await validateReference(JSON.parse(pending.parts.join('')));
+          if(this.guest!==guest||guest.peer!==peer||peer.cancelled)return;
+          if(reference.id!==id)throw Error('音高包校验失败');
+          this.update({references:{...this.state.references,[itemId]:reference},scoreProfile:reference.profile});
+        }
+        return;
+      }
       case 'waiting':
         clearTimeout(peer.timeout);
         peer.timeout = setTimeout(() => this.loseGuest(guest, peer, 'APPROVAL_TIMEOUT'), APPROVAL_TIMEOUT);
@@ -657,7 +729,10 @@ export class KaraokeRoomTransport {
   }
 
   assignSide(id: string, side: KaraokeSide) { this.hostAction((host, now) => host.engine.assignSide(host.authorization, id, side, now)); }
-  start(itemId: string) { this.hostAction((host, now) => host.engine.startQueueItem(host.authorization, itemId, now, 3000)); }
+  start(itemId: string) {
+    if(this.state.references?.[itemId]?.profile!==this.selectedScoreProfile){this.report(failure('INVALID_TRANSITION','本曲评分规则尚未准备完成，请重试准备后开始'));return;}
+    this.hostAction((host, now) => host.engine.startQueueItem(host.authorization, itemId, now, 3000));
+  }
   pause() { this.hostAction((host, now) => host.engine.pause(host.authorization, now)); }
   resume() { this.hostAction((host, now) => host.engine.resume(host.authorization, now)); }
   skip() { this.hostAction((host, now) => host.engine.skipCurrent(host.authorization, now)); }
@@ -703,6 +778,8 @@ export class KaraokeRoomTransport {
   }
 
   private async disposeActive() {
+    this.referencePreparation.abort();this.referencePreparation=new AbortController();
+    this.referenceParts=undefined;
     const host = this.host;
     const guest = this.guest;
     this.host = undefined;

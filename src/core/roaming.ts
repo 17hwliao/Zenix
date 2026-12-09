@@ -1,5 +1,5 @@
 import {readSpace,rules,type RoamPreferences} from '../features/space/state';
-import type { PersonalState, RoamingStatus, Track, InstalledSource } from './types';
+import type { PersonalState, RoamingStatus, Track, InstalledSource, RoamingPrepareProgress } from './types';
 import { player, type PlaybackLifecycle } from './player';
 import { RoamingStore } from './roamingStore';
 import {RoamingHistory} from './roamingHistory';
@@ -7,6 +7,9 @@ import { sourceRequest, sourceDeadline } from './sourceDeadline';
 import { createState, queries, rank, consume, identity, feedback, prune, type RoamingState, type RoamingReason } from './roamingEngine';
 
 const emptyPersonal: PersonalState = { liked: [], favorites: [], history: [], playlists: [] };
+const PREFETCH_BUDGET_MS=90_000;
+const PREFETCH_CANDIDATE_MS=60_000;
+const PREFETCH_YIELD_RETRY_MS=3_000;
 /** Small candidate pool and a persistent recording ledger; no recommendation service. */
 class RoamingController {
   private learning = createState();
@@ -36,6 +39,94 @@ class RoamingController {
   private completed = new Set<string>();
   private session?: { track: Track; seconds: number; clock: number; audible: boolean };
   private previousRepeat = player.snapshot.repeat;
+  private preparedNext?:Track;
+  private preparingNext?:AbortController;
+  private preparingTrack?:Track;
+  private prefetchJob?:Promise<void>;
+  private prefetchRetry?:ReturnType<typeof setTimeout>;
+  private completedCurrent=false;
+  private prefetchGeneration=-1;
+  private waitingNext=false;
+  private activePrepareRequestId='';
+  private stopRoamingProgress?:()=>void;
+  private resetPreload(){this.preparingNext?.abort();this.preparingNext=undefined;this.preparingTrack=undefined;this.preparedNext=undefined;this.prefetchJob=undefined;this.activePrepareRequestId='';if(this.prefetchRetry!==undefined)clearTimeout(this.prefetchRetry);this.prefetchRetry=undefined;this.waitingNext=false;this.completedCurrent=false;}
+  private handoffIfReady(){
+    if(this.status.active&&this.waitingNext&&this.completedCurrent&&this.preparedNext&&!this.advancing&&player.snapshot.playing&&player.snapshot.repeat!=='one')void this.advance('ended');
+  }
+  private progressMessage(progress:RoamingPrepareProgress):string{
+    if(progress.phase==='cache')return '正在检查下一首的完整本地缓存';
+    if(progress.phase==='search')return '正在查找下一首的同一录音';
+    if(progress.phase==='resolve')return '正在解析下一首的可用音频';
+    if(progress.phase==='verify')return '正在校验下一首的完整缓存';
+    if(progress.total&&progress.total>0){
+      const percent=Math.max(1,Math.min(99,Math.round((progress.received||0)/progress.total*100)));
+      return `正在准备下一首音频 ${percent}%`;
+    }
+    return '正在准备下一首音频';
+  }
+  private prefetchNext():void{
+    const prepare=window.yzqxy?.sources.prepareRoaming;
+    if(!prepare||!this.status.active||this.prefetchJob||this.preparedNext||this.prefetchRetry!==undefined)return;
+    clearTimeout(this.prefetchRetry);this.prefetchRetry=undefined;
+    const generation=this.generation,controller=new AbortController();this.preparingNext=controller;
+    const parent=this.abort?.signal,abort=()=>controller.abort();parent?.addEventListener('abort',abort,{once:true});
+    if(parent?.aborted)controller.abort();
+    let loaded=false,yielded=false;
+    const startedAt=performance.now();
+    const remaining=()=>Math.max(1,PREFETCH_BUDGET_MS-(performance.now()-startedAt));
+    const task=(async()=>{
+      while(this.status.active&&generation===this.generation&&!controller.signal.aborted){
+        if(!this.pending.length&&!this.replay.next(player.snapshot.track?.id))await this.fill(true);
+        controller.signal.throwIfAborted();if(generation!==this.generation)return;
+        this.pending=this.rankCandidates(this.pending);
+        const candidate=this.replay.next(player.snapshot.track?.id)||this.pending.shift();if(!candidate)return;
+        this.preparingTrack=candidate;
+        const key=identity(candidate),previousSeen=this.learning.seen[key];
+        consume(this.learning,candidate,'played',0,candidate.duration);
+        if(!await this.persist())throw Error('无法保存漫游去重记录');
+        controller.signal.throwIfAborted();
+        try{
+          const prepared=candidate.source==='local'?candidate:await sourceRequest(id=>{
+            this.activePrepareRequestId=id;
+            return prepare(candidate,id);
+          },controller.signal,Math.min(PREFETCH_CANDIDATE_MS,remaining()));
+          if(this.preparingNext===controller)this.activePrepareRequestId='';
+          controller.signal.throwIfAborted();if(generation!==this.generation)return;
+          if(!prepared.audioUrl)throw Error('下一首完整缓存不可用');
+          loaded=true;this.preparedNext=prepared;this.wall();this.handoffIfReady();return;
+        }catch(error){
+          if(this.preparingNext===controller)this.activePrepareRequestId='';
+          controller.signal.throwIfAborted();if(generation!==this.generation)return;
+          const errorMessage=error&&typeof error==='object'&&'message' in error?String(error.message):'';
+          if(errorMessage.includes('BACKGROUND_YIELD:')){
+            if(previousSeen)this.learning.seen[key]=previousSeen;else delete this.learning.seen[key];
+            this.pending.unshift(candidate);await this.persist();yielded=true;
+            this.update({message:'前台搜索或播放优先，下一首预载稍后继续'});
+            return;
+          }
+          if(errorMessage.includes('ROAMING_PRELOAD_BLOCKED:')){
+            if(previousSeen)this.learning.seen[key]=previousSeen;else delete this.learning.seen[key];
+            this.pending.unshift(candidate);await this.persist();this.update({message:'预载暂不可用，请检查网络权限与音频缓存设置'});return;
+          }
+          consume(this.learning,candidate,'failed',0,candidate.duration);await this.persist();
+          if(remaining()<=1){
+            this.update({message:'下一首未能在限定时间内准备完成，稍后重试并优先重播当前歌曲'});
+            return;
+          }
+          this.update({message:'这个候选暂不可用，正在准备另一首'});
+        }
+      }
+    })();
+    this.prefetchJob=task;
+    void task.catch(error=>{if(generation===this.generation&&!controller.signal.aborted)this.update({message:error instanceof Error?error.message:'下一首预载暂不可用'});}).finally(()=>{
+      parent?.removeEventListener('abort',abort);
+      if(this.prefetchJob!==task)return;this.prefetchJob=undefined;this.preparingNext=undefined;this.preparingTrack=undefined;this.activePrepareRequestId='';
+      this.handoffIfReady();
+      if(this.status.active&&generation===this.generation&&!controller.signal.aborted&&!this.preparedNext){
+        if(loaded)this.prefetchNext();else this.prefetchRetry=setTimeout(()=>{this.prefetchRetry=undefined;this.completed.clear();this.prefetchNext();},yielded?PREFETCH_YIELD_RETRY_MS:15000);
+      }
+    });
+  }
   private branch?:{track:Track;keyword?:string;remaining:number;pending:Track[];cursors:Map<string,string|null>;completed:Set<string>;counted:Set<string>};
   private preferences():RoamPreferences{try{return readSpace().roaming;}catch{return rules.clean().roaming;}}
   async feature(args:Record<string,unknown>){
@@ -58,16 +149,22 @@ class RoamingController {
     return () => { this.listeners.delete(listener); };
   }
   connect(): () => void {
-    this.unlisten?.(); this.unlistenPlayer?.();
+    this.unlisten?.(); this.unlistenPlayer?.(); this.stopRoamingProgress?.();
+    this.stopRoamingProgress = window.yzqxy?.sources.onRoamingProgress?.(progress => {
+      if(!this.status.active||progress.requestId!==this.activePrepareRequestId)return;
+      this.update({message:this.progressMessage(progress)});
+    });
     this.unlisten = player.subscribeLifecycle(event => this.lifecycle(event));
     this.unlistenPlayer = player.subscribe(state => {
+      this.handoffIfReady();
       if (!this.status.active || this.advancing || state.sourceActivity || this.status.phase === 'failed' || this.status.phase === 'exhausted') return;
       const phase = state.playing ? 'playing' : 'paused';
-      if (this.status.phase !== phase) this.update({ phase, message: state.playing ? '正在漫游，继续发现新音乐' : '漫游已暂停，播放后继续' });
+      if (this.status.phase !== phase) this.update({ phase, message: state.playing ? this.waitingNext?'重播当前歌曲，等待下一首预载完成':'正在漫游，继续发现新音乐' : '漫游已暂停，播放后继续' });
     });
     return () => {
       this.unlisten?.(); this.unlistenPlayer?.();
       this.unlisten = undefined; this.unlistenPlayer = undefined;
+      this.stopRoamingProgress?.(); this.stopRoamingProgress = undefined;
       this.stop();
     };
   }
@@ -135,8 +232,9 @@ class RoamingController {
         if(this.branch&&!this.branch.counted.has(event.track.id)){this.branch.counted.add(event.track.id);if(--this.branch.remaining<=0)this.returnBranch();}
         this.replay.record(event.track);this.wall();
         this.consecutiveFailures = 0;
-        this.update({ phase: 'playing', message: '正在漫游，继续发现新音乐' });
+        this.update({ phase: 'playing', message: this.waitingNext?'重播当前歌曲，等待下一首预载完成':'正在漫游，继续发现新音乐' });
         if (this.pending.length < 5) void this.fill().catch(() => {});
+        this.prefetchNext();this.handoffIfReady();
       }
       return;
     }
@@ -154,6 +252,7 @@ class RoamingController {
       await player.play(); return;
     }
     this.finish('played');
+    this.resetPreload();
     this.generation += 1;
     this.abort?.abort(); this.abort = new AbortController();
     this.advancing = false; this.filling = undefined; this.failureQueued = false;
@@ -189,6 +288,7 @@ class RoamingController {
     }
   }
   stop(manual = false): void {
+    this.resetPreload();
     this.generation += 1; this.abort?.abort(); this.abort = undefined;
     this.filling = undefined; this.advancing = false; this.failureQueued = false;
     this.resumeAdvance = false;
@@ -203,26 +303,53 @@ class RoamingController {
     this.persist();
   }
   private wall(): void {
+    if(this.prefetchGeneration!==this.generation){this.resetPreload();this.prefetchGeneration=this.generation;}
     const current = player.snapshot.track;
-    const tracks = [...this.viewed, ...this.pending];
+    const tracks = [...new Map([...this.viewed,...(this.preparedNext?[this.preparedNext]:[]), ...this.pending].map(track=>[identity(track),track])).values()];
     if (current && !tracks.some(track => track.id === current.id)) tracks.unshift(current);
     this.update({ tracks: tracks.slice(-45) });
-    player.syncRoamingQueue([...this.replay.after(current?.id),...this.pending],this.replay.before(current?.id));
+    player.syncRoamingQueue([...new Map([...this.replay.after(current?.id),...(this.preparedNext?[this.preparedNext]:[]),...this.pending].map(track=>[track.id,track])).values()],this.replay.before(current?.id));
+    if(this.status.active&&player.snapshot.playing)void Promise.resolve().then(()=>this.prefetchNext());
+  }
+  private preemptSelection():void{
+    this.generation+=1;this.abort?.abort();this.abort=new AbortController();
+    this.resetPreload();this.prefetchGeneration=this.generation;
+    this.advancing=false;this.filling=undefined;this.failureQueued=false;this.resumeAdvance=false;
+    player.pause(true);
   }
   async playCandidate(track: Track): Promise<void> {
     if (!this.status.active) { await player.playTrack(track); return; }
     if (track.id === player.snapshot.track?.id) { player.toggle(); return; }
     // Explicitly revisiting a visible poster is allowed; automatic delivery remains unique.
     const allowed = this.replay.get(track.id)||this.pending.find(item => item.id === track.id) || this.viewed.find(item => item.id === track.id);
-    if (!allowed || this.advancing) return;
+    if (!allowed) return;
+    if(this.advancing)this.preemptSelection();
     if(this.replay.has(allowed.id)){await this.playAgain(allowed);return;}
+    this.resetPreload();
     this.finish('skip');
     this.pending = this.pending.filter(item => identity(item) !== identity(allowed));
     await this.advance('selection', allowed);
   }
   private async advance(reason: 'start' | 'next' | 'ended' | 'failure' | 'selection', chosen?: Track): Promise<void> {
-    if (!this.status.active || this.advancing || this.status.phase === 'failed' && reason === 'failure') return;
-    if(!chosen&&(reason==='next'||reason==='ended')){const next=this.replay.next(player.snapshot.track?.id);if(next){await this.playAgain(next);return;}}
+    if (!this.status.active || this.status.phase === 'failed' && reason === 'failure') return;
+    if(this.advancing){
+      if(reason==='next'||reason==='selection')this.preemptSelection();else return;
+    }
+    if(!chosen&&(reason==='next'||reason==='ended'&&!window.yzqxy?.sources.prepareRoaming)){const next=this.replay.next(player.snapshot.track?.id);if(next){await this.playAgain(next);return;}}
+    if(window.yzqxy?.sources.prepareRoaming&&!chosen&&(reason==='ended'||reason==='next')){
+      if(this.preparedNext){
+        chosen=this.preparedNext;this.preparedNext=undefined;this.waitingNext=false;
+      }else if(reason==='ended'){
+        this.completedCurrent=true;this.waitingNext=true;
+        this.prefetchNext();
+        this.update({message:'正在预载下一首，等待期间重播当前歌曲'});
+        player.seek(0);await player.play(false,true);
+        return;
+      }else{
+        chosen=this.preparingTrack;
+        this.resetPreload();
+      }
+    }
     this.advancing = true;
     const generation = this.generation;
     if (reason === 'next' || reason === 'ended') this.finish(reason === 'ended' ? 'played' : 'skip');
@@ -246,6 +373,7 @@ class RoamingController {
       if (generation !== this.generation) return;
       this.viewed = [...this.viewed.filter(item => identity(item) !== identity(next)), next].slice(-10);
       this.session = { track: next, seconds: 0, clock: performance.now(), audible: false };
+      this.completedCurrent=false;this.waitingNext=false;
       this.update({ discovered: this.status.discovered + 1 });
       await player.playTrack(next, [next, ...this.pending], 'roaming');
       if (generation !== this.generation) return;
@@ -256,13 +384,14 @@ class RoamingController {
     } finally {
       if (generation === this.generation) {
         this.advancing = false;
+        this.prefetchNext();this.handoffIfReady();
         if (this.failureQueued && this.status.phase !== 'failed') { this.failureQueued = false; void this.advance('failure'); }
       }
     }
   }
   private async playAgain(track:Track):Promise<void>{
     if(!this.status.active)return;
-    this.finish('played');this.generation++;this.abort?.abort();this.abort=new AbortController();
+    this.resetPreload();this.finish('played');this.generation++;this.abort?.abort();this.abort=new AbortController();
     this.filling=undefined;this.failureQueued=false;this.advancing=true;this.resumeAdvance=false;
     const generation=this.generation;player.pause(true);
     this.session={track,seconds:0,clock:performance.now(),audible:false};

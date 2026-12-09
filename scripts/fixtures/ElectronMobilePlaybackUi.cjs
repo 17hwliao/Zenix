@@ -25,6 +25,35 @@ app.whenReady().then(async()=>{
     console.error('Offscreen screenshot fallback:',name,String(error));
     const captured=await window.webContents.debugger.sendCommand('Page.captureScreenshot',{format:'png'});bytes=Buffer.from(captured.data,'base64');
   }await fs.writeFile(path.join(app.getPath('userData'),name),bytes);};
+  const assertVersionToolbar=async(width,current,shotName)=>{
+    window.setContentSize(width,820);
+    await sleep(450);
+    await wait(`Math.abs(innerWidth-${width})<=2&&!!document.querySelector('.space-sticker.is-expanded .track-versions-trigger')`);
+    const layout=await evaluate(`(()=>{
+      const sticker=document.querySelector('.space-sticker.is-expanded');
+      const toolbar=sticker.querySelector('.sticker-toolbar');
+      const version=toolbar.querySelector('.track-versions-trigger');
+      const title=sticker.querySelector('.space-song');
+      const rect=element=>{const value=element.getBoundingClientRect();return{left:value.left,top:value.top,right:value.right,bottom:value.bottom,width:value.width,height:value.height};};
+      const overlap=(first,second)=>!(first.right<=second.left||second.right<=first.left||first.bottom<=second.top||second.bottom<=first.top);
+      const versionRect=rect(version),toolbarRect=rect(toolbar),stickerRect=rect(sticker),titleRect=rect(title);
+      const otherButtons=[...toolbar.querySelectorAll('button:not(.track-versions-trigger)')].map(button=>({label:button.getAttribute('aria-label')||button.textContent.trim(),rect:rect(button)})).filter(item=>item.rect.width>1&&item.rect.height>1);
+      const centerElement=document.elementFromPoint(versionRect.left+versionRect.width/2,versionRect.top+versionRect.height/2);
+      return {
+        viewport:{width:innerWidth,height:innerHeight},sticker:stickerRect,toolbar:toolbarRect,version:versionRect,title:titleRect,otherButtons,
+        textClipped:version.scrollWidth>version.clientWidth+1||version.scrollHeight>version.clientHeight+1,
+        insideSticker:versionRect.left>=stickerRect.left-.5&&versionRect.right<=stickerRect.right+.5&&versionRect.top>=stickerRect.top-.5&&versionRect.bottom<=stickerRect.bottom+.5,
+        insideViewport:versionRect.left>=-.5&&versionRect.right<=innerWidth+.5&&versionRect.top>=-.5&&versionRect.bottom<=innerHeight+.5,
+        insideToolbar:versionRect.left>=toolbarRect.left-.5&&versionRect.right<=toolbarRect.right+.5&&versionRect.top>=toolbarRect.top-.5&&versionRect.bottom<=toolbarRect.bottom+.5,
+        overlapsOther:otherButtons.some(item=>overlap(versionRect,item.rect)),
+        overlapsTitle:overlap(versionRect,titleRect),
+        centerReachable:Boolean(centerElement&&version.contains(centerElement)),
+      };
+    })()`);
+    const failed=[];for(const key of ['textClipped','overlapsOther','overlapsTitle'])if(layout[key])failed.push(key);for(const key of ['insideSticker','insideViewport','insideToolbar','centerReachable'])if(!layout[key])failed.push(key);
+    assert.deepEqual(failed,[],`mobile version controls remain readable at ${width}px (${current?'current':'not-current'}): ${JSON.stringify(layout)}`);
+    await screenshot(shotName);
+  };
   await window.loadURL(process.env.ZENIX_TEST_UI_URL);
   assert.equal(await evaluate('matchMedia("(prefers-reduced-motion: reduce)").matches'),false,'animation fixture must run with motion enabled');
   await wait('window.fixture&&document.querySelector(".mobile-mini")&&!document.querySelector(".mobile-boot")',600);
@@ -34,6 +63,16 @@ app.whenReady().then(async()=>{
   assert.equal(await evaluate('["primary","secondary","ghost","icon"].every(variant=>document.querySelector(`[data-mobile-button="${variant}"]`))'),true,'home renders the semantic mobile button variants');
   assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),true,'mobile home has no horizontal overflow');
   assert.equal(await evaluate('(()=>{const dock=document.querySelector(".mobile-nav").getBoundingClientRect(),mini=document.querySelector(".mobile-mini").getBoundingClientRect();return mini.bottom<=dock.top+1;})()'),true,'mini player does not overlap the bottom dock');
+  await wait('document.querySelector(".assistant-corner-character canvas")?.dataset.renderer==="rig"');
+  const companionOnPlayback=async selector=>evaluate(`(async()=>{await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));const character=document.querySelector('.assistant-corner-character'),canvas=character.querySelector('canvas'),feet=character.getBoundingClientRect(),media=canvas.getBoundingClientRect(),ground=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(),pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;let foot=-1;for(let y=canvas.height-1;y>=0&&foot<0;y--)for(let x=0;x<canvas.width;x++)if(pixels[(y*canvas.width+x)*4+3]>24){foot=y+1;break;}return{selector:${JSON.stringify(selector)},containerGap:ground.top-feet.bottom,footGap:foot<0?null:ground.top-(media.top+foot/canvas.height*media.height),viewportWidth:innerWidth,viewportHeight:innerHeight,left:feet.left,right:feet.right};})()`);
+  const playbackCompanion=await companionOnPlayback('.mobile-mini');
+  assert(Math.abs(playbackCompanion.containerGap)<=1,'mobile companion container stands on the mini player: '+JSON.stringify(playbackCompanion));
+  assert(playbackCompanion.footGap!==null&&playbackCompanion.footGap>=-1&&playbackCompanion.footGap<=6,'mobile companion visible feet meet the mini player: '+JSON.stringify(playbackCompanion));
+  await evaluate(`(()=>{const mini=document.querySelector('.mobile-mini');mini.dataset.testDisplay=mini.style.display;mini.style.display='none';window.dispatchEvent(new Event('resize'));return true;})()`);
+  const navigationCompanion=await companionOnPlayback('.mobile-nav');
+  assert(Math.abs(navigationCompanion.containerGap)<=1,'mobile companion falls back to navigation when playback is hidden: '+JSON.stringify(navigationCompanion));
+  await evaluate(`(()=>{const mini=document.querySelector('.mobile-mini');mini.style.display=mini.dataset.testDisplay||'';delete mini.dataset.testDisplay;window.dispatchEvent(new Event('resize'));return true;})()`);
+  await wait('Math.abs(document.querySelector(".assistant-corner-character").getBoundingClientRect().bottom-document.querySelector(".mobile-mini").getBoundingClientRect().top)<=1');
   // A catalog started from settings must not inherit the playlist the user visited earlier.
   await click('.home-collections button:nth-child(4)');
   await wait('!!document.querySelector(".mobile-sheet .list-row button:first-child")');
@@ -149,9 +188,11 @@ app.whenReady().then(async()=>{
   await wait('document.querySelector(".source-status-copy small")?.textContent.includes("等待当前阶段完成")');
   await wait('document.querySelector(".playback-details textarea")?.value.includes("等待：5 秒")');
   window.setContentSize(320,741);await sleep(120);
-  const statusGeometry=await evaluate(`(()=>{const element=document.querySelector('.mobile-source-status'),rect=element.getBoundingClientRect();return{position:getComputedStyle(element).position,top:rect.top,bottom:rect.bottom,left:rect.left,right:rect.right,width:innerWidth,height:innerHeight};})()`);
+  const statusGeometry=await evaluate(`(()=>{const element=document.querySelector('.mobile-source-status'),companion=document.querySelector('.assistant-corner-character'),rect=element.getBoundingClientRect(),feet=companion.getBoundingClientRect(),overlap=!(rect.right<=feet.left||feet.right<=rect.left||rect.bottom<=feet.top||feet.bottom<=rect.top);return{position:getComputedStyle(element).position,top:rect.top,bottom:rect.bottom,left:rect.left,right:rect.right,width:innerWidth,height:innerHeight,companion:{top:feet.top,bottom:feet.bottom,left:feet.left,right:feet.right},overlapsCompanion:overlap};})()`);
   assert.equal(statusGeometry.position,'fixed','source processing status remains in the viewport layer');
   assert(statusGeometry.top>=0&&statusGeometry.bottom<=statusGeometry.height+1&&statusGeometry.left>=0&&statusGeometry.right<=statusGeometry.width+1,'source processing status stays fully visible at 320px: '+JSON.stringify(statusGeometry));
+  assert.equal(statusGeometry.overlapsCompanion,false,'source processing status stays clear of the visible companion: '+JSON.stringify(statusGeometry));
+  await screenshot('mobile-source-status-above-companion.png');
   await click('.mobile-header [aria-label="搜索歌曲"]');await wait('!!document.querySelector(".mobile-search")');
   assert.equal(await evaluate('!!document.querySelector(".mobile-source-status")'),false,'an open search dialog owns the only interactive status surface');
   await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))`);await wait('!document.querySelector(".mobile-search")&&!!document.querySelector(".mobile-source-status")');
@@ -529,16 +570,19 @@ app.whenReady().then(async()=>{
   assert.equal(await evaluate('window.fixture.calls.filter(c=>["play","toggle","roamingPlay"].includes(c.action)).length'),beforeAnimationPlay,'focus and enlargement never control audio');
   await screenshot('mobile-sticker-restored-focus.png');
   // Consolidation keeps the poster identity/camera while a second provider arrives.
-  await evaluate(`(()=>{const base=window.fixture.state.sources[0];window.fixture.setSnapshot({sources:[{...base,id:'variantA'},{...base,id:'variantB'}]});window.fixture.search=async payload=>({items:[{id:'variant-'+payload.id,title:'银河',artist:'测试歌手',album:'专辑',duration:120,source:'custom',providerId:payload.id,remoteId:'fixture-remote',audioUrl:'',path:''},{id:'live-'+payload.id,title:'银河 (Live)',artist:'测试歌手',duration:122,source:'custom',providerId:payload.id,remoteId:'live-remote',audioUrl:'',path:''}],nextCursor:''});})()`);
+  await evaluate(`(()=>{const base=window.fixture.state.sources[0],providers=['variantA','variantB','variantC','variantD'];window.fixture.setSnapshot({sources:[{...base,id:'variantA'},{...base,id:'variantB'}]});window.fixture.search=async()=>({items:providers.flatMap(provider=>[{id:'variant-'+provider,title:'银河 · 这是一首用于验证四个版本与来源的长标题',artist:'测试歌手',album:'专辑',duration:120,source:'custom',providerId:provider,remoteId:'fixture-remote',audioUrl:'',path:''},{id:'live-'+provider,title:'银河 (Live) · 超长版本说明',artist:'测试歌手',duration:122,source:'custom',providerId:provider,remoteId:'live-remote',audioUrl:'',path:''}]),nextCursor:''});})()`);
   await submit('Variant contract');await wait(`document.querySelector('.space-sticker[data-song-id=variant-variantA] .sticker-toolbar [aria-label="版本与来源"]')`);await sleep(700);
+  for(const width of [320,360])await assertVersionToolbar(width,false,`mobile-version-controls-${width}-not-current.png`);
   const playbackBeforeVariant=await evaluate('window.fixture.calls.filter(c=>c.action==="play"||c.action==="toggle").length');
   assert.equal(await evaluate('document.querySelectorAll(".space-sticker").length'),2,'original and live keep separate posters');
+  assert.equal(await evaluate('document.querySelector(".space-sticker.is-expanded .track-versions-trigger").textContent'),'版本与来源 (4)','the expanded group exposes all four providers');
   const focusBeforeVariant=await evaluate('document.querySelector(".space-plane").style.transform');
-  await click('.sticker-toolbar [aria-label="版本与来源"]');await wait('document.querySelectorAll(".version-options button").length===2');
+  await click('.sticker-toolbar [aria-label="版本与来源"]');await wait('document.querySelectorAll(".version-options button").length===4');
   await click('.version-options button:nth-child(2)');assert.equal(await evaluate('window.fixture.calls.filter(c=>c.action==="play"||c.action==="toggle").length'),playbackBeforeVariant,'choosing source never changes playback');
   await click('[aria-label="关闭版本与来源"]');assert.equal(await evaluate('document.querySelector(".space-plane").style.transform'),focusBeforeVariant,'source chooser preserves collage camera');
-  await click('.sticker-toolbar [aria-label="播放 银河"]');
+  await click('.sticker-toolbar [aria-label^="播放 银河"]');
   assert.equal(await evaluate('window.fixture.state.playback.track.providerId'),'variantB');assert.equal(await evaluate('window.fixture.state.playback.track.preferredPlaybackProviderId'),'variantB');assert.equal(await evaluate('window.fixture.state.playback.queue.length'),2,'selected source replaces the corresponding queue entry only');
+  for(const width of [320,360])await assertVersionToolbar(width,true,`mobile-version-controls-${width}-current.png`);
   // Reduced-motion preferences still allow immediate opening and closing.
   if(!window.webContents.debugger.isAttached())window.webContents.debugger.attach('1.3');
   await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});

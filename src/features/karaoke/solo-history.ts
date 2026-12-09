@@ -1,5 +1,6 @@
 import type {Track} from '../../core/types';
 import type {SoloResult} from './solo-score';
+import type {KaraokeLyricLine} from './contracts';
 
 export interface PracticeRecord {
   id: string;
@@ -7,14 +8,17 @@ export interface PracticeRecord {
   artist: string;
   at: number;
   result: SoloResult;
+  lineTexts?: Record<number,string>;
 }
 
 const numericScore = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100;
-function readablePractice(value: unknown): value is PracticeRecord {
+export function readablePractice(value: unknown): value is PracticeRecord {
   if (!value || typeof value !== 'object') return false;
   const item = value as PracticeRecord;
   const result = item.result;
   return typeof item.id === 'string' && typeof item.title === 'string' && Number.isFinite(item.at) && !!result
+    && (item.lineTexts === undefined || (!!item.lineTexts && typeof item.lineTexts === 'object' && !Array.isArray(item.lineTexts)
+      && Object.entries(item.lineTexts).every(([key,text]) => /^(0|[1-9]\d*)$/.test(key) && Number.isSafeInteger(Number(key)) && typeof text === 'string' && text.length <= 160)))
     && numericScore(result.total) && numericScore(result.pitch) && numericScore(result.rhythm) && numericScore(result.coverage)
     && Array.isArray(result.lines) && result.lines.every(row => row && Number.isInteger(row.lineIndex) && numericScore(row.total)
       && Array.isArray(row.feedback) && row.feedback.every((text: unknown) => typeof text === 'string'))
@@ -38,8 +42,10 @@ function openHistory(): Promise<IDBDatabase> {
   });
 }
 
-export function practiceRecord(track: Track, result: SoloResult): PracticeRecord {
-  return {id:crypto.randomUUID(),title:track.title.slice(0,240),artist:track.artist.slice(0,200),at:Date.now(),result};
+export function practiceRecord(track: Track, result: SoloResult, lines?: readonly KaraokeLyricLine[]): PracticeRecord {
+  const texts = new Map(lines?.map(line=>[line.index,line.text]));
+  const lineTexts = lines ? Object.fromEntries(result.lines.filter(line=>texts.has(line.lineIndex)).map(line=>[line.lineIndex,texts.get(line.lineIndex)!.slice(0,160)])) : undefined;
+  return {id:crypto.randomUUID(),title:track.title.slice(0,240),artist:track.artist.slice(0,200),at:Date.now(),result,...(lineTexts ? {lineTexts} : {})};
 }
 
 export async function savePractice(record: PracticeRecord): Promise<void> {

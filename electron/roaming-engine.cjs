@@ -69,30 +69,69 @@ var zenixRoaming = (function () {
     result.sort(function (a, b) { return b.score - a.score; });
     return result.slice(0, 120);
   }
+  function coartists(seeds, personal, state) {
+    var anchors = {}, neighbours = {}, core = {}, p = personal || {};
+    list(p.history).forEach(function (entry) { if (entry.track) core[identity(entry.track)] = true; });
+    list(p.liked).concat(list(p.favorites)).forEach(function (track) { core[identity(track)] = true; });
+    state.seedTracks.forEach(function (entry) { if (entry.track) core[identity(entry.track)] = true; });
+    seeds.forEach(function (seed) {
+      if (seed.score < 4 || !own.call(core, identity(seed.track))) return;
+      artists(seed.track).forEach(function (artist) { anchors[artist.key] = Math.max(number(anchors[artist.key]), seed.score); });
+    });
+    list(personal && personal.playlists).forEach(function (playlist) {
+      var names = {}, weight = 0;
+      list(playlist.tracks).forEach(function (track) {
+        artists(track).forEach(function (artist) {
+          names[artist.key] = artist;
+          if (own.call(anchors, artist.key)) weight = Math.max(weight, anchors[artist.key]);
+        });
+      });
+      if (!weight) return;
+      Object.keys(names).forEach(function (key) {
+        if (own.call(anchors, key)) return;
+        if (!own.call(neighbours, key)) neighbours[key] = { name: names[key].name, score: 0 };
+        neighbours[key].score += Math.min(8, weight) * 0.45;
+      });
+    });
+    return neighbours;
+  }
   function queries(state, personal, now) {
     state = prepare(state); now = number(now) || Date.now();
     var pool = [], keys = {};
-    function add(key, keyword, score) {
+    function add(key, keyword, score, artistKey) {
       if (!keyword || keyword.length > 150) return;
       if (own.call(keys, key)) { pool[keys[key]].score += score; return; }
-      keys[key] = pool.length; pool.push({ key: key, keyword: keyword, score: score });
+      keys[key] = pool.length; pool.push({ key: key, keyword: keyword, score: score, artistKey: artistKey });
     }
-    seedItems(state, personal, now).forEach(function (item) {
+    var seeds = seedItems(state, personal, now), neighbours = coartists(seeds, personal, state);
+    seeds.forEach(function (item) {
       var names = artists(item.track);
       names.forEach(function (artist) {
         var affinity = state.artistAffinity[artist.key];
-        add('artist:' + artist.key, artist.name, Math.max(0.1, item.score + (affinity ? decay(affinity.score, affinity.updatedAt, now) : 0)));
+        add('artist:' + artist.key, artist.name, Math.max(0.1, item.score + (affinity ? decay(affinity.score, affinity.updatedAt, now) : 0)), artist.key);
       });
       var album = String(item.track.album || '').replace(/^\s+|\s+$/g, '');
-      if (album && !/^(未知专辑|unknown|single|单曲)$/i.test(album)) add('album:' + names[0].key + ':' + normal(album), names[0].name + ' ' + album, item.score * 0.6);
+      if (album && !/^(未知专辑|unknown|single|单曲)$/i.test(album)) add('album:' + names[0].key + ':' + normal(album), names[0].name + ' ' + album, item.score * 0.6, names[0].key);
     });
+    Object.keys(neighbours).forEach(function (key) { add('coartist:' + key, neighbours[key].name, neighbours[key].score, key); });
     pool.forEach(function (query) {
       var usage = state.queryUsage[query.key] || {};
       // Less-used seeds get a turn before endlessly paging one favourite artist.
-      query.priority = query.score / (1 + number(usage.count) * 0.7) - (now - number(usage.lastAt) < 15000 ? 3 : 0);
+      var recent = state.recentArtists.slice(-5), position = recent.lastIndexOf(query.artistKey);
+      var cooling = position < 0 ? 1 : position === recent.length - 1 ? 0.2 : 0.45;
+      query.priority = query.score * cooling / (1 + number(usage.count) * 0.7) - (now - number(usage.lastAt) < 15000 ? 3 : 0);
     });
     pool.sort(function (a, b) { return b.priority - a.priority || (a.key < b.key ? -1 : 1); });
-    var selected = pool.slice(0, 12).map(function (query) {
+    // Reserve up to two discovery slots so a large core cannot starve neighbours.
+    var discovery = pool.filter(function (query) { return query.key.indexOf('coartist:') === 0; }).slice(0, 2);
+    var chosen = [], keywords = {};
+    function select(query) {
+      var keyword = normal(query.keyword);
+      if (chosen.length < 12 && !own.call(keywords, keyword)) { keywords[keyword] = true; chosen.push(query); }
+    }
+    discovery.forEach(select); pool.forEach(select);
+    chosen.sort(function (a, b) { return b.priority - a.priority || (a.key < b.key ? -1 : 1); });
+    var selected = chosen.map(function (query) {
       var usage = state.queryUsage[query.key] || { count: 0, lastAt: 0 };
       state.queryUsage[query.key] = { count: number(usage.count) + 1, lastAt: now };
       return { key: query.key, keyword: query.keyword };
@@ -104,7 +143,8 @@ var zenixRoaming = (function () {
     state = prepare(state); now = number(now) || Date.now();
     var excluded = {}, knownArtists = {}, affinity = {}, unique = {}, ranked = [];
     list(personal && personal.history).forEach(function (entry) { if (entry.track) excluded[identity(entry.track)] = true; });
-    seedItems(state, personal, now).forEach(function (seed) {
+    var seeds = seedItems(state, personal, now), neighbours = coartists(seeds, personal, state);
+    seeds.forEach(function (seed) {
       artists(seed.track).forEach(function (artist) {
         knownArtists[artist.key] = true; affinity[artist.key] = number(affinity[artist.key]) + seed.score;
       });
@@ -128,6 +168,7 @@ var zenixRoaming = (function () {
       var record = state.feedback[key];
       var score = Math.log(1 + Math.max(0, match)) * 3 + Math.max(-8, Math.min(8, learned)) + (record ? decay(record.score, record.updatedAt, now) : 0);
       score += familiar ? 1 : 3; // Unknown neighbours are useful discoveries, not excluded.
+      if (names.some(function (artist) { return own.call(neighbours, artist.key); })) score += 1.2;
       score += (parseInt(key.slice(-8), 16) % 997) / 997 * 1.5;
       var item = { track: track, names: names, score: score };
       unique[key] = item; ranked.push(item);

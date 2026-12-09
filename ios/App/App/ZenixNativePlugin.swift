@@ -78,6 +78,7 @@ public final class ZenixNativePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPic
                                     guard let address = URL(string: origin), ["http", "https"].contains(address.scheme ?? ""), address.host != nil, address.user == nil, address.password == nil else { throw failure("分享源地址无效") }
                                 }
                                 value = try sources.preview(args["text"] as? String ?? "", origin: origin, kind: localSource ? "file" : "url")
+                            case "cancelImport": sources.cancelImport(args["token"] as? String ?? ""); value = true
                             case "install": value = try sources.install(args["token"] as? String ?? "")
                             case "sourceEnable", "sourceRemove", "sourceConfigure": value = try sources.update(args["id"] as? String ?? "", action: action == "sourceEnable" ? "enable" : action == "sourceRemove" ? "remove" : "configure", args: args)
                             case "personal": value = try store.personal(args["operation"] as? String ?? "", args)
