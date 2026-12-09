@@ -46,6 +46,7 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
           log-accepted-android-sdk-licenses: false
+      - uses: gradle/actions/setup-gradle@v4
       - run: npm ci
       - run: npm run android:build
       - run: chmod +x android/gradlew && cd android && ./gradlew compileDebugJavaWithJavac --console=plain

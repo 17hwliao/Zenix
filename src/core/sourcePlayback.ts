@@ -279,7 +279,7 @@ async function resolveWithinBudget(track: Track, failedAttempts: readonly string
     startDiscovery();
     wakeScheduler();
   },1750);
-  const remembered = !exactRecording ? rememberedWinners.get(track.id) : undefined;
+  const remembered = !exactRecording && !track.preferredPlaybackProviderId ? rememberedWinners.get(track.id) : undefined;
   if (remembered) {
     if (failedAttempts.includes(remembered.providerId)) {
       rememberedWinners.delete(track.id);

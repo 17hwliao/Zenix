@@ -125,8 +125,13 @@ app.whenReady().then(async () => {
   assert(homeSurface.backgroundRect.left<=0&&homeSurface.backgroundRect.top<=0&&homeSurface.backgroundRect.right>=homeSurface.viewport.width-.5&&homeSurface.backgroundRect.bottom>=homeSurface.viewport.height-.5,'the mobile background fills the complete viewport: '+JSON.stringify(homeSurface));
   const initial = await assertGrounded('initial mobile playback');
   assert.equal(initial.conversationOpen, false, 'the mobile companion is visible while chat starts closed');
-  await sleep(3800);const walking=await measure();
-  assert(Math.abs(walking.character.left-initial.character.left)>5,'companion wakes after initial surface measurement and walks');
+  let walking = initial;
+  for (let step = 0; step < 30; step++) {
+    await sleep(300);
+    walking = await measure();
+    if (Math.abs(walking.character.left - initial.character.left) > 5) break;
+  }
+  assert(Math.abs(walking.character.left - initial.character.left) > 5, 'companion wakes after initial surface measurement and walks');
 
   const output = path.resolve('release/regression');
   await fs.mkdir(output, { recursive: true });

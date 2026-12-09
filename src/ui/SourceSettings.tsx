@@ -116,7 +116,11 @@ export default function SourceSettings() {
         if (preview) await discardPreview(preview.token);
         if (!isCurrentImport(epoch)) { void discardPreview(token); return; }
         setPreview(next);
-        setPermission(presetInstalled(preset)?.networkPolicy || { allowHttp: next.kind === 'lx', hosts: null });
+        setPermission(
+          sources.find(source => source.id === next.manifest.id)?.networkPolicy
+          || presetInstalled(preset)?.networkPolicy
+          || { allowHttp: next.kind === 'lx', hosts: null },
+        );
         finishImport(epoch);
         return;
       } catch (reason) {

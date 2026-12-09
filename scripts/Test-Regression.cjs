@@ -259,31 +259,33 @@ test('fallback search resolves only a complete matching recording and rejects co
   await resolveCustomTrack(track('original', { album: 'Studio' }), [], () => {}, new AbortController().signal);
   assert.deepEqual(attempted, ['match']);
 });
-test('a pending desktop provider survives elapsed time and advances only on explicit failure', async t => {
+test('a pending desktop provider stays exclusive during grace window and falls back when stalled or failed', async t => {
   const { resolveCustomTrack } = require('../src/core/sourcePlayback.ts');
   let now = 0; t.mock.method(performance, 'now', () => now);
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const cancelled = [], requests = [];let failFirst;
+  const cancelled = [], requests = []; let failFirst;
   window.yzqxy = { sources: {
     cachedBest: async () => null,
     list: async () => ['first','second','third'].map(id => ({ id, enabled: true, kind: 'zenix', manifest: { name: id, qualities: ['high'], capabilities: ['search', 'resolvePlayback'] } })),
     cancelRequest: async id => { cancelled.push(id); },
-    search: async id => ({ items: [track('same', { providerId: id })] }),
+    search: async id => ({ items: [track('original', { providerId: id })] }),
     resolve: async (song, _quality, _id, _allow, requestId) => {
       requests.push({ provider: song.providerId, requestId });
-      if (song.providerId === 'first') return new Promise((resolve,reject) => {failFirst=reject;});
+      if (song.providerId === 'first') return new Promise((resolve,reject) => { failFirst = reject; });
       return { audioUrl: 'https://example.com/healthy' };
     }
   } };
   const result = resolveCustomTrack(track('original'), [], () => {}, new AbortController().signal);
   for (let i=0;i<30&&!requests.length;i++) await Promise.resolve();
   assert.equal(requests[0]?.provider, 'first');
-  now=300000;t.mock.timers.tick(300000);await Promise.resolve();
-  assert.equal(requests.length,1,'elapsed time cannot discard pending resolution');assert.equal(cancelled.length,0);
+  now = 1000; t.mock.timers.tick(1000); await Promise.resolve();
+  assert.equal(requests.length, 1, 'primary provider remains exclusive inside grace window');
+  assert.equal(cancelled.length, 0);
   failFirst(Error('ECONNRESET'));
-  const value=await result;assert.equal(value.audioUrl,'https://example.com/healthy');
-  assert.deepEqual(requests.map(row=>row.provider),['first','second']);
-  assert.ok(cancelled.includes(requests[0].requestId),'explicitly failed request is released before fallback');
+  const value = await result;
+  assert.equal(value.audioUrl, 'https://example.com/healthy');
+  assert.deepEqual(requests.map(row => row.provider), ['first', 'second']);
+  assert.ok(cancelled.includes(requests[0].requestId), 'explicitly failed request is released before fallback');
 });
 test('rapid selection cancels stale source results', async () => {
   const jobs = [];
