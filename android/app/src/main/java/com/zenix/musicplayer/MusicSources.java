@@ -509,6 +509,75 @@ final class MusicSources implements AutoCloseable {
                 }
             }catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){if(cancelled.getAsBoolean()||Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();last=e;if(PlaybackSourcePlan.transportFailure(e))plan.failure(id);}
         }
+        // Phase 2: Cross-platform same-recording fallback for LX tracks (e.g. tx/wy -> kw/wy/tx).
+        if(original!=null&&original.optString("kind").equals("lx")&&(karaoke==null||!karaoke.exactRecording)){
+            String originalPlatform=readInfo(track).optString("source");
+            String keyword=(track.optString("title")+" "+track.optString("artist")).trim();
+            if(!keyword.isEmpty()){
+                for(String altPlatform:List.of("kw","wy","tx")){
+                    if(altPlatform.equals(originalPlatform))continue;
+                    if(cancelled.getAsBoolean())throw new java.util.concurrent.CancellationException();
+                    List<JSONObject> altSources=new ArrayList<>();
+                    for(JSONObject source:installed)if(directPlatform(source,altPlatform))altSources.add(source);
+                    if(altSources.isEmpty())continue;
+                    String crossSearchKey="cross:"+altPlatform;
+                    if(attempted.contains(crossSearchKey))continue;
+                    attempted.add(crossSearchKey);
+                    progress.update("switching","正在跨平台匹配同录音 · "+altPlatform.toUpperCase(Locale.ROOT));
+                    JSONObject altCandidate=null;
+                    try{
+                        JSONObject page=(JSONObject)catalogCall("catalog:search",Json.array(altPlatform,keyword,1,8),true,12000,"cross:"+altPlatform);
+                        JSONArray items=page==null?null:page.optJSONArray("items");
+                        if(items!=null){
+                            for(int j=0;j<items.length();j++){
+                                JSONObject item=items.optJSONObject(j);
+                                if(item!=null&&sameRecordingMetadata(track,item)){altCandidate=item;break;}
+                            }
+                        }
+                    }catch(Exception ignoredCrossSearch){}
+                    if(altCandidate==null)continue;
+                    JSONObject altInfo=readInfo(altCandidate);
+                    for(JSONObject source:altSources){
+                        String id=source.getString("id");
+                        String label=" · "+source.getJSONObject("manifest").optString("name","音乐源")+"（跨平台 "+altPlatform.toUpperCase(Locale.ROOT)+"）";
+                        String[] qualities=quality.equals("lossless")?new String[]{"flac","320k","128k"}:new String[]{"320k","128k"};
+                        for(String q:qualities){
+                            if(cancelled.getAsBoolean())throw new java.util.concurrent.CancellationException();
+                            String attempt="cross:"+altPlatform+":"+id+":"+q;
+                            if(attempted.contains(attempt))continue;
+                            attempted.add(attempt);
+                            String normalized=q.equals("flac")?"lossless":q.equals("320k")?"high":"standard";
+                            JSONObject platformMeta=source.getJSONObject("manifest").getJSONObject("lxPlatforms").optJSONObject(altPlatform);
+                            if(platformMeta==null||!platformMeta.getJSONArray("qualitys").toString().contains(JSONObject.quote(q)))continue;
+                            long diagnosticStarted=android.os.SystemClock.elapsedRealtime();
+                            try{
+                                progress.update("resolving","正在获取"+(normalized.equals("lossless")?"无损":normalized.equals("high")?"高品质":"标准品质")+"音频"+label);
+                                Object value=invoke(source,"lx",Json.obj("source",altPlatform,"action","musicUrl","info",Json.obj("type",q,"musicInfo",altInfo)),source.getJSONObject("settings"),true,18000);
+                                JSONObject result=value instanceof JSONObject?(JSONObject)value:Json.obj("url",value);
+                                String url=result.optString("url");
+                                JSONArray mediaHosts=SourcePolicy.hosts(source,"mediaHosts");
+                                SourceHttp.check(url,mediaHosts,SourcePolicy.allowHttp(source));
+                                if(cancelled.getAsBoolean()||Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
+                                Json.put(result,"allowHttp",SourcePolicy.allowHttp(source));if(mediaHosts!=null)Json.put(result,"mediaHosts",mediaHosts);
+                                Json.put(result,"providerName",source.getJSONObject("manifest").optString("name","音乐源"));
+                                if(karaoke==null)Json.put(result,"diagnosticAttemptId",diagnostics.record(id,diagnosticStarted,null));
+                                progress.update("connecting","跨平台地址已取得，正在连接音频"+label);
+                                Json.put(result,"playbackRecording",playbackRecording(altCandidate,source));
+                                Json.put(result,"quality",normalized);
+                                Json.put(result,"providerId",id);
+                                Json.put(result,"cacheKey",track.getString("id")+":"+normalized+":"+sha(id+"\n"+url));
+                                return result;
+                            }catch(Exception e){
+                                if(cancelled.getAsBoolean()||Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
+                                if(karaoke==null)diagnostics.record(id,diagnosticStarted,e);
+                                last=e;
+                                if(PlaybackSourcePlan.transportFailure(e)){plan.failure(id);break;}
+                            }
+                        }
+                    }
+                }
+            }
+        }
         throw new Exception(last==null?"没有可用音乐源，请在个人空间中配置":"全部资源暂不可用，请检查网络或更换音乐源。"+Json.message(last));
     }
     private String family(JSONObject track){try{JSONObject source=find(track.optString("providerId"));if(source.optString("kind").equals("lx"))return "lx:"+readInfo(track).optString("source");}catch(Exception ignored){}return track.optString("providerId");}
@@ -526,7 +595,34 @@ final class MusicSources implements AutoCloseable {
         return !title.isEmpty()&&!artist.isEmpty()&&title.equals(recordingText(candidate.optString("title")))&&artist.equals(recordingText(candidate.optString("artist")))
             &&(album.isEmpty()||otherAlbum.isEmpty()||album.equals(otherAlbum))&&Double.isFinite(duration)&&Double.isFinite(otherDuration)&&duration>0&&otherDuration>0&&Math.abs(duration-otherDuration)<=3;
     }
-    private static JSONObject readInfo(JSONObject track) throws JSONException { return new JSONObject(new String(Base64.decode(track.getString("remoteId"),Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING),StandardCharsets.UTF_8)); }
+    private static JSONObject readInfo(JSONObject track) throws JSONException {
+        JSONObject info = new JSONObject(new String(Base64.decode(track.getString("remoteId"),Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING),StandardCharsets.UTF_8));
+        if (info.has("songmid") && !(info.opt("songmid") instanceof String)) {
+            info.put("songmid", String.valueOf(info.opt("songmid")));
+        }
+        if (info.optJSONObject("_types") == null) {
+            JSONObject normalizedTypes = new JSONObject();
+            JSONArray types = info.optJSONArray("types");
+            if (types != null) {
+                for (int i = 0; i < types.length(); i++) {
+                    JSONObject item = types.optJSONObject(i);
+                    if (item == null) continue;
+                    String type = item.optString("type").trim();
+                    if (type.isEmpty()) continue;
+                    JSONObject entry = new JSONObject();
+                    if (!item.optString("hash").isEmpty()) entry.put("hash", item.optString("hash"));
+                    else entry.put("size", item.optString("size", ""));
+                    normalizedTypes.put(type, entry);
+                }
+            }
+            if (normalizedTypes.length() == 0) {
+                normalizedTypes.put("128k", new JSONObject().put("size", ""));
+                normalizedTypes.put("320k", new JSONObject().put("size", ""));
+            }
+            info.put("_types", normalizedTypes);
+        }
+        return info;
+    }
     static String sha(String text) throws Exception { StringBuilder b=new StringBuilder();for(byte value:MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)))b.append(String.format("%02x",value&255));return b.toString(); }
     private static JSONObject playbackRecording(JSONObject candidate,JSONObject source){return Json.obj("id",candidate.optString("id"),"title",candidate.optString("title"),"artist",candidate.optString("artist"),"album",candidate.optString("album"),"source","custom","providerId",source.optString("id"),"providerKind",source.optString("kind"),"remoteId",candidate.optString("remoteId"),"duration",candidate.optDouble("duration"));}
     private static JSONObject metadata(String script) { JSONObject info=new JSONObject();for(String field:List.of("name","author","description","version","homepage")){Matcher m=Pattern.compile("^\\s*\\*\\s*@"+field+"\\s+(.+)$",Pattern.MULTILINE|Pattern.CASE_INSENSITIVE).matcher(script);Json.put(info,field,m.find()?m.group(1).trim():field.equals("name")?"自定义音乐源":field.equals("version")?"1":"");}Json.put(info,"rawScript",script);return info; }

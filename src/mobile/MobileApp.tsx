@@ -13,6 +13,7 @@ import { FullPlayer, PlaybackCacheBadge, Seek, Art, fileUrl } from './Player';
 import MobileButton from './MobileButton';
 import SourceImportProgress from '../ui/SourceImportProgress';
 import { useSourceImportProgress } from '../ui/useSourceImportProgress';
+import { LX_PRESETS, getPresetUrls, presetMatchesOrigin, type LxPreset } from '../ui/lxPresets';
 import MobileRouteTransition, {
   MOBILE_ROUTE_COVER_MS,
   MOBILE_ROUTE_REVEAL_MS,
@@ -137,7 +138,7 @@ export default function MobileApp() {
   const [name, setName] = useState(''), [editing, setEditing] = useState('');
   const [url, setUrl] = useState(''), [importing, setImporting] = useState(false), [preview, setPreview] = useState<SourcePreview>();
   const [permission, setPermission] = useState<SourceNetworkPolicy>(DEFAULT_SOURCE_POLICY);
-  const { importProgress, elapsed, beginImport, isCurrentImport, finishImport, cancelActiveImport } = useSourceImportProgress(setImporting);
+  const { importProgress, elapsed, beginImport, updateImport, isCurrentImport, finishImport, cancelActiveImport } = useSourceImportProgress(setImporting);
   const discardSourcePreview = async (token: string) => { try { await command('cancelImport', { token }); } catch { /* Older native clients may not provide preview cleanup. */ } };
   useEffect(() => () => { if (preview) void discardSourcePreview(preview.token); }, [preview?.token]);
   useEffect(() => { if (page !== 'sources') cancelActiveImport(); }, [page]);
@@ -382,6 +383,40 @@ export default function MobileApp() {
   function add(song: Track) { setAdding(song); setModal('add'); }
   function newList(song?: Track) { setAdding(song); setEditing(''); setName(''); setModal('create'); }
   function actions(song: Track) { return <div className="track-actions">{(['liked', 'favorites'] as const).map(kind => { const selected = personal[kind].some(item => item.id === song.id), Icon = kind === 'liked' ? Heart : Star; return <button key={kind} aria-label={kind === 'liked' ? '喜欢' : '收藏'} aria-pressed={selected} className={selected ? kind : ''} onClick={() => void toggleSaved(song,kind,selected)}><Icon fill={selected ? 'currentColor' : 'none'} /></button>; })}<button aria-label="加入歌单" onClick={() => add(song)}><ListMusic /></button></div>; }
+  const presetInstalled = (preset: LxPreset) => state.sources.find(source => presetMatchesOrigin(preset, source.origin.label));
+  async function installPreset(preset: LxPreset) {
+    if (importing || !preset.url) return;
+    const baseUrls = getPresetUrls(preset);
+    const extraMirrors = preset.url.startsWith('https://cdn.jsdelivr.net/gh/')
+      ? [preset.url.replace('https://cdn.jsdelivr.net/gh/', 'https://fastly.jsdelivr.net/gh/')]
+      : [];
+    const urls = [...new Set([presetInstalled(preset)?.origin.label || preset.url, ...baseUrls, ...extraMirrors])];
+    const epoch = beginImport({ target: preset.name, presetKey: preset.key, message: `正在获取 ${preset.name}（线路 1/${urls.length} · ${new URL(urls[0]).hostname}）` });
+    if (epoch === null) return;
+    let lastError = '';
+    for (const [index, address] of urls.entries()) {
+      if (!isCurrentImport(epoch)) return;
+      if (index > 0) updateImport(epoch, { target: preset.name, presetKey: preset.key, message: `线路 ${index} 获取失败，正在切换备用线路（${index + 1}/${urls.length} · ${new URL(address).hostname}）` });
+      let token = '';
+      try {
+        const value = await command<SourcePreview>('importUrl', { url: address });
+        token = value?.token || '';
+        if (!isCurrentImport(epoch)) { if (token) void discardSourcePreview(token); return; }
+        if (value) {
+          setPermission(presetInstalled(preset)?.networkPolicy || importNetworkPolicy(value, state.sources));
+          setPreview(value);
+          finishImport(epoch);
+          return;
+        }
+      } catch (reason) {
+        if (token) void discardSourcePreview(token);
+        if (!isCurrentImport(epoch)) return;
+        lastError = reason instanceof Error ? reason.message : '获取音乐源失败';
+      }
+    }
+    if (isCurrentImport(epoch)) setToast(`${preset.name} 获取失败：${lastError}`);
+    finishImport(epoch);
+  }
   async function importSource() {
     if (importing || !url.trim()) return;
     const epoch = beginImport({ target: '链接音乐源', message: '正在下载并初始化音乐源脚本…' });
@@ -503,7 +538,7 @@ export default function MobileApp() {
       </div>
     </section>
   </section>), [page, personal, background, state.roaming, state.localTracks, track?.id, player.playing]);
-  const sourcesContent = useMemo(() => (page === 'sources' && <section><div className="section-heading"><div><span>YOUR SOURCES</span><h1>音乐源</h1></div></div><p className="muted">按排列顺序尝试，可在播放诊断中开启流畅优先。脚本由你自行配置。</p><form className="source-import glass" onSubmit={event => { event.preventDefault(); void importSource(); }}><strong>通过链接添加音乐源</strong>{importProgress && !importProgress.installing && <SourceImportProgress progress={importProgress} elapsed={elapsed} cancel={cancelSourceImport} reducedMotion={reducedMotion} />}<input type="url" autoCapitalize="none" autoCorrect="off" enterKeyHint="go" aria-label="音乐源地址" value={url} onChange={event => setUrl(event.target.value)} placeholder="HTTP / HTTPS 音乐源脚本或完整源地址" /><button className="pill" disabled={importing || !url.trim()} type="submit">{importing ? <LoaderCircle className="spin" /> : <Plus />}导入链接</button></form><Suspense fallback={<MobileAsyncFallback label="正在加载高级音乐源工具" />}><SourceSetupGuide sources={state.sources} configure={async (id, platform) => {
+  const sourcesContent = useMemo(() => (page === 'sources' && <section><div className="section-heading"><div><span>YOUR SOURCES</span><h1>音乐源</h1></div></div><p className="muted">按排列顺序尝试，可在播放诊断中开启流畅优先。前 4 个为实测高可用推荐组合，点击即可自动多线路获取。</p><div className="source-presets glass"><div className="source-presets-head"><strong>推荐音乐源预设</strong><small>支持主备线路自动切换</small></div>{importProgress && !importProgress.installing && <SourceImportProgress progress={importProgress} elapsed={elapsed} cancel={cancelSourceImport} reducedMotion={reducedMotion} />}<div className="source-preset-list">{LX_PRESETS.map(preset => { const installed = Boolean(presetInstalled(preset)); const activePreset = importProgress?.presetKey === preset.key; return <div key={preset.key} className={`source-preset-row${installed ? ' is-installed' : ''}`}><div><strong>{preset.name}{installed && <em>已安装</em>}</strong><small>{preset.description}</small></div><button type="button" className="pill" disabled={importing} onClick={() => void installPreset(preset)}>{activePreset ? <LoaderCircle className="spin" /> : installed ? '更新' : '获取'}</button></div>; })}</div></div><form className="source-import glass" onSubmit={event => { event.preventDefault(); void importSource(); }}><strong>通过链接添加音乐源</strong><input type="url" autoCapitalize="none" autoCorrect="off" enterKeyHint="go" aria-label="音乐源地址" value={url} onChange={event => setUrl(event.target.value)} placeholder="HTTP / HTTPS 音乐源脚本或完整源地址" /><button className="pill" disabled={importing || !url.trim()} type="submit">{importing ? <LoaderCircle className="spin" /> : <Plus />}导入链接</button></form><Suspense fallback={<MobileAsyncFallback label="正在加载高级音乐源工具" />}><SourceSetupGuide sources={state.sources} configure={async (id, platform) => {
       const snapshot = await command<MobileSnapshot>('snapshot');
       const source = snapshot.sources.find(item => item.id === id);
       if (!source) throw Error('音乐源已移除，请重新选择');

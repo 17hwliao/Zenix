@@ -1788,3 +1788,16 @@ html[data-ui-motion="reduced"] .zenix-mobile *::after {
   transition: none !important;
   scroll-behavior: auto !important;
 }
+
+.source-presets { display: grid; gap: 10px; padding: 14px; margin-bottom: 12px; border-radius: 16px; min-width: 0; }
+.source-presets-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.source-presets-head strong { font-size: 15px; }
+.source-presets-head small { font-size: 12px; opacity: .72; }
+.source-preset-list { display: grid; gap: 8px; min-width: 0; }
+.source-preset-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .1); background: rgba(255, 255, 255, .04); min-width: 0; }
+.source-preset-row.is-installed { border-color: rgba(112, 202, 160, .42); }
+.source-preset-row > div { display: grid; gap: 3px; min-width: 0; }
+.source-preset-row strong { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 14px; overflow-wrap: anywhere; }
+.source-preset-row em { font-style: normal; font-size: 11px; padding: 2px 7px; border-radius: 999px; background: rgba(112, 202, 160, .18); color: #8fe0ba; }
+.source-preset-row small { font-size: 12px; line-height: 1.45; opacity: .76; overflow-wrap: anywhere; }
+.source-preset-row button { min-height: 44px; min-width: 68px; padding: 8px 14px; white-space: nowrap; }
