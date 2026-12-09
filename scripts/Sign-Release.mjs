@@ -50,7 +50,8 @@ for (const [platform, artifact] of Object.entries(description.artifacts || {})) 
           process.env.GITHUB_RUN_ID,
         );
       } else {
-        await contract.verifyWindowsFile(artifact.file, copy, config, { requireAuthenticode: true });
+        const requireAuthenticode = Boolean(windowsPublisher) || config.windowsUpdateTrust !== 'signed-manifest';
+        await contract.verifyWindowsFile(artifact.file, copy, config, { requireAuthenticode });
       }
     }
   } else {
