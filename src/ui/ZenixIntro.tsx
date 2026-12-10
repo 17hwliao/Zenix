@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { version as appVersion, zenixBuild } from '../../package.json';
 import './ZenixIntro.css';
 
 export type BootStage = {
@@ -11,211 +12,391 @@ type ZenixIntroProps = {
   onFinish: () => void;
   ready?: boolean;
   stages?: BootStage[];
+  platform?: 'desktop' | 'mobile';
 };
+
+type LogKind = 'kern' | 'ok' | 'info' | 'exec' | 'section' | 'tree' | 'wait' | 'warn';
 
 type BootLogEntry = {
   id: string;
   elapsed: string;
   tag: string;
   message: string;
-  warning?: boolean;
+  kind: LogKind;
 };
 
-const COMMAND_TEXT = 'boot --sound-in-motion';
-const SPINNER_FRAMES = ['|', '/', '-', '\\'];
-const DEFAULT_STAGES: BootStage[] = [
-  { id: 'console', label: 'console attached / tty01', done: true },
-  { id: 'audio', label: 'spatial audio engine & playback core ready', done: true },
-  { id: 'space', label: 'music space & lyric overlay channels armed', done: true },
-];
-const EXIT_MS = 400;
-const FAILSAFE_MS = 15000;
+type ScriptLine = {
+  delayMs: number;
+  tag: string;
+  message: string;
+  kind: LogKind;
+};
 
-export default function ZenixIntro({ onFinish, ready = true, stages }: ZenixIntroProps) {
+const COMMAND_TEXT = 'boot --env=prod --theme=neon-noir --modules=all';
+const TYPE_INTERVAL_MS = 24;
+const BRAILLE_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+const EXIT_MS = 460;
+const READY_HOLD_MS = 350;
+const POLL_INTERVAL_MS = 320;
+const FAILSAFE_MS = 11000;
+
+const DEFAULT_STAGES: BootStage[] = [
+  { id: 'runtime', label: 'audio-core & runtime bridge', done: true },
+  { id: 'storage', label: 'personal library & cache mount', done: true },
+  { id: 'workspace', label: 'sticker space & session restore', done: true },
+];
+
+function buildBootScript(platform: 'desktop' | 'mobile'): ScriptLine[] {
+  const isMobile = platform === 'mobile';
+  const dpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1).toFixed(2) : '1.00';
+  const vp = typeof window !== 'undefined' ? `${window.innerWidth}x${window.innerHeight}` : '1280x800';
+  const runtimeLabel = isMobile ? 'capacitor-android-webview / media3' : 'electron-chromium / wasapi-audio';
+
+  return [
+    { delayMs: 40, tag: '[KERN]', message: `Initializing Zenix audio-core v${appVersion} (build r${zenixBuild})`, kind: 'kern' },
+    { delayMs: 95, tag: '[KERN]', message: `Runtime target: ${runtimeLabel} · viewport ${vp}@${dpr}x`, kind: 'kern' },
+
+    { delayMs: 155, tag: '', message: ':: [1/4] runtime & display probe', kind: 'section' },
+    { delayMs: 205, tag: '[INFO]', message: '├─ display: calibrating viewport geometry & safe-area bounds', kind: 'tree' },
+    { delayMs: 255, tag: '[INFO]', message: '├─ theme: loading neon-noir tokens (#05070c / #e63946)', kind: 'tree' },
+    { delayMs: 305, tag: '[INFO]', message: '├─ keymap: binding transport, search & quick-action shortcuts', kind: 'tree' },
+    { delayMs: 355, tag: '[ OK ]', message: '└─ display & input subsystems online', kind: 'ok' },
+
+    { delayMs: 425, tag: '', message: ':: [2/4] local storage & asset mount', kind: 'section' },
+    { delayMs: 475, tag: '[EXEC]', message: '├─ mount /var/lib/zenix/personal.json (liked, favorites, playlists)', kind: 'tree' },
+    { delayMs: 530, tag: '[EXEC]', message: '├─ mount /var/cache/zenix/audio-pool (self-healing stream cache)', kind: 'tree' },
+    { delayMs: 585, tag: '[INFO]', message: '├─ verify: karaoke onnx acoustic models & pitch runtime checksum', kind: 'tree' },
+    { delayMs: 640, tag: '[INFO]', message: '├─ verify: release signature anchor & update channel manifest', kind: 'tree' },
+    { delayMs: 695, tag: '[ OK ]', message: '└─ local storage & static assets verified', kind: 'ok' },
+
+    { delayMs: 770, tag: '', message: ':: [3/4] core audio & service units', kind: 'section' },
+    { delayMs: 820, tag: '[ OK ]', message: '├─ Started zenix-player.service — gapless playback & EQ pipeline', kind: 'ok' },
+    { delayMs: 875, tag: '[ OK ]', message: '├─ Started lx-sources.service — multi-source router & cross-platform fallback', kind: 'ok' },
+    { delayMs: 930, tag: '[ OK ]', message: '├─ Started karaoke-engine.service — vocal separation & LAN PK sync', kind: 'ok' },
+    { delayMs: 985, tag: '[ OK ]', message: '├─ Started zenbot-rig.service — 19-part articulated companion rig', kind: 'ok' },
+    { delayMs: 1040, tag: '[ OK ]', message: isMobile
+      ? '└─ Started media3-session.service — lockscreen & floating lyric overlay'
+      : '└─ Started desktop-lyrics.service — floating lyric bar & lock guard', kind: 'ok' },
+
+    { delayMs: 1120, tag: '', message: ':: [4/4] workspace & session restore', kind: 'section' },
+    { delayMs: 1175, tag: '[EXEC]', message: '├─ hydrating sticker-collage music space & camera physics', kind: 'tree' },
+    { delayMs: 1235, tag: '[EXEC]', message: '├─ restoring roaming-engine candidate pool & playback queue', kind: 'tree' },
+    { delayMs: 1295, tag: '[INFO]', message: '├─ syncing web fonts, iconography & tactile UI sound bank', kind: 'tree' },
+    { delayMs: 1355, tag: '[ OK ]', message: '└─ workspace surface primed for graphical handoff', kind: 'ok' },
+  ];
+}
+
+function clearPendingBootAttr() {
+  try {
+    document.documentElement.removeAttribute('data-boot-pending');
+  } catch { /* ignore */ }
+}
+
+export default function ZenixIntro({
+  onFinish,
+  ready = true,
+  stages,
+  platform,
+}: ZenixIntroProps) {
+  const effectivePlatform: 'desktop' | 'mobile' = platform
+    || (typeof window !== 'undefined' && !window.yzqxy && window.innerWidth <= 900 ? 'mobile' : 'desktop');
   const effectiveStages = stages && stages.length ? stages : DEFAULT_STAGES;
+  const scriptLines = useMemo(() => buildBootScript(effectivePlatform), [effectivePlatform]);
+
   const [leaving, setLeaving] = useState(false);
   const [typedLength, setTypedLength] = useState(0);
   const [logs, setLogs] = useState<BootLogEntry[]>([]);
+  const [scriptComplete, setScriptComplete] = useState(false);
   const [spinnerIndex, setSpinnerIndex] = useState(0);
-  const [allReady, setAllReady] = useState(false);
+  const [phase, setPhase] = useState<'initializing' | 'awaiting' | 'ready'>('initializing');
   const [timedOut, setTimedOut] = useState(false);
 
   const startedAtRef = useRef<number>(performance.now());
   const loggedIdsRef = useRef<Set<string>>(new Set());
   const finishedRef = useRef(false);
   const mountedRef = useRef(false);
-  const exitTimer = useRef<number | undefined>(undefined);
+  const exitTimerRef = useRef<number | undefined>(undefined);
   const logBodyRef = useRef<HTMLDivElement>(null);
   const onFinishRef = useRef(onFinish);
   onFinishRef.current = onFinish;
+  const stagesRef = useRef(effectiveStages);
+  stagesRef.current = effectiveStages;
+  const readyRef = useRef(ready);
+  readyRef.current = ready;
 
-  const finish = useCallback(() => {
-    if (!mountedRef.current || finishedRef.current) return;
-    finishedRef.current = true;
-    setLeaving(true);
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    exitTimer.current = window.setTimeout(() => onFinishRef.current(), reduced ? 0 : EXIT_MS);
+  const formatElapsed = useCallback(() => {
+    return ((performance.now() - startedAtRef.current) / 1000).toFixed(3).padStart(7, ' ');
   }, []);
 
-  const appendLog = useCallback((id: string, message: string, warning = false) => {
+  const appendLog = useCallback((id: string, tag: string, message: string, kind: LogKind) => {
     if (loggedIdsRef.current.has(id)) return;
     loggedIdsRef.current.add(id);
-    const elapsed = ((performance.now() - startedAtRef.current) / 1000).toFixed(3).padStart(7, ' ');
-    setLogs(prev => [...prev, { id, elapsed, tag: warning ? '[WARN]' : '[ OK ]', message, warning }]);
+    const elapsed = formatElapsed();
+    setLogs(prev => [...prev, { id, elapsed, tag, message, kind }]);
+  }, [formatElapsed]);
+
+  const finish = useCallback((immediate = false) => {
+    if (!mountedRef.current || finishedRef.current) return;
+    finishedRef.current = true;
+    clearPendingBootAttr();
+    const reduced = typeof window !== 'undefined'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced || immediate) {
+      setLeaving(true);
+      exitTimerRef.current = window.setTimeout(() => {
+        if (mountedRef.current) onFinishRef.current();
+      }, reduced ? 0 : EXIT_MS);
+      return;
+    }
+    setLeaving(true);
+    exitTimerRef.current = window.setTimeout(() => {
+      if (mountedRef.current) onFinishRef.current();
+    }, EXIT_MS);
   }, []);
 
-  // Typewriter command, spinner, and hard failsafe (never trap user if a bridge stalls)
+  const handleSkip = useCallback(() => {
+    if (finishedRef.current) return;
+    appendLog('skip', '[INFO]', 'User interrupt received — skipping remaining checks', 'info');
+    setPhase('ready');
+    finish(true);
+  }, [appendLog, finish]);
+
+  // Main boot sequence: typewriter command + staggered Linux dmesg/systemd lines + failsafe
   useEffect(() => {
     mountedRef.current = true;
     finishedRef.current = false;
     startedAtRef.current = performance.now();
     loggedIdsRef.current.clear();
 
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const timers: number[] = [];
+    // Remove pre-mount static curtain once this fixed z-500 splash is painted
+    const rafId = window.requestAnimationFrame(() => clearPendingBootAttr());
 
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduced) {
-      setTypedLength(COMMAND_TEXT.length);
-      appendLog('console', 'console attached / tty01');
-    } else {
-      appendLog('console', 'console attached / tty01');
-      for (let i = 1; i <= COMMAND_TEXT.length; i += 1) {
-        timers.push(window.setTimeout(() => setTypedLength(i), i * 26));
-      }
+      clearPendingBootAttr();
+      finishedRef.current = true;
+      onFinishRef.current();
+      return () => {
+        mountedRef.current = false;
+        window.cancelAnimationFrame(rafId);
+      };
     }
 
+    const timers: number[] = [];
+    const commandEndMs = COMMAND_TEXT.length * TYPE_INTERVAL_MS;
+
+    for (let i = 1; i <= COMMAND_TEXT.length; i += 1) {
+      timers.push(window.setTimeout(() => {
+        if (mountedRef.current && !finishedRef.current) setTypedLength(i);
+      }, i * TYPE_INTERVAL_MS));
+    }
+
+    scriptLines.forEach((line, index) => {
+      timers.push(window.setTimeout(() => {
+        if (!mountedRef.current || finishedRef.current) return;
+        appendLog(`script:${index}`, line.tag, line.message, line.kind);
+      }, commandEndMs + line.delayMs));
+    });
+
+    const scriptDoneAt = commandEndMs + (scriptLines[scriptLines.length - 1]?.delayMs || 1200) + 90;
+    timers.push(window.setTimeout(() => {
+      if (!mountedRef.current || finishedRef.current) return;
+      setScriptComplete(true);
+      if (!readyRef.current) setPhase('awaiting');
+    }, scriptDoneAt));
+
     const spinId = window.setInterval(() => {
-      setSpinnerIndex(value => (value + 1) % SPINNER_FRAMES.length);
-    }, 110);
+      if (mountedRef.current && !finishedRef.current) {
+        setSpinnerIndex(value => (value + 1) % BRAILLE_FRAMES.length);
+      }
+    }, 85);
 
     const failsafeId = window.setTimeout(() => {
       if (!mountedRef.current || finishedRef.current) return;
       setTimedOut(true);
-      appendLog('failsafe', 'boot deadline reached / entering with available services', true);
-      setAllReady(true);
-      timers.push(window.setTimeout(finish, reduced ? 0 : 280));
+      appendLog('failsafe', '[WARN]', 'Boot deadline reached — continuing with available units', 'warn');
+      appendLog('target-session', '[ OK ]', 'Reached target Graphical Session.', 'ok');
+      setPhase('ready');
+      timers.push(window.setTimeout(() => finish(false), READY_HOLD_MS));
     }, FAILSAFE_MS);
     timers.push(failsafeId);
 
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' || event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        handleSkip();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+
     return () => {
       mountedRef.current = false;
+      clearPendingBootAttr();
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('keydown', onKeyDown);
       window.clearInterval(spinId);
       timers.forEach(id => window.clearTimeout(id));
-      window.clearTimeout(exitTimer.current);
+      window.clearTimeout(exitTimerRef.current);
     };
-  }, [appendLog, finish]);
+  }, [appendLog, finish, handleSkip, scriptLines]);
 
-  // Append each real boot stage as soon as it genuinely finishes
+  // Real readiness stage echo: whenever a real stage becomes done, append [ OK ]
   useEffect(() => {
+    if (!scriptComplete) return;
     for (const stage of effectiveStages) {
-      if (stage.done) appendLog(`stage:${stage.id}`, stage.label);
+      if (stage.done) {
+        appendLog(`stage-ok:${stage.id}`, '[ OK ]', `Unit ready: ${stage.label}`, 'ok');
+      }
     }
-  }, [effectiveStages, appendLog]);
+  }, [scriptComplete, effectiveStages, appendLog]);
 
-  // Gate completion strictly on real readiness (plus brief readability floor after command finishes)
+  // Slow startup diagnostic ticker: while script is done but real ready is still false, stream live poll lines
   useEffect(() => {
-    if (!ready || finishedRef.current) return;
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced) {
-      appendLog('session', 'all services ready / entering music space');
-      setAllReady(true);
-      finish();
-      return;
-    }
-    const minVisualMs = COMMAND_TEXT.length * 26 + 320;
-    const waitMs = Math.max(120, minVisualMs - (performance.now() - startedAtRef.current));
-    let exitTriggerId: number | undefined;
-    const readyTimerId = window.setTimeout(() => {
-      if (!mountedRef.current || finishedRef.current) return;
-      appendLog('session', 'all services ready / entering music space');
-      setAllReady(true);
-      exitTriggerId = window.setTimeout(finish, 280);
-    }, waitMs);
-    return () => {
-      window.clearTimeout(readyTimerId);
-      if (exitTriggerId !== undefined) window.clearTimeout(exitTriggerId);
-    };
-  }, [ready, appendLog, finish]);
+    if (!scriptComplete || ready || finishedRef.current) return;
+    setPhase('awaiting');
+    let tick = 0;
+    const pollTags: Array<{ tag: string; kind: LogKind }> = [
+      { tag: '[SYNC]', kind: 'wait' },
+      { tag: '[WAIT]', kind: 'wait' },
+      { tag: '[POLL]', kind: 'info' },
+    ];
+    const pollId = window.setInterval(() => {
+      if (!mountedRef.current || finishedRef.current || readyRef.current) return;
+      const pending = stagesRef.current.filter(s => !s.done);
+      if (!pending.length) return;
+      const target = pending[tick % pending.length];
+      const badge = pollTags[tick % pollTags.length];
+      tick += 1;
+      appendLog(
+        `poll:${tick}`,
+        badge.tag,
+        `awaiting ${target.id}.service (${target.label}) · ${pending.length} unit(s) pending`,
+        badge.kind,
+      );
+    }, POLL_INTERVAL_MS);
+    return () => window.clearInterval(pollId);
+  }, [scriptComplete, ready, appendLog]);
 
+  // Final handoff once BOTH main script cadence and real readiness have completed
+  useEffect(() => {
+    if (!scriptComplete || !ready || finishedRef.current) return;
+    for (const stage of effectiveStages) {
+      if (stage.done) {
+        appendLog(`stage-ok:${stage.id}`, '[ OK ]', `Unit ready: ${stage.label}`, 'ok');
+      }
+    }
+    appendLog('target-session', '[ OK ]', 'Reached target Graphical Session.', 'ok');
+    setPhase('ready');
+    const holdId = window.setTimeout(() => finish(false), READY_HOLD_MS);
+    return () => window.clearTimeout(holdId);
+  }, [scriptComplete, ready, effectiveStages, appendLog, finish]);
+
+  // Smooth auto-scroll to latest log line
   useEffect(() => {
     const node = logBodyRef.current;
     if (node) node.scrollTop = node.scrollHeight;
-  }, [logs]);
+  }, [logs, typedLength]);
 
   const typingDone = typedLength >= COMMAND_TEXT.length;
-  const pendingStage = useMemo(() => effectiveStages.find(stage => !stage.done), [effectiveStages]);
-  const doneCount = effectiveStages.filter(stage => stage.done).length;
+  const doneStages = effectiveStages.filter(stage => stage.done).length;
+  const pendingStage = effectiveStages.find(stage => !stage.done);
+  const scriptRatio = scriptLines.length ? Math.min(1, logs.length / scriptLines.length) : 1;
+  const stageRatio = effectiveStages.length ? doneStages / effectiveStages.length : 1;
+  const progressPct = phase === 'ready'
+    ? 100
+    : Math.min(99, Math.round(scriptRatio * 65 + stageRatio * 34));
+
+  const statusText = phase === 'ready'
+    ? timedOut ? 'READY (DEGRADED)' : 'READY'
+    : phase === 'awaiting'
+      ? 'AWAITING MODULES'
+      : 'INITIALIZING';
 
   return (
-    <div className={`zenix-intro${leaving ? ' is-leaving' : ''}`} role="status" aria-label="Zenix 正在启动">
+    <div
+      className={`zenix-intro${leaving ? ' is-leaving' : ''}`}
+      role="status"
+      aria-label="Zenix 正在启动"
+      onClick={handleSkip}
+    >
       <div className="zenix-boot-screen">
-        <div className="zenix-boot-header">
+        <header className="zenix-boot-header">
           <div className="zenix-boot-header-left">
-            <span className="zenix-boot-icon" aria-hidden="true">&gt;_</span>
-            <span className="zenix-boot-title">TERMINAL // ZENIX_BOOT_01</span>
+            <span className="zenix-boot-dot" aria-hidden="true" />
+            <span className="zenix-boot-title">ZENIX :: BOOTSTRAP CONSOLE · TTY1</span>
           </div>
-          <span className={`zenix-boot-badge${allReady ? ' is-ready' : ''}`}>
-            {allReady ? 'READY // OK' : `LOADING ${doneCount}/${effectiveStages.length}`}
-          </span>
-        </div>
+          <button
+            type="button"
+            className="zenix-intro-skip"
+            onClick={event => {
+              event.stopPropagation();
+              handleSkip();
+            }}
+          >
+            SKIP [ESC]
+          </button>
+        </header>
 
         <div className="zenix-boot-viewport">
-          <svg
-            className="zenix-boot-signature"
-            viewBox="0 0 240 240"
-            fill="none"
-            aria-hidden="true"
-          >
-            <circle cx="120" cy="120" r="102" stroke="currentColor" strokeWidth="1.6" strokeDasharray="8 6" opacity="0.55" />
-            <circle cx="120" cy="120" r="78" stroke="currentColor" strokeWidth="2.2" opacity="0.72" />
-            <path d="M74 84H166L74 156H166" stroke="currentColor" strokeWidth="10" strokeLinecap="square" strokeLinejoin="miter" />
-            <path d="M40 120H58M182 120H200M120 40V58M120 182V200" stroke="currentColor" strokeWidth="1.5" opacity="0.55" />
-          </svg>
-          <div className="zenix-boot-veil" aria-hidden="true" />
           <div className="zenix-boot-scanlines" aria-hidden="true" />
-          <div className="zenix-boot-vignette" aria-hidden="true" />
 
           <div className="zenix-boot-body" ref={logBodyRef}>
-            <h1 className="zenix-boot-eyebrow">PROJECT: ZENIX / AUDIO TERMINAL</h1>
-            <p className="zenix-boot-system">
-              spatial music workstation · tty01
-              <br />
-              ----------------------------------------
+            <p className="zenix-boot-kernel-head">
+              ZenixOS {appVersion} (audio-core {effectivePlatform}) #r{zenixBuild} SMP PREEMPT_DYNAMIC · tty1
             </p>
             <p className="zenix-boot-command">
-              <span className="zenix-boot-user">zenix@audio-core</span>:~$ {COMMAND_TEXT.slice(0, typedLength)}
+              <span className="zenix-boot-user">zenix@audio-core</span>
+              <span className="zenix-boot-sep">:~$ </span>
+              <span className="zenix-boot-cmd-text">{COMMAND_TEXT.slice(0, typedLength)}</span>
               {!typingDone && <span className="zenix-boot-cursor" aria-hidden="true">█</span>}
             </p>
+
             <div className="zenix-boot-log" role="log" aria-live="polite" aria-relevant="additions">
               {logs.map(entry => (
-                <p key={entry.id} className={entry.warning ? 'is-warning' : undefined}>
-                  <span className="zenix-boot-time">[{entry.elapsed}] </span>
-                  <span className="zenix-boot-tag">{entry.tag}</span>
-                  <span>{entry.message}</span>
+                <p key={entry.id} className={`zenix-boot-line is-${entry.kind}`}>
+                  {entry.kind === 'section' ? (
+                    <span className="zenix-boot-section">{entry.message}</span>
+                  ) : (
+                    <>
+                      <span className="zenix-boot-time">[{entry.elapsed}]</span>
+                      {entry.tag && <span className={`zenix-boot-tag is-${entry.kind}`}>{entry.tag}</span>}
+                      <span className="zenix-boot-msg">{entry.message}</span>
+                    </>
+                  )}
                 </p>
               ))}
             </div>
+
             <p className="zenix-boot-prompt" aria-hidden="true">
-              {allReady ? (
-                <span>zenix@audio-core:~$ start-session</span>
+              {phase === 'ready' ? (
+                <>
+                  <span className="zenix-boot-user">zenix@audio-core</span>
+                  <span className="zenix-boot-sep">:~$ </span>
+                  <span className="zenix-boot-cmd-text">exec zenix-session --graphical</span>
+                </>
               ) : (
-                <span>[ {SPINNER_FRAMES[spinnerIndex]} ] {pendingStage ? pendingStage.label : 'finalizing music space'}...</span>
+                <>
+                  <span className="zenix-boot-spinner">{BRAILLE_FRAMES[spinnerIndex]}</span>
+                  <span>
+                    {pendingStage
+                      ? `waiting for ${pendingStage.id}.service (${pendingStage.label})...`
+                      : 'starting graphical music space...'}
+                  </span>
+                </>
               )}
               <span className="zenix-boot-cursor"> ▌</span>
             </p>
           </div>
         </div>
 
-        <div className="zenix-boot-footer">
-          <span>
-            {allReady
-              ? timedOut
-                ? 'CONTINUE // 部分资源仍在后台就绪'
-                : 'READY // 启动完成'
-              : 'BOOTING // 正在加载核心服务与曲库'}
+        <footer className="zenix-boot-footer">
+          <span className={`zenix-boot-status is-${phase}`}>
+            {statusText} · {doneStages}/{effectiveStages.length} UNITS
           </span>
-          <span>ZENIX / AUDIO CORE</span>
-        </div>
+          <span className="zenix-boot-meta">
+            {progressPct}% · CLICK / ESC TO SKIP
+          </span>
+        </footer>
       </div>
     </div>
   );

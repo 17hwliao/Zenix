@@ -22,7 +22,7 @@ app.whenReady().then(async()=>{
   await wait('Boolean(document.querySelector(".yz-cover img")?.naturalWidth)');
   await js('reviewLifecycle.unmount();window.scrollTo(0,0);reviewLifecycle.intro()');
   await wait('Boolean(document.querySelector(".zenix-intro"))');
-  assert.equal(await js('Boolean(document.querySelector(".zenix-intro-skip"))'), false, 'real-loading boot intro exposes no skip button');
+  assert.equal(await js('Boolean(document.querySelector(".zenix-intro-skip"))'), true, 'boot terminal splash exposes SKIP [ESC] button');
   // Unmounting before the boot sequence completes must cancel its completion timer.
   const before=await js('reviewLifecycle.finishes');
   await js('reviewLifecycle.skipAndUnmount()');

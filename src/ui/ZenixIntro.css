@@ -1,16 +1,23 @@
-/* CRT Boot Terminal intro inspired by Project Chikage, tailored for Zenix. */
+/* Full-viewport Linux dmesg/systemd Boot Terminal Splash — Black-Red Neon */
 .zenix-intro {
   position: fixed;
   inset: 0;
-  z-index: 500;
-  padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
-  background: #040906;
-  color: #f0fdf4;
-  font-family: "Fira Code", "Cascadia Code", Consolas, "Courier New", monospace;
+  z-index: 60000;
+  box-sizing: border-box;
+  padding:
+    max(12px, env(safe-area-inset-top))
+    max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom))
+    max(12px, env(safe-area-inset-left));
+  background: #05070c;
+  color: #d5dde8;
+  font-family: ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
   transform: translateY(0);
-  transition: transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 460ms cubic-bezier(0.16, 1, 0.3, 1);
   overflow: hidden;
   isolation: isolate;
+  cursor: pointer;
+  user-select: none;
 }
 
 .zenix-intro.is-leaving {
@@ -24,10 +31,10 @@
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: #040906;
-  border: 1px solid rgba(52, 211, 153, 0.62);
+  background: #080b11;
+  border: 1px solid rgba(230, 57, 70, 0.34);
   border-radius: 4px;
-  box-shadow: 0 12px 42px rgba(0, 0, 0, 0.94), 0 0 22px rgba(16, 185, 129, 0.16);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.88), inset 0 0 0 1px rgba(255, 255, 255, 0.03);
   overflow: hidden;
 }
 
@@ -37,53 +44,61 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 44px;
-  padding: 6px 12px 6px 14px;
-  background: rgba(7, 17, 12, 0.96);
-  border-bottom: 1px solid rgba(52, 211, 153, 0.28);
+  min-height: 36px;
+  padding: 5px 12px;
+  background: #0c1019;
+  border-bottom: 1px solid rgba(230, 57, 70, 0.24);
 }
 
 .zenix-boot-header-left {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
 }
 
-.zenix-boot-icon {
-  color: #34d399;
-  font-weight: 700;
-  font-size: 13px;
-  text-shadow: 0 0 8px rgba(52, 211, 153, 0.55);
+.zenix-boot-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e63946;
+  box-shadow: 0 0 8px rgba(230, 57, 70, 0.72);
+  flex: none;
 }
 
 .zenix-boot-title {
-  color: #a7f3d0;
+  color: #d5dde8;
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 1.4px;
+  letter-spacing: 0.1em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.zenix-boot-badge {
+.zenix-intro .zenix-intro-skip {
   flex: none;
-  padding: 5px 10px;
-  border: 1px solid rgba(52, 211, 153, 0.36);
+  min-height: 0;
+  min-width: 0;
+  height: auto;
+  padding: 4px 10px;
+  border: 1px solid rgba(230, 57, 70, 0.45);
   border-radius: 3px;
-  background: rgba(16, 185, 129, 0.08);
-  color: #6ee7b7;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 1px;
+  background: rgba(230, 57, 70, 0.1);
+  color: #ff6b77;
+  font: 600 10px/1.2 ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+  letter-spacing: 0.08em;
+  cursor: pointer;
   white-space: nowrap;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
-.zenix-boot-badge.is-ready {
-  border-color: rgba(52, 211, 153, 0.78);
-  background: rgba(16, 185, 129, 0.2);
-  color: #f0fdf4;
+.zenix-intro-skip:hover,
+.zenix-intro-skip:focus-visible {
+  background: rgba(230, 57, 70, 0.24);
+  border-color: #e63946;
+  color: #ffffff;
+  outline: none;
 }
 
 .zenix-boot-viewport {
@@ -95,49 +110,19 @@
   overflow: hidden;
 }
 
-.zenix-boot-signature {
-  position: absolute;
-  right: 2%;
-  bottom: 2%;
-  width: min(38vw, 380px);
-  height: min(68%, 380px);
-  color: #34d399;
-  opacity: 0.16;
-  pointer-events: none;
-  user-select: none;
-  filter: drop-shadow(0 0 18px rgba(52, 211, 153, 0.25));
-}
-
-.zenix-boot-veil {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: radial-gradient(circle at 22% 18%, rgba(16, 185, 129, 0.08), transparent 58%);
-  z-index: 2;
-}
-
 .zenix-boot-scanlines {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 3;
+  z-index: 2;
   background: repeating-linear-gradient(
     0deg,
-    rgba(0, 0, 0, 0.16) 0px,
-    rgba(0, 0, 0, 0.16) 1px,
+    rgba(0, 0, 0, 0.18) 0px,
+    rgba(0, 0, 0, 0.18) 1px,
     transparent 1px,
     transparent 3px
   );
-  opacity: 0.72;
-}
-
-.zenix-boot-vignette {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 4;
-  background: radial-gradient(circle at 50% 50%, transparent 56%, rgba(2, 6, 4, 0.78) 100%);
-  box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.65);
+  opacity: 0.34;
 }
 
 .zenix-boot-body {
@@ -145,73 +130,137 @@
   z-index: 1;
   flex: 1;
   min-height: 0;
-  overflow: auto;
-  padding: 26px clamp(18px, 3vw, 32px);
-  padding-right: clamp(20px, 32vw, 380px);
-  color: #88b99d;
-  font-size: 13px;
-  line-height: 1.7;
-  text-shadow: 0 0 4px rgba(110, 231, 183, 0.18);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 16px 20px 20px;
+  text-align: left;
+  color: #8b9bb4;
+  font-size: 12.5px;
+  line-height: 1.58;
+  scrollbar-width: none;
 }
 
-.zenix-boot-eyebrow {
-  margin: 0;
-  color: #a7f3d0;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 1.2px;
+.zenix-boot-body::-webkit-scrollbar {
+  display: none;
 }
 
-.zenix-boot-system {
-  margin: 4px 0 18px;
-  color: #648e77;
+.zenix-boot-kernel-head {
+  margin: 0 0 8px;
+  color: #5d6e87;
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
   overflow-wrap: anywhere;
 }
 
 .zenix-boot-command {
-  margin: 0 0 16px;
-  color: #6ee7b7;
+  margin: 0 0 12px;
+  color: #d5dde8;
   overflow-wrap: anywhere;
 }
 
 .zenix-boot-user {
-  color: #34d399;
+  color: #e63946;
   font-weight: 700;
+}
+
+.zenix-boot-sep {
+  color: #5d6e87;
+}
+
+.zenix-boot-cmd-text {
+  color: #d5dde8;
 }
 
 .zenix-boot-log {
-  display: grid;
-  gap: 3px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
-.zenix-boot-log p {
+.zenix-boot-line {
   margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   overflow-wrap: anywhere;
 }
 
-.zenix-boot-log p.is-warning,
-.zenix-boot-log p.is-warning .zenix-boot-tag {
-  color: #d6bc86;
+.zenix-boot-line.is-section {
+  margin-top: 8px;
+  margin-bottom: 2px;
+}
+
+.zenix-boot-section {
+  color: #d5dde8;
+  font-weight: 700;
+  letter-spacing: 0.03em;
 }
 
 .zenix-boot-time {
-  color: #648e77;
+  flex: none;
+  color: #52627a;
+  font-variant-numeric: tabular-nums;
 }
 
 .zenix-boot-tag {
-  color: #34d399;
+  flex: none;
   font-weight: 700;
-  margin-right: 12px;
+  min-width: 48px;
+}
+
+.zenix-boot-tag.is-kern {
+  color: #c2cedf;
+}
+
+.zenix-boot-tag.is-ok {
+  color: #e63946;
+}
+
+.zenix-boot-tag.is-exec {
+  color: #ff6b77;
+}
+
+.zenix-boot-tag.is-info,
+.zenix-boot-tag.is-tree {
+  color: #6b7d99;
+}
+
+.zenix-boot-tag.is-wait,
+.zenix-boot-tag.is-warn {
+  color: #e9a257;
+}
+
+.zenix-boot-msg {
+  color: #8b9bb4;
+}
+
+.zenix-boot-line.is-ok .zenix-boot-msg,
+.zenix-boot-line.is-kern .zenix-boot-msg {
+  color: #d5dde8;
+}
+
+.zenix-boot-line.is-wait .zenix-boot-msg,
+.zenix-boot-line.is-warn .zenix-boot-msg {
+  color: #d8b589;
 }
 
 .zenix-boot-prompt {
-  margin: 10px 0 0;
-  color: #34d399;
+  margin: 12px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #d5dde8;
   overflow-wrap: anywhere;
 }
 
+.zenix-boot-spinner {
+  color: #e63946;
+  font-weight: 700;
+}
+
 .zenix-boot-cursor {
-  animation: zenix-boot-blink 900ms steps(2, start) infinite;
+  color: #e63946;
+  animation: zenix-boot-blink 820ms steps(2, start) infinite;
 }
 
 .zenix-boot-footer {
@@ -220,24 +269,36 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 14px;
-  background: rgba(7, 17, 12, 0.96);
-  border-top: 1px solid rgba(52, 211, 153, 0.26);
-  color: #6ee7b7;
-  font-size: 11px;
-  letter-spacing: 0.8px;
+  min-height: 30px;
+  padding: 5px 12px;
+  background: #0c1019;
+  border-top: 1px solid rgba(230, 57, 70, 0.22);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
 }
 
-.zenix-boot-footer > span:first-child {
+.zenix-boot-status {
   min-width: 0;
+  color: #8b9bb4;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.zenix-boot-footer > span:last-child {
+.zenix-boot-status.is-ready {
+  color: #e63946;
+}
+
+.zenix-boot-status.is-awaiting {
+  color: #e9a257;
+}
+
+.zenix-boot-meta {
   flex: none;
-  color: #648e77;
+  color: #5d6e87;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 @keyframes zenix-boot-blink {
@@ -246,27 +307,30 @@
 
 @media (max-width: 640px) {
   .zenix-intro {
-    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    padding:
+      max(10px, env(safe-area-inset-top))
+      max(10px, env(safe-area-inset-right))
+      max(10px, env(safe-area-inset-bottom))
+      max(10px, env(safe-area-inset-left));
   }
   .zenix-boot-body {
-    padding: 20px 16px;
-    font-size: 12px;
-  }
-  .zenix-boot-signature {
-    width: 52vw;
-    height: 40%;
-    opacity: 0.12;
-  }
-  .zenix-boot-eyebrow {
+    padding: 12px 12px 16px;
     font-size: 11px;
+    line-height: 1.52;
+  }
+  .zenix-boot-kernel-head {
+    font-size: 10.5px;
+  }
+  .zenix-boot-title {
+    font-size: 10px;
+    letter-spacing: 0.07em;
   }
   .zenix-boot-footer {
-    font-size: 10px;
-    padding: 7px 10px;
+    font-size: 9.5px;
+    padding: 5px 10px;
   }
-  .zenix-boot-badge {
-    font-size: 9px;
-    padding: 4px 8px;
+  .zenix-boot-tag {
+    min-width: 42px;
   }
 }
 

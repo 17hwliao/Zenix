@@ -79,7 +79,7 @@ async function cli() {
   try {
     const env = {...process.env, ZENIX_PREVIEW_TOKEN: token, ZENIX_PREVIEW_LAUNCHER: launchFile};
     delete env.ELECTRON_RUN_AS_NODE;
-    child = spawn(require('electron'), [__filename], {cwd: root, env, detached: true, windowsHide: true, stdio: ['ignore',fd,fd]});
+    child = spawn(require('electron'), [__filename], {cwd: root, env, detached: true, windowsHide: false, stdio: ['ignore',fd,fd]});
   } finally {fs.closeSync(fd);}
   let failed;
   child.once('error', error => {failed = error;});

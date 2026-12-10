@@ -3,8 +3,33 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#09090b" />
+    <meta name="theme-color" content="#05070c" />
     <title>Zenix</title>
+    <style id="zenix-boot-preload-style">
+      html[data-boot-pending="1"],
+      html[data-boot-pending="1"] body {
+        background: #05070c !important;
+        overflow: hidden !important;
+      }
+      html[data-boot-pending="1"]::before {
+        content: "";
+        position: fixed;
+        inset: 0;
+        z-index: 59999;
+        background: #05070c;
+        pointer-events: none;
+      }
+    </style>
+    <script>
+      (function () {
+        try {
+          var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          if (!reduced && sessionStorage.getItem('zenix.coldBoot.completed') !== '1') {
+            document.documentElement.setAttribute('data-boot-pending', '1');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

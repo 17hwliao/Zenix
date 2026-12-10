@@ -383,6 +383,6 @@ export default function App() {
     />
     {notice && <div className="yz-runtime-notice" role="alert"><span>{notice}</span><button type="button" aria-label="关闭提示" onClick={() => setNotice('')}><X size={18}/></button></div>}
     {appearanceLoaded && !introVisible && !appearance.completed && <AppearanceOnboarding busy={appearanceBusy} onChoose={chooseBackground} onSkip={completeAppearance} />}
-    {introVisible && <ZenixIntro ready={bootReady} stages={bootStages} onFinish={finishIntro} />}
+    {introVisible && <ZenixIntro platform="desktop" ready={bootReady} stages={bootStages} onFinish={finishIntro} />}
   </>;
 }
