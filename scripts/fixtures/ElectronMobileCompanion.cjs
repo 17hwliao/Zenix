@@ -99,6 +99,12 @@ app.whenReady().then(async () => {
   };
 
   await window.loadURL(process.env.ZENIX_TEST_UI_URL);
+  // Windows Server CI runners disable OS animations by default; emulate
+  // standard motion via CDP once the renderer target is active.
+  window.webContents.debugger.attach('1.3');
+  await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
+  });
   await wait('window.fixture&&!document.querySelector(".mobile-boot,.zenix-intro")', 600);
   await wait('document.querySelector(".assistant-corner-character canvas")?.dataset.renderer==="rig"');
   await wait('document.querySelector(".mobile-content")?.dataset.page==="home"&&document.querySelector(".mobile-backdrop > img")?.complete');
@@ -131,7 +137,7 @@ app.whenReady().then(async () => {
     walking = await measure();
     if (Math.abs(walking.character.left - initial.character.left) > 5) break;
   }
-  assert(Math.abs(walking.character.left - initial.character.left) > 5, 'companion wakes after initial surface measurement and walks');
+  assert(Math.abs(walking.character.left - initial.character.left) > 5, 'companion wakes after initial surface measurement and walks: ' + JSON.stringify({ initialLeft: initial.character.left, walkingLeft: walking.character.left, diag: await evaluate('(() => { const c = document.querySelector(".assistant-corner-character"); return { movement: c?.dataset.movement, motion: c?.dataset.motion, state: c?.dataset.state, hidden: document.hidden, rm: matchMedia("(prefers-reduced-motion: reduce)").matches, width: document.querySelector(".assistant-corner-layer")?.clientWidth, bodyW: c?.offsetWidth }; })()') }));
 
   const output = path.resolve('release/regression');
   await fs.mkdir(output, { recursive: true });
