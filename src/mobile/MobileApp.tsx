@@ -146,12 +146,17 @@ export default function MobileApp() {
   const cancelSourceImport = () => { const installing = importProgress?.installing; cancelActiveImport(); if (installing) setPreview(undefined); };
   // Keep the backdrop idle through the exit frames, including a quick reopen.
   const [fullPresent, setFullPresent] = useState(false);
-  const [full, setFull] = useState(false), [focusRequest, setFocusRequest] = useState(0), [boot, setBoot] = useState(true);
+  const [full, setFull] = useState(false), [focusRequest, setFocusRequest] = useState(0), [boot, setBoot] = useState(() => {
+    try { return sessionStorage.getItem('zenix.coldBoot.completed') !== '1'; } catch { return true; }
+  });
   const fullVisible = full || fullPresent;
   const fullRef = useRef(full); fullRef.current = full;
   useEffect(() => { if (full) setFullPresent(true); }, [full]);
   const [bootReady, setBootReady] = useState(!isNativeMobile);
-  const finishBoot = useCallback(() => setBoot(false), []);
+  const finishBoot = useCallback(() => {
+    try { sessionStorage.setItem('zenix.coldBoot.completed', '1'); } catch {}
+    setBoot(false);
+  }, []);
   const query = useRef(0), lastBack = useRef(0), backdropVideo = useRef<HTMLVideoElement>(null), searchInFlight = useRef(false);
   const searchRequest = useRef({ keyword: '', sourceId: 'all' });
   const searchLatest = useRef<((append?: boolean, explicit?: { keyword: string; sourceId: string }) => Promise<void>) | undefined>(undefined);
@@ -593,7 +598,7 @@ const settingsContent = useMemo(() => (page === 'settings' && <MobileSettings st
       {modal === 'create' && <form onSubmit={async event => { event.preventDefault(); if (await act('personal', { operation: editing ? 'renamePlaylist' : 'createPlaylist', id: editing, name, ...(adding ? { track: adding } : {}) })) { setModal('lists'); setAdding(undefined); } }}><h2>{editing ? '重命名歌单' : '新建歌单'}</h2><input autoFocus maxLength={100} value={name} placeholder="给歌单起个名字" onChange={event => setName(event.target.value)} /><button className="pill" disabled={!name.trim()} type="submit"><Check />保存</button></form>}
       {modal === 'lists' && <><h2>我的歌单</h2><MusicToolsButton personal={personal} invoke={mobileTool} platform={mobilePlatform}/>{personal.playlists.map(list => <div className="list-row" key={list.id}><button onClick={() => { collection(list.name, list.tracks, list.id); setModal(null); }}><Art track={list.tracks[0]} /><span>{list.name}<small>{list.tracks.length} 首</small></span></button><button aria-label="重命名" onClick={() => { setName(list.name); setEditing(list.id); setAdding(undefined); setModal('create'); }}><Pencil /></button><button aria-label="删除歌单" onClick={async () => { if (await confirm({title:'删除歌单',message:`删除歌单「${list.name}」？歌曲文件与其他歌单将保留。`,confirmLabel:'删除歌单',danger:true})) saved('deletePlaylist', { id: list.id }); }}><Trash2 /></button></div>)}<button className="pill" onClick={() => newList()}><Plus />新建歌单</button></>}
     </motion.section></motion.div>}</AnimatePresence>
-    <Suspense fallback={null}><PlaylistShareInbox/></Suspense>{toast && <div className="mobile-toast glass" role="status"><span style={{pointerEvents:toast.length>180?"auto":"none"}}>{toast}</span><button type="button" aria-label="关闭提示" onClick={() => setToast('')}><X /></button></div>}{!isNativeMobile && <div className="preview-label">{mobilePlatform} 界面预览 · 原生功能需安装应用</div>}{boot && <Suspense fallback={<div className="mobile-boot" role="status" aria-label="Zenix 正在启动"><div><Disc3 /><h1>Zenix<span>.</span></h1></div></div>}>{bootReady ? <ZenixIntro onFinish={finishBoot} /> : <div className="mobile-boot" role="status" aria-label="正在读取个人背景"><div><Disc3 /><h1>Zenix<span>.</span></h1></div></div>}</Suspense>}
+    <Suspense fallback={null}><PlaylistShareInbox/></Suspense>{toast && <div className="mobile-toast glass" role="status"><span style={{pointerEvents:toast.length>180?"auto":"none"}}>{toast}</span><button type="button" aria-label="关闭提示" onClick={() => setToast('')}><X /></button></div>}{!isNativeMobile && <div className="preview-label">{mobilePlatform} 界面预览 · 原生功能需安装应用</div>}{boot && <Suspense fallback={<div className="mobile-boot" role="status" aria-label="Zenix 正在启动"><div><Disc3 /><h1>Zenix<span>.</span></h1></div></div>}><ZenixIntro ready={bootReady} stages={[{ id: 'native', label: 'connecting native audio & source runtime', done: bootReady }, { id: 'personal', label: 'loading personal backdrop, playlists & sources', done: bootReady }]} onFinish={finishBoot} /></Suspense>}
   </div>;
 }
 

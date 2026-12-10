@@ -21,12 +21,12 @@ app.whenReady().then(async()=>{
   assert(await js('document.querySelector(".yz-cover").getBoundingClientRect().top<innerHeight'),'cover must enter viewport');
   await wait('Boolean(document.querySelector(".yz-cover img")?.naturalWidth)');
   await js('reviewLifecycle.unmount();window.scrollTo(0,0);reviewLifecycle.intro()');
-  await wait('Boolean(document.querySelector(".zenix-intro-skip"))');
-  // Keep skip and unmount in one renderer task so IPC latency cannot let the
-  // 280ms reveal finish before the component is actually unmounted.
+  await wait('Boolean(document.querySelector(".zenix-intro"))');
+  assert.equal(await js('Boolean(document.querySelector(".zenix-intro-skip"))'), false, 'real-loading boot intro exposes no skip button');
+  // Unmounting before the boot sequence completes must cancel its completion timer.
   const before=await js('reviewLifecycle.finishes');
   await js('reviewLifecycle.skipAndUnmount()');
-  await sleep(400);
+  await sleep(1600);
   const finishes=await js('reviewLifecycle.finishes');
   if(finishes!==before)failures.push('Unmounted intro invoked its completion callback');
   assert.deepEqual(failures,[]);

@@ -11,10 +11,9 @@ const fixture = {
     flushSync(() => root.render(<div style={{marginTop:20000,width:120,height:120}}><CoverArt title="Offscreen cover" coverUrl="/review-cover.svg"/></div>));
   },
   intro() {
-    flushSync(() => root.render(<React.StrictMode><ZenixIntro onFinish={() => {finishes++;}}/></React.StrictMode>));
+    flushSync(() => root.render(<React.StrictMode><ZenixIntro ready onFinish={() => {finishes++;}}/></React.StrictMode>));
   },
   skipAndUnmount() {
-    flushSync(() => document.querySelector<HTMLButtonElement>('.zenix-intro-skip')!.click());
     fixture.unmount();
   },
   unmount() {

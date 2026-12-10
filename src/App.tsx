@@ -1,9 +1,10 @@
 import {X} from 'lucide-react';
 import {useLyricDisplay} from './core/listening';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ZenixShell } from './ui';
 import AppearanceOnboarding from './ui/AppearanceOnboarding';
 import ZenixIntro from './ui/ZenixIntro';
+import type { BootStage } from './ui/ZenixIntro';
 import { library, loadLyrics, parseLyrics, player } from './core';
 import { activeLyricIndex } from './core/lyrics';
 import { appBus } from './core/appBus';
@@ -13,12 +14,24 @@ import { roaming } from './core/roaming';
 import type { RoamingStatus } from './core/types';
 import { ListeningTracker } from './core/listeningTracker';
 
+const BOOT_SESSION_KEY = 'zenix.coldBoot.completed';
+let coldBootCompleted = (() => {
+  try { return sessionStorage.getItem(BOOT_SESSION_KEY) === '1'; } catch { return false; }
+})();
+
 export default function App() {
-  const [introVisible, setIntroVisible] = useState(true);
+  const [introVisible, setIntroVisible] = useState(!coldBootCompleted);
   const [appearance, setAppearance] = useState<AppearanceState>({ completed: true, background: null });
   const [appearanceLoaded, setAppearanceLoaded] = useState(false);
+  const [personalLoaded, setPersonalLoaded] = useState(!window.yzqxy?.personal);
+  const [libraryLoaded, setLibraryLoaded] = useState(false);
+  const [lyricsOverlayLoaded, setLyricsOverlayLoaded] = useState(!window.yzqxy?.desktopLyrics);
   const [appearanceBusy, setAppearanceBusy] = useState(false);
-  const finishIntro = useCallback(() => setIntroVisible(false), []);
+  const finishIntro = useCallback(() => {
+    coldBootCompleted = true;
+    try { sessionStorage.setItem(BOOT_SESSION_KEY, '1'); } catch {}
+    setIntroVisible(false);
+  }, []);
   const [collection, setCollection] = useState<LibrarySnapshot>(library.snapshot);
   const [playback, setPlayback] = useState<PlayerState>(player.snapshot);
   const [personal, setPersonal] = useState<PersonalState>({ liked: [], favorites: [], history: [], playlists: [] });
@@ -63,10 +76,11 @@ export default function App() {
 
   useEffect(() => {
     const bridge = window.yzqxy?.personal;
-    if (!bridge) return;
+    if (!bridge) { setPersonalLoaded(true); return; }
     let active = true;
     void bridge.load().then(state => { if (active) setPersonal(state); })
-      .catch(error => { if (active) setNotice(error instanceof Error ? error.message : '个人曲库读取失败'); });
+      .catch(error => { if (active) setNotice(error instanceof Error ? error.message : '个人曲库读取失败'); })
+      .finally(() => { if (active) setPersonalLoaded(true); });
     const unsubscribe = bridge.onChanged(state => { if (active) setPersonal(state); });
     return () => { active = false; unsubscribe(); };
   }, []);
@@ -92,7 +106,7 @@ export default function App() {
       if (!active) return;
       if (!visible && localStorage.getItem('zenix.desktopLyrics.enabled') === '1') visible = await bridge.toggle();
       if (active) setDesktopLyricsVisible(visible);
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => { if (active) setLyricsOverlayLoaded(true); });
     return () => { active = false; unsubscribe(); };
   }, []);
   useEffect(() => {
@@ -186,6 +200,8 @@ export default function App() {
       if (active) player.restoreQueue(snapshot.tracks);
     }).catch(error => {
       if (active) setNotice(error instanceof Error ? error.message : '曲库读取失败');
+    }).finally(() => {
+      if (active) setLibraryLoaded(true);
     });
     return () => {
       player.setTrackResolver(undefined);
@@ -298,6 +314,14 @@ export default function App() {
     catch (error) { setNotice(error instanceof Error ? error.message : '删除歌单失败'); return false; }
   };
 
+  const bootStages = useMemo<BootStage[]>(() => [
+    { id: 'appearance', label: 'mounting theme & personal backdrop', done: appearanceLoaded },
+    { id: 'personal', label: 'loading playlists, likes & listening history', done: personalLoaded },
+    { id: 'library', label: 'scanning local library & restoring queue', done: libraryLoaded },
+    { id: 'lyrics', label: 'arming desktop lyrics overlay & audio core', done: lyricsOverlayLoaded },
+  ], [appearanceLoaded, personalLoaded, libraryLoaded, lyricsOverlayLoaded]);
+  const bootReady = appearanceLoaded && personalLoaded && libraryLoaded && lyricsOverlayLoaded;
+
   return <>
     <ZenixShell
       appearanceBackground={introVisible ? null : appearance.background}
@@ -359,6 +383,6 @@ export default function App() {
     />
     {notice && <div className="yz-runtime-notice" role="alert"><span>{notice}</span><button type="button" aria-label="关闭提示" onClick={() => setNotice('')}><X size={18}/></button></div>}
     {appearanceLoaded && !introVisible && !appearance.completed && <AppearanceOnboarding busy={appearanceBusy} onChoose={chooseBackground} onSkip={completeAppearance} />}
-    {introVisible && <ZenixIntro onFinish={finishIntro} />}
+    {introVisible && <ZenixIntro ready={bootReady} stages={bootStages} onFinish={finishIntro} />}
   </>;
 }

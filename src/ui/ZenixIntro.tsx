@@ -1,34 +1,47 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './ZenixIntro.css';
 
-type ZenixIntroProps = { onFinish: () => void };
+export type BootStage = {
+  id: string;
+  label: string;
+  done: boolean;
+};
+
+type ZenixIntroProps = {
+  onFinish: () => void;
+  ready?: boolean;
+  stages?: BootStage[];
+};
 
 type BootLogEntry = {
-  id: number;
+  id: string;
   elapsed: string;
   tag: string;
   message: string;
+  warning?: boolean;
 };
 
 const COMMAND_TEXT = 'boot --sound-in-motion';
 const SPINNER_FRAMES = ['|', '/', '-', '\\'];
-const BOOT_MILESTONES = [
-  { delay: 90, message: 'console attached / tty01' },
-  { delay: 260, message: 'mounting spatial audio engine & sticker stage' },
-  { delay: 460, message: 'lyric sync & desktop overlay channels armed' },
-  { delay: 760, message: 'source registry & offline cache verified' },
-  { delay: 940, message: 'karaoke studio & zenbot companion standing by' },
-  { delay: 1180, message: 'all services ready / entering music space' },
+const DEFAULT_STAGES: BootStage[] = [
+  { id: 'console', label: 'console attached / tty01', done: true },
+  { id: 'audio', label: 'spatial audio engine & playback core ready', done: true },
+  { id: 'space', label: 'music space & lyric overlay channels armed', done: true },
 ];
-const EXIT_MS = 420;
+const EXIT_MS = 400;
+const FAILSAFE_MS = 15000;
 
-export default function ZenixIntro({ onFinish }: ZenixIntroProps) {
+export default function ZenixIntro({ onFinish, ready = true, stages }: ZenixIntroProps) {
+  const effectiveStages = stages && stages.length ? stages : DEFAULT_STAGES;
   const [leaving, setLeaving] = useState(false);
   const [typedLength, setTypedLength] = useState(0);
   const [logs, setLogs] = useState<BootLogEntry[]>([]);
   const [spinnerIndex, setSpinnerIndex] = useState(0);
-  const [ready, setReady] = useState(false);
+  const [allReady, setAllReady] = useState(false);
+  const [timedOut, setTimedOut] = useState(false);
 
+  const startedAtRef = useRef<number>(performance.now());
+  const loggedIdsRef = useRef<Set<string>>(new Set());
   const finishedRef = useRef(false);
   const mountedRef = useRef(false);
   const exitTimer = useRef<number | undefined>(undefined);
@@ -44,67 +57,85 @@ export default function ZenixIntro({ onFinish }: ZenixIntroProps) {
     exitTimer.current = window.setTimeout(() => onFinishRef.current(), reduced ? 0 : EXIT_MS);
   }, []);
 
+  const appendLog = useCallback((id: string, message: string, warning = false) => {
+    if (loggedIdsRef.current.has(id)) return;
+    loggedIdsRef.current.add(id);
+    const elapsed = ((performance.now() - startedAtRef.current) / 1000).toFixed(3).padStart(7, ' ');
+    setLogs(prev => [...prev, { id, elapsed, tag: warning ? '[WARN]' : '[ OK ]', message, warning }]);
+  }, []);
+
+  // Typewriter command, spinner, and hard failsafe (never trap user if a bridge stalls)
   useEffect(() => {
     mountedRef.current = true;
     finishedRef.current = false;
+    startedAtRef.current = performance.now();
+    loggedIdsRef.current.clear();
 
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced) {
-      finish();
-      return () => {
-        mountedRef.current = false;
-        window.clearTimeout(exitTimer.current);
-      };
-    }
-
     const timers: number[] = [];
-    const schedule = (fn: () => void, ms: number) => {
-      const id = window.setTimeout(fn, ms);
-      timers.push(id);
-    };
-    const startedAt = performance.now();
 
-    // Typewriter command sequence
-    for (let i = 1; i <= COMMAND_TEXT.length; i += 1) {
-      schedule(() => setTypedLength(i), i * 32);
+    if (reduced) {
+      setTypedLength(COMMAND_TEXT.length);
+      appendLog('console', 'console attached / tty01');
+    } else {
+      appendLog('console', 'console attached / tty01');
+      for (let i = 1; i <= COMMAND_TEXT.length; i += 1) {
+        timers.push(window.setTimeout(() => setTypedLength(i), i * 26));
+      }
     }
 
-    // Burst-cadence boot milestones (Project Chikage CRT terminal style)
-    const commandDoneAt = COMMAND_TEXT.length * 32 + 120;
-    BOOT_MILESTONES.forEach((step, index) => {
-      schedule(() => {
-        const elapsed = ((performance.now() - startedAt) / 1000).toFixed(3).padStart(7, ' ');
-        setLogs(prev => [...prev, { id: index, elapsed, tag: '[ OK ]', message: step.message }]);
-      }, commandDoneAt + step.delay);
-    });
-
-    // Ready state & slide-down exit
-    const readyAt = commandDoneAt + BOOT_MILESTONES[BOOT_MILESTONES.length - 1].delay + 180;
-    schedule(() => setReady(true), readyAt);
-    schedule(finish, readyAt + 340);
-
-    // Spinner ticker
     const spinId = window.setInterval(() => {
       setSpinnerIndex(value => (value + 1) % SPINNER_FRAMES.length);
     }, 110);
 
-    // Escape key skips intro immediately
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) {
-        event.preventDefault();
-        finish();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
+    const failsafeId = window.setTimeout(() => {
+      if (!mountedRef.current || finishedRef.current) return;
+      setTimedOut(true);
+      appendLog('failsafe', 'boot deadline reached / entering with available services', true);
+      setAllReady(true);
+      timers.push(window.setTimeout(finish, reduced ? 0 : 280));
+    }, FAILSAFE_MS);
+    timers.push(failsafeId);
 
     return () => {
       mountedRef.current = false;
-      window.removeEventListener('keydown', onKeyDown);
       window.clearInterval(spinId);
       timers.forEach(id => window.clearTimeout(id));
       window.clearTimeout(exitTimer.current);
     };
-  }, [finish]);
+  }, [appendLog, finish]);
+
+  // Append each real boot stage as soon as it genuinely finishes
+  useEffect(() => {
+    for (const stage of effectiveStages) {
+      if (stage.done) appendLog(`stage:${stage.id}`, stage.label);
+    }
+  }, [effectiveStages, appendLog]);
+
+  // Gate completion strictly on real readiness (plus brief readability floor after command finishes)
+  useEffect(() => {
+    if (!ready || finishedRef.current) return;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      appendLog('session', 'all services ready / entering music space');
+      setAllReady(true);
+      finish();
+      return;
+    }
+    const minVisualMs = COMMAND_TEXT.length * 26 + 320;
+    const waitMs = Math.max(120, minVisualMs - (performance.now() - startedAtRef.current));
+    let exitTriggerId: number | undefined;
+    const readyTimerId = window.setTimeout(() => {
+      if (!mountedRef.current || finishedRef.current) return;
+      appendLog('session', 'all services ready / entering music space');
+      setAllReady(true);
+      exitTriggerId = window.setTimeout(finish, 280);
+    }, waitMs);
+    return () => {
+      window.clearTimeout(readyTimerId);
+      if (exitTriggerId !== undefined) window.clearTimeout(exitTriggerId);
+    };
+  }, [ready, appendLog, finish]);
 
   useEffect(() => {
     const node = logBodyRef.current;
@@ -112,11 +143,8 @@ export default function ZenixIntro({ onFinish }: ZenixIntroProps) {
   }, [logs]);
 
   const typingDone = typedLength >= COMMAND_TEXT.length;
-  const pendingLabel = logs.length < 2
-    ? 'attaching audio core'
-    : logs.length < 4
-      ? 'warming lyric & source channels'
-      : 'preparing music space';
+  const pendingStage = useMemo(() => effectiveStages.find(stage => !stage.done), [effectiveStages]);
+  const doneCount = effectiveStages.filter(stage => stage.done).length;
 
   return (
     <div className={`zenix-intro${leaving ? ' is-leaving' : ''}`} role="status" aria-label="Zenix 正在启动">
@@ -126,15 +154,9 @@ export default function ZenixIntro({ onFinish }: ZenixIntroProps) {
             <span className="zenix-boot-icon" aria-hidden="true">&gt;_</span>
             <span className="zenix-boot-title">TERMINAL // ZENIX_BOOT_01</span>
           </div>
-          <button
-            className="zenix-intro-skip"
-            type="button"
-            title="跳过开场 (Esc)"
-            aria-label="跳过开场"
-            onClick={finish}
-          >
-            SKIP INTRO ↓
-          </button>
+          <span className={`zenix-boot-badge${allReady ? ' is-ready' : ''}`}>
+            {allReady ? 'READY // OK' : `LOADING ${doneCount}/${effectiveStages.length}`}
+          </span>
         </div>
 
         <div className="zenix-boot-viewport">
@@ -166,7 +188,7 @@ export default function ZenixIntro({ onFinish }: ZenixIntroProps) {
             </p>
             <div className="zenix-boot-log" role="log" aria-live="polite" aria-relevant="additions">
               {logs.map(entry => (
-                <p key={entry.id}>
+                <p key={entry.id} className={entry.warning ? 'is-warning' : undefined}>
                   <span className="zenix-boot-time">[{entry.elapsed}] </span>
                   <span className="zenix-boot-tag">{entry.tag}</span>
                   <span>{entry.message}</span>
@@ -174,10 +196,10 @@ export default function ZenixIntro({ onFinish }: ZenixIntroProps) {
               ))}
             </div>
             <p className="zenix-boot-prompt" aria-hidden="true">
-              {ready ? (
+              {allReady ? (
                 <span>zenix@audio-core:~$ start-session</span>
               ) : (
-                <span>[ {SPINNER_FRAMES[spinnerIndex]} ] {pendingLabel}...</span>
+                <span>[ {SPINNER_FRAMES[spinnerIndex]} ] {pendingStage ? pendingStage.label : 'finalizing music space'}...</span>
               )}
               <span className="zenix-boot-cursor"> ▌</span>
             </p>
@@ -185,7 +207,13 @@ export default function ZenixIntro({ onFinish }: ZenixIntroProps) {
         </div>
 
         <div className="zenix-boot-footer">
-          <span>{ready ? 'READY // 启动完成' : 'BOOTING // 正在准备你的音乐空间'}</span>
+          <span>
+            {allReady
+              ? timedOut
+                ? 'CONTINUE // 部分资源仍在后台就绪'
+                : 'READY // 启动完成'
+              : 'BOOTING // 正在加载核心服务与曲库'}
+          </span>
           <span>ZENIX / AUDIO CORE</span>
         </div>
       </div>
