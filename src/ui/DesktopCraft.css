@@ -1,0 +1,361 @@
+/* Desktop only. Keep the style engine's palettes, sharp geometry, and the
+   dimensions of draggable artwork, switch tracks and transport controls. */
+html:not([data-bento-style="sharp"]) body:not(:has(.zenix-mobile)) {
+  --dc-border: rgb(255 255 255 / .085);
+  --dc-border-soft: rgb(255 255 255 / .055);
+  --dc-border-strong: rgb(255 255 255 / .16);
+  --dc-highlight: inset 0 1px 0 rgb(255 255 255 / .08);
+  --dc-surface-hover: rgb(255 255 255 / .075);
+  --dc-shadow: 0 10px 28px rgb(0 0 0 / .2);
+  --dc-radius-card: 20px;
+  --dc-radius-control: 13px;
+  --dc-radius-pill: 999px;
+
+  :is(.yz-shell, .yz-settings-modal, .zenix-queue, .yz-search-overlay,
+      .zenix-glass-dialog-card, dialog.zx-style-dialog, .zenix-select-menu, .space-display-onboarding-dialog) {
+    --zx-border: var(--dc-border);
+    --zx-border-strong: var(--dc-border-strong);
+    --bento-card-border: var(--dc-border);
+    --bento-radius: var(--dc-radius-card);
+    --zx-button-depth: 0px;
+    --zx-button-radius: var(--dc-radius-control);
+    --workspace-line: var(--dc-border);
+    --dc-selection: color-mix(in srgb, var(--primary-500) 13%, var(--dc-surface-hover));
+    --dc-ring: 0 0 0 3px color-mix(in srgb, var(--primary-500) 14%, transparent);
+    --dc-ink: color-mix(in srgb, var(--primary-400) 38%, var(--zx-text));
+  }
+}
+
+html[data-theme="light"]:not([data-bento-style="sharp"]) body:not(:has(.zenix-mobile)) {
+  --dc-border: rgb(15 23 42 / .085);
+  --dc-border-soft: rgb(15 23 42 / .05);
+  --dc-border-strong: rgb(15 23 42 / .16);
+  --dc-highlight: inset 0 1px 0 rgb(255 255 255 / .85);
+  --dc-surface-hover: rgb(15 23 42 / .05);
+  --dc-shadow: 0 8px 26px rgb(15 23 42 / .07);
+}
+
+/* Standalone desktop hosts may mount before the background hook starts. */
+html:not([data-bento-style="sharp"]):not([data-tone-mode]) .yz-shell {
+  --primary-400: light-dark(#181a20, #f4f5f8);
+  --primary-500: light-dark(#14161b, #e8eaf0);
+  --zx-on-accent: light-dark(#fff, #0d0e12);
+}
+
+/* Mid-tone user colours may need black even when the shared heuristic
+   selected white. Electron can resolve contrast against the actual fill. */
+@supports (color: contrast-color(white)) {
+  html:not([data-bento-style="sharp"]):is([data-tone-mode="custom"], [data-tone-mode="auto"][data-has-custom-bg="1"])
+  body:not(:has(.zenix-mobile)) {
+    --zx-on-accent: contrast-color(var(--primary-500));
+  }
+}
+
+html.zenix-unified-ui:not([data-bento-style="sharp"]) body:not(:has(.zenix-mobile))
+:is(.yz-shell, .yz-settings-modal, .zenix-queue, .yz-search-overlay, .zenix-glass-dialog-card, dialog.zx-style-dialog, .zenix-select-menu, .space-display-onboarding-dialog) {
+  /* Keep rows and artwork free of button chrome. */
+  :is(.zx-action, button[data-appearance-action], .yz-setting-control > button,
+      .yz-appearance-actions > button, .zenix-local-toolbar > button, .zenix-collection-toolbar > button,
+      .zenix-feature-content button, .zenix-desktop-workspace button, .zx-home-tools button,
+      .zenix-desktop-empty button, .zenix-home-foot button, .zx-style-trigger, .bg-tone-media-actions button,
+      .bg-tone-mode-btn, .zx-btn--secondary, .zx-btn--danger):not(:where(
+        [role=switch], .yz-switch, .zenix-local-track, .zenix-manager-playlist-card, .zenix-manager-track button,
+        .zenix-manager-picker-list button, .zenix-theme-card, [data-style-option], .zx-swatches button,
+        .bg-tone-swatch, .yz-sticker button, .yz-lattice-mini button, .yz-playerbar button,
+        .zenix-desktop-nav button, .zenix-desktop-track, .zenix-desktop-playlist-open, .zenix-queue-row,
+        .zenix-karaoke-modes button, .zenix-select-menu button, .yz-window-controls button)) {
+    border: 1px solid var(--dc-border);
+    border-radius: var(--dc-radius-control);
+    background: var(--zx-surface);
+    box-shadow: var(--dc-highlight);
+    color: var(--zx-text);
+    translate: none;
+    font-family: inherit;
+    -webkit-mask-box-image: none;
+    filter: none;
+    &:is([data-appearance-action], .zx-action)::after { content: none; }
+    &:hover:not(:disabled, [aria-disabled=true], [aria-busy=true]) {
+      background: color-mix(in srgb, var(--zx-text) 6%, var(--zx-surface));
+      border-color: var(--dc-border-strong);
+      transform: none;
+      translate: none;
+    }
+    &:is([aria-pressed=true], [aria-selected=true], [aria-checked=true], .is-active) {
+      background: var(--dc-selection);
+      border-color: var(--dc-border-strong);
+      color: var(--dc-ink);
+    }
+  }
+
+  :is(.zx-btn--ghost, .zx-btn--icon, .yz-settings-close, .zenix-queue-close) {
+    border: 0;
+    border-radius: var(--dc-radius-control);
+    background: transparent;
+    box-shadow: none;
+    color: var(--zx-text);
+    &:hover:enabled { background: var(--dc-surface-hover); }
+  }
+  .zx-btn--icon { min-width: 36px; min-height: 36px; border-radius: 50%; }
+  :is(.is-danger, .source-delete, [data-danger=true], .zx-btn--danger) {
+    color: light-dark(#ab2038, #ff98a4);
+    border-color: color-mix(in srgb, currentColor 26%, transparent);
+  }
+  :is(button, .zx-action, [role=button]):is(:disabled, [aria-disabled=true], [aria-busy=true]) {
+    opacity: .52;
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+  [aria-busy=true]:is(button, [role=button]) { cursor: progress; }
+  :is(button, a[href], [role=button], select, textarea, input):focus-visible {
+    outline: 2px solid var(--dc-ink);
+    outline-offset: 2px;
+  }
+
+  .zenix-home-space, .zenix-desktop-nav { color: var(--zx-text); }
+  .zenix-workspace-breadcrumb button { padding-inline: 9px; }
+  .yz-settings-redesign :is(.space-appearance-settings, .yz-settings-advanced, .yz-settings-group) {
+    background: var(--zx-bg-elevated);
+    color: var(--zx-text);
+    border-color: var(--dc-border);
+    border-radius: 16px;
+    box-shadow: var(--dc-highlight);
+  }
+  .space-presentation-setting { color: var(--zx-text); border-color: var(--dc-border-soft); }
+
+  /* Navigation and segmented controls */
+  .zenix-desktop-nav { border: 0; border-right: 1px solid var(--dc-border-soft); }
+  :is(.zenix-desktop-nav-group, .zenix-desktop-nav-settings) { border-color: var(--dc-border-soft); }
+  :is(.zenix-desktop-nav-group, .yz-settings-category-tabs, .yz-settings-nav,
+      .zenix-collection-tabs, .zenix-library-topline nav, .zenix-select-menu) button {
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--zx-text-secondary);
+    &:hover:enabled { background: var(--dc-surface-hover); color: var(--zx-text); }
+    &:focus-visible { outline-offset: -2px; }
+    &:is([aria-current=page], [aria-selected=true], .is-active) {
+      color: var(--dc-ink);
+      background: var(--dc-selection);
+      box-shadow: var(--dc-highlight);
+      & svg { color: currentColor; }
+    }
+  }
+  .zenix-desktop-nav-group button[aria-current=page]:has(.zenix-nav-active-surface) {
+    background: transparent;
+    box-shadow: none;
+  }
+  .zenix-nav-active-surface {
+    background: var(--dc-selection);
+    border: 0;
+    border-radius: inherit;
+    box-shadow: var(--dc-highlight);
+  }
+  .yz-switch { border-radius: var(--dc-radius-pill); }
+  .zenix-collection-tabs { border-radius: 16px; border-color: var(--dc-border); }
+  :is(.yz-switch.is-on, .toggle.on, button[role=switch][aria-checked=true]) {
+    border-color: transparent;
+    background: var(--primary-500);
+    & > span { background: var(--zx-on-accent); }
+  }
+
+  /* Search fields have one focus ring, on the entire control. */
+  :is(input:not([type=range], [type=checkbox], [type=radio], [type=color], [type=file]),
+      select, textarea, .zenix-select-trigger, .zenix-select-menu, .yz-settings-search, .zenix-manager-search) {
+    border-radius: 12px;
+    border-color: var(--dc-border);
+    color: var(--zx-text);
+    box-shadow: var(--dc-highlight);
+  }
+  :is(.yz-lattice-search-zone button, .yz-search-large) {
+    border: 1px solid var(--dc-border);
+    border-radius: var(--dc-radius-pill);
+    background: var(--zx-surface);
+    color: var(--zx-text);
+    box-shadow: var(--dc-highlight);
+  }
+  .yz-search-large {
+    min-width: 0;
+    gap: 10px;
+    padding-right: 4px;
+    & > svg { flex: none; color: var(--zx-text-secondary); }
+    & > button {
+      flex: 0 0 44px;
+      width: 44px;
+      height: 44px;
+      color: var(--zx-text);
+      border-radius: 50%;
+      &:hover { background: var(--zx-bg-elevated); }
+    }
+  }
+  .yz-search-close { flex-basis: 44px; width: 44px; height: 44px; }
+  .yz-lattice-search-zone kbd { color: var(--zx-text-secondary); border-color: var(--dc-border); }
+  :is(.yz-search-large, .yz-settings-search, .zenix-manager-search) {
+    &:focus-within { border-color: var(--dc-border-strong); box-shadow: var(--dc-ring), var(--dc-highlight); }
+    & input {
+      background: transparent;
+      color: var(--zx-text);
+      box-shadow: none;
+      border: 0;
+      outline: none;
+      &::placeholder { color: var(--zx-text-secondary); }
+    }
+  }
+
+  /* Preserve the palette's exact background colour on unbacked cards. */
+  :is(.bento-card, .zx-home-hero, .zx-home-tools, .zx-home-style, .zx-home-collections .zenix-desktop-section,
+      .zenix-feature-content:not(.is-karaoke) section, .bg-tone-card) {
+    border: 1px solid var(--dc-border);
+    border-radius: var(--dc-radius-card);
+    box-shadow: var(--dc-shadow), var(--dc-highlight);
+    color: var(--zx-text);
+  }
+  .bento-card.card--ns {
+    border: 1px solid var(--dc-border) !important;
+    border-radius: var(--dc-radius-card) !important;
+    box-shadow: var(--dc-shadow), var(--dc-highlight) !important;
+    -webkit-mask-box-image: none;
+    filter: none;
+    &::after { content: none; }
+    &:hover { transform: none; border-color: var(--dc-border-strong); }
+    & :is(h1,h2,h3) { text-shadow: none; }
+  }
+  .zx-resume-song small { color: var(--dc-ink); }
+  .zx-home-character::before {
+    border: 0;
+    border-radius: 50%;
+    background: radial-gradient(circle, color-mix(in srgb, var(--primary-500) 15%, transparent), transparent 70%);
+    box-shadow: none;
+  }
+  :is(.zenix-desktop-track, .zenix-desktop-playlists, .zenix-desktop-playlists li, .yz-setting-row, .zenix-queue-row) {
+    border-color: var(--dc-border-soft);
+  }
+  .zenix-desktop-track-caption :is(small, svg) { color: var(--zx-text-secondary); }
+  .bg-tone-card {
+    box-shadow: var(--dc-highlight);
+    & :is(.mobile-setting-heading, .bg-tone-media-actions) { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    & .mobile-setting-heading { justify-content: space-between; overflow-wrap: anywhere; }
+    & .mobile-setting-heading :is(h3, p) { margin: 0; line-height: 1.6; }
+    & .mobile-setting-heading p { font-size: 12px; }
+    & .bg-tone-media-actions button { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; }
+    & .bg-tone-swatch { background: var(--swatch-color); border-radius: 50%; }
+    & .bg-tone-mode-btn { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  }
+
+  /* Transport styling never changes the immersive or pure-lyrics positions. */
+  .yz-playerbar {
+    border-color: var(--dc-border);
+    border-top: 1px solid var(--dc-border);
+    box-shadow: var(--dc-highlight);
+  }
+  .yz-lattice-mini {
+    background: color-mix(in srgb, var(--zx-surface) 92%, transparent);
+    color: var(--zx-text);
+    border-radius: 22px;
+    border-color: var(--dc-border);
+    box-shadow: var(--dc-shadow), var(--dc-highlight);
+  }
+  :is(.yz-playerbar, .yz-lattice-mini) {
+    & .yz-cover { border-radius: 10px; border: 0; box-shadow: 0 3px 9px rgb(0 0 0 / .18); }
+    & :is(.yz-playerbar-track, .yz-lattice-mini-focus) { border: 0; background: transparent; box-shadow: none; }
+    & :is(.yz-icon-button, .yz-lattice-mini-controls button, .yz-lattice-mini-lyrics, .yz-lattice-mini-restore) {
+      border: 0;
+      border-radius: 50%;
+      background: transparent;
+      box-shadow: none;
+      color: var(--zx-text-secondary) !important;
+      &:is(:hover:enabled, .is-active) { background: var(--dc-surface-hover); color: var(--dc-ink) !important; }
+    }
+  }
+  :is(.yz-range, .yz-lattice-mini-controls input), .yz-lattice-mini-progress::-webkit-slider-runnable-track {
+    background: linear-gradient(to right, var(--primary-500) var(--range-fill), var(--dc-border-strong) var(--range-fill));
+  }
+  :is(.yz-range, .yz-lattice-mini-controls input, .yz-lattice-mini-progress)::-webkit-slider-thumb {
+    background: var(--primary-500);
+    border: 0;
+    box-shadow: none;
+  }
+  .zenix-desktop-workspace progress::-webkit-progress-value { background: var(--primary-500); }
+
+  :is(.is-primary, .ui-primary, .zenix-workspace-primary, .tool-primary, .yz-appearance-choose,
+      .zenix-design-primary, .zx-btn--primary, .zx-listen-actions > .zx-action:first-child,
+      .bg-tone-media-actions button:first-child, .yz-play-button, .yz-lattice .yz-sticker.is-expanded .yz-sticker-play-fab) {
+    border: 0;
+    border-radius: var(--dc-radius-pill);
+    background: var(--primary-500) !important;
+    color: var(--zx-on-accent) !important;
+    box-shadow: 0 8px 20px color-mix(in srgb, var(--primary-500) 20%, transparent);
+    &:hover:enabled { box-shadow: 0 6px 18px color-mix(in srgb, var(--primary-500) 28%, transparent); }
+  }
+  .yz-playerbar .yz-play-button { border-radius: 50%; }
+  .yz-lattice .yz-sticker.is-expanded .yz-sticker-play-fab {
+    border: 1px solid color-mix(in srgb, var(--primary-500) 70%, transparent) !important;
+    border-radius: 50%;
+  }
+}
+
+html:not([data-bento-style="sharp"]) body:not(:has(.zenix-mobile))
+:is(.yz-settings-modal, .zenix-queue, .yz-search-overlay, .zenix-glass-dialog-card, dialog.zx-style-dialog, .zenix-select-menu, .space-display-onboarding-dialog) {
+  border-color: var(--dc-border);
+  border-radius: var(--dc-radius-card);
+  box-shadow: var(--dc-shadow), var(--dc-highlight);
+}
+
+html[data-has-custom-bg="1"]:not([data-bento-style="sharp"]) .yz-shell--library:has(> .zenix-personal-backdrop) {
+  --dc-glass: light-dark(rgb(255 255 255 / .52), rgb(14 16 22 / .42));
+  background: transparent;
+  --zx-text-secondary: light-dark(#273040, #e1e6f0);
+  --workspace-muted: var(--zx-text-secondary);
+  & :is(.zx-home-heading, .zenix-workspace-title) {
+    color: var(--zx-text);
+    text-shadow: none;
+  }
+  & :is(.zx-home-heading small, .zx-home-copy > small) { color: var(--dc-ink); }
+  & :is(.yz-workspace-page, .zenix-desktop-workspace, .zenix-workspace-heading, .zenix-workspace-body,
+        .zenix-feature-workbench:has(.zenix-feature-content:not(.is-karaoke)), .zenix-home-space.is-library-layout) {
+    background: transparent;
+  }
+  & :is(.zenix-desktop-nav, .yz-playerbar--home, .zx-home-hero, .zenix-desktop-section,
+        .bento-card, .zenix-desktop-workspace .zenix-feature-content:not(.is-karaoke) section) {
+    background: var(--dc-glass);
+    --dc-highlight: inset 0 1px 0 rgb(255 255 255 / .14);
+    backdrop-filter: blur(16px) saturate(145%);
+    border-color: rgb(255 255 255 / .18) !important;
+    transition: background-color .24s, border-color .18s, box-shadow .18s;
+  }
+}
+html[data-has-custom-bg="1"][data-bg-clarity="balanced"]:not([data-bento-style="sharp"]) .yz-shell--library:has(> .zenix-personal-backdrop) {
+  --dc-glass: light-dark(rgb(255 255 255 / .72), rgb(14 16 22 / .62));
+}
+html[data-has-custom-bg="1"][data-bg-clarity="pure"]:not([data-bento-style="sharp"]) .yz-shell--library:has(> .zenix-personal-backdrop) {
+  --dc-glass: light-dark(rgb(255 255 255 / .34), rgb(14 16 22 / .26));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-bento-style="sharp"], [data-ui-motion=reduced], [data-appearance-motion=reduced])
+  :is(.yz-shell:not(.yz-reduce-motion), dialog.zx-style-dialog, .zenix-glass-dialog-card)
+  :is(.zx-action, button[data-appearance-action], .yz-play-button, .yz-sticker-play-fab, .zx-home-tools button,
+      .zenix-desktop-nav-group button, .zenix-desktop-workspace button, .yz-settings-modal button,
+      .zx-btn--primary, .zx-btn--secondary, .zx-btn--ghost, .zx-btn--danger, .zx-btn--icon):active:not(:disabled, [aria-disabled=true], [aria-busy=true], [role=switch]) {
+    transform: scale(.98) !important;
+    translate: none;
+  }
+}
+html:not([data-bento-style="sharp"]):is([data-ui-motion=reduced], [data-appearance-motion=reduced]) .yz-shell,
+html:not([data-bento-style="sharp"]) .yz-shell.yz-reduce-motion {
+  & :is(button, .bento-card, .zenix-desktop-nav, .yz-playerbar, .zenix-desktop-section, .zenix-feature-content section) {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-bento-style="sharp"]) .yz-shell :is(button, .bento-card, .zenix-desktop-nav, .yz-playerbar, .zenix-desktop-section, .zenix-feature-content section) {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* The home turntable owns this entry while the main workspace is visible. */
+body:has(.yz-shell--home:not(.has-workspace) .zx-home-character) .assistant-corner-layer[data-scope="application"] {
+  display: none !important;
+}

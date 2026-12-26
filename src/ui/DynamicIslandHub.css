@@ -1,0 +1,312 @@
+.yz-shell.yz-shell--library.yz-shell--island {
+  --desktop-nav-width: 0px;
+  --desktop-dock-height: 0px;
+  &.yz-shell--home {
+    background: radial-gradient(ellipse at 76% 24%, #493350, transparent 52%),
+      radial-gradient(ellipse at 25% 68%, #16344b, transparent 65%), #090e1b;
+  }
+  &.yz-shell--home > .yz-grain { display: none; }
+  & .yz-page.yz-workspace-page {
+    inset: 64px clamp(16px, 2.4vw, 32px) 20px;
+    overflow: hidden;
+    border-radius: 24px;
+    border: 1px solid #ffffff34;
+    background: rgb(var(--island-surface) / .72) !important;
+    backdrop-filter: blur(28px) saturate(145%);
+    box-shadow: 0 14px 50px #0003, inset 0 1px 0 #fff1;
+  }
+  & :is(.zenix-desktop-workspace, .zenix-workspace-heading, .zenix-workspace-body) { background: transparent !important; }
+  & .zenix-workspace-heading { padding-block: 14px 18px; }
+  & .zenix-workspace-breadcrumb { margin-bottom: 10px; }
+  & button.zenix-island-ambient {
+    display: grid;
+    gap: 3px;
+    position: absolute;
+    bottom: clamp(16px, 3vh, 40px);
+    left: clamp(22px, 3vw, 56px);
+    max-width: min(48vw, 540px);
+    padding: 8px 0 !important;
+    background: none !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    text-align: left;
+    font-size: 13px;
+    line-height: 1.6;
+    color: white !important;
+    text-shadow: 0 1px 5px #000, 0 0 14px #000a;
+    opacity: .84;
+    &:hover, &:focus-visible { opacity: 1; }
+    &::after, &::before { content: none !important; }
+    & strong { font-size: 18px; letter-spacing: .02em; }
+    & > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  }
+}
+
+:is(.zenix-dynamic-island-anchor, .zenix-island-tour, .island-layout-choice, .yz-shell--island) {
+  --island-surface: 15 17 24;
+  --island-ink: #f6f7fc;
+  --island-quiet: #c0c5d2;
+  --island-fill: rgb(255 255 255 / .075);
+  --island-hover: rgb(255 255 255 / .15);
+  --island-tint: var(--primary-400, #ffa5b6);
+  --island-alpha: .84;
+}
+html[data-theme=light] :is(.zenix-dynamic-island-anchor, .zenix-island-tour, .island-layout-choice, .yz-shell--island) {
+  --island-surface: 250 250 254;
+  --island-ink: #101320;
+  --island-quiet: #404656;
+  --island-fill: rgb(26 36 53 / .065);
+  --island-hover: rgb(26 36 53 / .13);
+  --island-tint: var(--primary-600, #ae2241);
+}
+html[data-bg-clarity=clear] .zenix-dynamic-island-anchor { --island-alpha: .73; }
+html[data-bg-clarity=pure] .zenix-dynamic-island-anchor { --island-alpha: .62; }
+.zenix-island-backdrop { position: fixed; inset: 32px 0 0; z-index: 91; background: transparent; }
+.zenix-dynamic-island-anchor {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 95;
+  width: min(95vw, clamp(250px, 32vw, 356px));
+  -webkit-app-region: no-drag;
+  &[data-expanded=true] { width: min(700px, calc(100vw - 40px)); }
+}
+.zenix-dynamic-island, .island-tour-card {
+  box-sizing: border-box;
+  overflow: hidden;
+  font: 14px/1.5 Inter, "Segoe UI", "Microsoft YaHei", sans-serif;
+  color: var(--island-ink);
+  background: linear-gradient(155deg, #ffffff0c, transparent 42%), rgb(var(--island-surface) / var(--island-alpha));
+  backdrop-filter: blur(28px) saturate(165%);
+  box-shadow: 0 10px 36px #01030b36, inset 0 1px 0 #ffffff36, inset 0 0 0 1px #ffffff17;
+  & *, & *::after, & *::before { box-sizing: border-box; }
+  & svg { flex: none; }
+  & h2, & h3, & p { margin: 0; }
+  & h3 { color: var(--island-quiet); font-size: 13px; font-weight: 550; }
+  & .yz-cover { position: relative; flex: none; overflow: hidden; }
+  & .yz-cover-note { width: 46%; height: 46%; }
+  & .island-actions { display: flex; align-items: center; gap: 5px; }
+  & .island-spacer { flex: 1; }
+}
+
+/* Keep compact controls independent of the global framed button presets. */
+html body :is(#island-hub, #island-guide, .island-layout-choice) button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 14px;
+  font: inherit;
+  -webkit-mask-box-image: none;
+  filter: none;
+  color: inherit;
+  background: transparent;
+  transition: background-color .16s, color .16s;
+  &::before, &::after { content: none !important; }
+  &:hover:enabled { background-color: var(--island-hover); }
+  &:disabled { opacity: .44; cursor: default; }
+  &:active:enabled { scale: .97; }
+  &:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+  &.island-icon { flex: none; width: 36px; padding: 0; border-radius: 50%; }
+  &.island-icon[aria-pressed=true] { color: var(--island-tint); }
+  &.island-icon.island-primary { width: 46px; height: 46px; }
+  &:is(.island-primary,[aria-selected=true],[aria-pressed=true]:not(.island-icon)) {
+    color: rgb(var(--island-surface));
+    background-color: var(--island-ink);
+    font-weight: 600;
+  }
+}
+html body #island-hub .island-pill {
+  display: flex;
+  align-items: center;
+  height: 42px;
+  padding: 0 7px;
+  & .island-icon { width: 30px; min-height: 30px; }
+  & .island-title {
+    flex: 1;
+    justify-content: flex-start;
+    padding: 0 3px 0 0;
+    font-size: 13px;
+    font-weight: 550;
+    border-radius: 20px;
+    & > span:first-of-type { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+    & > i { margin-inline: 7px; flex: none; width: 10px; height: 10px; background: var(--island-tint); box-shadow: 0 0 14px var(--island-tint); border-radius: 100%; }
+  }
+  & .yz-cover { width: 28px; height: 28px; border-radius: 50%; }
+  &[data-playing=true] .yz-cover { animation: island-spin 22s linear infinite; }
+}
+.island-meter {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  margin-left: auto;
+  & i { background: var(--island-tint); width: 2px; border-radius: 1px; height: 13px; animation: island-beat .68s ease-in-out infinite alternate; }
+  & i:nth-child(2) { height: 17px; animation-delay: -.45s; }
+  & i:nth-child(3) { height: 11px; animation-delay: -.15s; }
+  & i:nth-child(4) { height: 8px; animation-delay: -.36s; }
+}
+@keyframes island-spin { to { transform: rotate(360deg); } }
+@keyframes island-beat { from { transform: scaleY(.32); } to { transform: scaleY(1); } }
+
+.island-expanded {
+  outline: none;
+  max-height: min(540px, calc(100vh - 92px));
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 16px 20px 22px;
+  & [role=tabpanel] { padding-top: 20px; }
+}
+.island-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  & [role=tablist] { display: flex; padding: 3px; background: var(--island-fill); border-radius: 17px; }
+  & [role=tab] { color: var(--island-quiet); }
+}
+.island-now {
+  display: grid;
+  grid-template-columns: min(23vw, 164px) minmax(0, 1fr);
+  gap: 22px;
+  align-items: center;
+  & > .yz-cover { width: 100%; aspect-ratio: 1; height: auto; border-radius: 18px; box-shadow: 0 6px 18px #0003; }
+  & :is(h2,p) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  & h2 { font-size: 23px; line-height: 1.4; letter-spacing: -.02em; }
+  & p { color: var(--island-quiet); margin: 3px 0 12px; }
+  & .island-actions { margin-top: 12px; flex-wrap: wrap; }
+  & + h3 { margin: 22px 0 10px; }
+}
+.island-progress {
+  display: flex;
+  gap: 14px;
+  color: var(--island-quiet);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  align-items: center;
+  & input { flex: 1; min-width: 0; margin: 0; height: 18px; cursor: pointer; accent-color: var(--island-tint); }
+}
+.island-row { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 8px; }
+.island-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px; }
+.island-tools { grid-template-columns: repeat(4, minmax(0,1fr)); }
+html body #island-hub {
+  & .island-row button {
+    justify-content: flex-start;
+    padding: 8px;
+    background-color: var(--island-fill);
+    & .yz-cover { width: 38px; height: 38px; border-radius: 9px; }
+    & span { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+  }
+  & .island-grid button {
+    background-color: var(--island-fill);
+    min-height: 74px;
+    justify-content: flex-start;
+    padding: 12px 18px;
+    gap: 12px;
+    & svg { color: var(--island-tint); width: 22px; }
+  }
+  & :is(.island-tools, .island-cold) button { flex-direction: column; padding-block: 24px; }
+  & .island-lists { margin: 15px 0 7px; font-size: 13px; }
+  & .island-canvas {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 16px 24px;
+    padding-block: 6px;
+    align-items: center;
+    & strong { color: var(--island-quiet); font-weight: 500; }
+    & > div { display: flex; flex-wrap: wrap; gap: 6px; }
+    & button[aria-pressed=false], & button:not([aria-pressed]) { background-color: var(--island-fill); }
+    & button { flex: 1; min-height: 42px; }
+    & .island-swatches { grid-column: 2; gap: 12px; }
+    & .island-swatches button { flex: none; border-radius: 50%; width: 32px; min-height: 32px; color: #10131d; }
+  }
+  & :is(.island-row, .island-grid, .island-canvas) button:not([aria-pressed=true]):hover:enabled { background-color: var(--island-hover); }
+}
+.island-layout-choice { display: flex; gap: 4px; flex-wrap: wrap; border-radius: 18px; padding: 4px; background: var(--island-fill); }
+
+.zenix-island-tour {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  outline: none;
+  overflow: hidden;
+  -webkit-app-region: no-drag;
+  & .island-highlight {
+    position: absolute;
+    border: 2px solid #fff9;
+    border-radius: 28px;
+    box-shadow: 0 0 0 100vmax #05081042, 0 0 25px #ffffff24;
+    pointer-events: none;
+  }
+  & #island-guide {
+    position: relative;
+    width: min(434px, 92vw);
+    padding: 22px 26px 26px;
+    border-radius: 26px;
+    --island-alpha: .91;
+    & .island-actions:first-child { gap: 12px; font-size: 13px; color: var(--island-quiet); }
+    & .island-actions:first-child > svg { color: var(--island-tint); }
+    & h2 { margin: 17px 0 9px; font-size: 24px; }
+    & p { line-height: 1.8; min-height: 5.4em; color: var(--island-quiet); margin-bottom: 18px; }
+    & kbd { color: var(--island-ink); font: inherit; font-weight: bold; }
+    & .island-primary { border-radius: 20px; padding: 0 18px; height: 40px; }
+  }
+}
+.island-dots {
+  display: flex;
+  gap: 5px;
+  & i { width: 6px; height: 6px; border-radius: 6px; background: var(--island-hover); }
+  & [data-active=true] { width: 18px; background: var(--island-tint); }
+}
+@media (max-width: 1080px) {
+  .zenix-dynamic-island-anchor[data-expanded=true] { top: 40px; }
+}
+@media (max-width: 620px) {
+  .zenix-dynamic-island-anchor { top: 40px; }
+  .island-now { grid-template-columns: 1fr; }
+  .island-now > .yz-cover { width: 96px; }
+  .island-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .island-toolbar [role=tablist] { flex-wrap: wrap; }
+}
+html:is([data-ui-motion=reduced], [data-appearance-motion=reduced]) :is(.zenix-dynamic-island, .zenix-island-tour, .island-layout-choice) *,
+.zenix-dynamic-island-anchor[data-reduced=true] *,
+.yz-reduce-motion .zenix-island-ambient {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.zenix-dynamic-island, .zenix-island-tour, .island-layout-choice) *, .zenix-island-ambient {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Keep a roaming companion clear of the ambient track and workbench rows.
+   The mounted character keeps its position, settings and chat state. */
+body:has(.yz-shell--island.yz-shell--home) .assistant-corner-layer[data-scope=application] {
+  left: 54vw;
+  top: 60px;
+}
+body:has(.yz-shell--island.has-workspace, .yz-shell--island :is(.yz-settings-layer, .yz-search-layer, .yz-scrim))
+.assistant-conversation[data-open=false] .assistant-corner-layer[data-scope=application] {
+  visibility: hidden;
+}
+
+html body #island-hub button.island-recall {
+  color: var(--island-tint);
+  background: var(--island-fill);
+}
+@media (max-width: 660px) {
+  .zenix-dynamic-island-anchor[data-expanded=false]:has(.island-recall) {
+    width: min(340px, calc(100vw - 16px));
+  }
+}

@@ -1,0 +1,344 @@
+/* Full-viewport Linux dmesg/systemd Boot Terminal Splash — Black-Red Neon */
+.zenix-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 60000;
+  box-sizing: border-box;
+  padding:
+    max(12px, env(safe-area-inset-top))
+    max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom))
+    max(12px, env(safe-area-inset-left));
+  background: #05070c;
+  color: #d5dde8;
+  font-family: ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+  transform: translateY(0);
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  overflow: hidden;
+  isolation: isolate;
+  cursor: pointer;
+  user-select: none;
+}
+
+.zenix-intro.is-leaving {
+  transform: translateY(100%);
+  pointer-events: none;
+}
+
+.zenix-boot-screen {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #080b11;
+  border: 1px solid rgba(230, 57, 70, 0.34);
+  border-radius: 4px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.88), inset 0 0 0 1px rgba(255, 255, 255, 0.03);
+  overflow: hidden;
+}
+
+.zenix-boot-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  padding: 5px 12px;
+  background: #0c1019;
+  border-bottom: 1px solid rgba(230, 57, 70, 0.24);
+}
+
+.zenix-boot-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.zenix-boot-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e63946;
+  box-shadow: 0 0 8px rgba(230, 57, 70, 0.72);
+  flex: none;
+}
+
+.zenix-boot-title {
+  color: #d5dde8;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.zenix-intro .zenix-intro-skip {
+  flex: none;
+  min-height: 0;
+  min-width: 0;
+  height: auto;
+  padding: 4px 10px;
+  border: 1px solid rgba(230, 57, 70, 0.45);
+  border-radius: 3px;
+  background: rgba(230, 57, 70, 0.1);
+  color: #ff6b77;
+  font: 600 10px/1.2 ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.zenix-intro-skip:hover,
+.zenix-intro-skip:focus-visible {
+  background: rgba(230, 57, 70, 0.24);
+  border-color: #e63946;
+  color: #ffffff;
+  outline: none;
+}
+
+.zenix-boot-viewport {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.zenix-boot-scanlines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(0, 0, 0, 0.18) 0px,
+    rgba(0, 0, 0, 0.18) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  opacity: 0.34;
+}
+
+.zenix-boot-body {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 16px 20px 20px;
+  text-align: left;
+  color: #8b9bb4;
+  font-size: 12.5px;
+  line-height: 1.58;
+  scrollbar-width: none;
+}
+
+.zenix-boot-body::-webkit-scrollbar {
+  display: none;
+}
+
+.zenix-boot-kernel-head {
+  margin: 0 0 8px;
+  color: #5d6e87;
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+}
+
+.zenix-boot-command {
+  margin: 0 0 12px;
+  color: #d5dde8;
+  overflow-wrap: anywhere;
+}
+
+.zenix-boot-user {
+  color: #e63946;
+  font-weight: 700;
+}
+
+.zenix-boot-sep {
+  color: #5d6e87;
+}
+
+.zenix-boot-cmd-text {
+  color: #d5dde8;
+}
+
+.zenix-boot-log {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.zenix-boot-line {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.zenix-boot-line.is-section {
+  margin-top: 8px;
+  margin-bottom: 2px;
+}
+
+.zenix-boot-section {
+  color: #d5dde8;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.zenix-boot-time {
+  flex: none;
+  color: #52627a;
+  font-variant-numeric: tabular-nums;
+}
+
+.zenix-boot-tag {
+  flex: none;
+  font-weight: 700;
+  min-width: 48px;
+}
+
+.zenix-boot-tag.is-kern {
+  color: #c2cedf;
+}
+
+.zenix-boot-tag.is-ok {
+  color: #e63946;
+}
+
+.zenix-boot-tag.is-exec {
+  color: #ff6b77;
+}
+
+.zenix-boot-tag.is-info,
+.zenix-boot-tag.is-tree {
+  color: #6b7d99;
+}
+
+.zenix-boot-tag.is-wait,
+.zenix-boot-tag.is-warn {
+  color: #e9a257;
+}
+
+.zenix-boot-msg {
+  color: #8b9bb4;
+}
+
+.zenix-boot-line.is-ok .zenix-boot-msg,
+.zenix-boot-line.is-kern .zenix-boot-msg {
+  color: #d5dde8;
+}
+
+.zenix-boot-line.is-wait .zenix-boot-msg,
+.zenix-boot-line.is-warn .zenix-boot-msg {
+  color: #d8b589;
+}
+
+.zenix-boot-prompt {
+  margin: 12px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #d5dde8;
+  overflow-wrap: anywhere;
+}
+
+.zenix-boot-spinner {
+  color: #e63946;
+  font-weight: 700;
+}
+
+.zenix-boot-cursor {
+  color: #e63946;
+  animation: zenix-boot-blink 820ms steps(2, start) infinite;
+}
+
+.zenix-boot-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 30px;
+  padding: 5px 12px;
+  background: #0c1019;
+  border-top: 1px solid rgba(230, 57, 70, 0.22);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+}
+
+.zenix-boot-status {
+  min-width: 0;
+  color: #8b9bb4;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zenix-boot-status.is-ready {
+  color: #e63946;
+}
+
+.zenix-boot-status.is-awaiting {
+  color: #e9a257;
+}
+
+.zenix-boot-meta {
+  flex: none;
+  color: #5d6e87;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@keyframes zenix-boot-blink {
+  to { visibility: hidden; }
+}
+
+@media (max-width: 640px) {
+  .zenix-intro {
+    padding:
+      max(10px, env(safe-area-inset-top))
+      max(10px, env(safe-area-inset-right))
+      max(10px, env(safe-area-inset-bottom))
+      max(10px, env(safe-area-inset-left));
+  }
+  .zenix-boot-body {
+    padding: 12px 12px 16px;
+    font-size: 11px;
+    line-height: 1.52;
+  }
+  .zenix-boot-kernel-head {
+    font-size: 10.5px;
+  }
+  .zenix-boot-title {
+    font-size: 10px;
+    letter-spacing: 0.07em;
+  }
+  .zenix-boot-footer {
+    font-size: 9.5px;
+    padding: 5px 10px;
+  }
+  .zenix-boot-tag {
+    min-width: 42px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zenix-intro {
+    transition: none;
+  }
+  .zenix-boot-cursor {
+    animation: none;
+  }
+}

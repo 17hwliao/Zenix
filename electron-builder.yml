@@ -1,0 +1,87 @@
+appId: com.zenix.musicplayer
+productName: Zenix
+copyright: Copyright © 2026 17hwliao
+electronDist: node_modules/electron/dist
+asar: true
+npmRebuild: false
+beforePack: scripts/Prepare-WindowsInstaller.cjs
+directories:
+  output: release
+  buildResources: assets
+files:
+  - package.json
+  - config/distribution.json
+  - dist/**/*
+  - electron/**/*.cjs
+  - electron/runtime/karaoke-chart-worker.py
+  - electron/runtime/assistant-speech.ps1
+  - src/core/backupFormat.cjs
+  - src/core/sourceDiagnostics.cjs
+  - src/core/searchGroups.cjs
+  - src/core/platformReplacement.cjs
+  - src/features/**/*.cjs
+  - electron/desktop-lyrics.html
+  - electron/lyrics-lock.html
+  - electron/ui-surfaces.css
+  - electron/music-widget.html
+  - electron/remote-control.html
+  - assets/zenix-icon.ico
+  - assets/zenix-icon.png
+  - LICENSE
+  - DISCLAIMER.md
+  - THIRD_PARTY_NOTICES.md
+  - '!**/*.map'
+  - '!**/*.log'
+  # Renderer libraries are compiled into dist; only main-process dependencies
+  # need a second copy in node_modules.
+  - '!node_modules/framer-motion/**/*'
+  - '!node_modules/fflate/**/*'
+  - '!node_modules/lottie-web/**/*'
+  - '!node_modules/lucide-react/**/*'
+  - '!node_modules/motion-dom/**/*'
+  - '!node_modules/motion-utils/**/*'
+  - '!node_modules/react/**/*'
+  - '!node_modules/react-dom/**/*'
+  - '!node_modules/@capacitor/**/*'
+  - '!node_modules/scheduler/**/*'
+extraResources:
+  - from: android/app/src/main/assets/zenix/karaoke-asr
+    to: karaoke-asr
+  - from: android/app/src/main/assets/zenix/karaoke-models
+    to: karaoke-models
+  - from: licenses
+    to: licenses
+  - from: LICENSE
+    to: LICENSE
+  - from: DISCLAIMER.md
+    to: DISCLAIMER.md
+  - from: THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
+asarUnpack:
+  - node_modules/sherpa-onnx-*/**/*
+  - node_modules/onnxruntime-node/**/*
+  - node_modules/ffmpeg-static/ffmpeg.exe
+  - electron/runtime/karaoke-chart-worker.py
+win:
+  icon: assets/zenix-icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: Zenix-Setup-${version}-${arch}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Zenix
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+  installerLanguages:
+    - zh_CN
+    - en_US
+  displayLanguageSelector: false
+  language: '2052'
+  license: LICENSE

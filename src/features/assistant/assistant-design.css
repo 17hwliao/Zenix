@@ -1,0 +1,726 @@
+/* Zenbot Settings & Interaction Panel — Dynamic Island Glass Craft */
+
+.zenix-assistant-panel {
+  --companion-surface: 14 16 23;
+  --companion-ink: #f6f7fc;
+  --companion-on-ink: #0f121a;
+  --companion-muted: #b8bfcf;
+  --companion-faint: #8790a5;
+  --companion-line: rgb(255 255 255 / 0.12);
+  --companion-fill: rgb(255 255 255 / 0.065);
+  --companion-hover: rgb(255 255 255 / 0.13);
+  --companion-accent: var(--primary-400, #ffa5b6);
+
+  display: grid;
+  gap: 16px;
+  padding: 2px 0 14px;
+  color: var(--companion-ink);
+}
+
+html[data-theme="light"] .zenix-assistant-panel {
+  --companion-surface: 250 250 254;
+  --companion-ink: #101320;
+  --companion-on-ink: #ffffff;
+  --companion-muted: #454d60;
+  --companion-faint: #6c758a;
+  --companion-line: rgb(20 28 44 / 0.11);
+  --companion-fill: rgb(20 28 44 / 0.055);
+  --companion-hover: rgb(20 28 44 / 0.11);
+  --companion-accent: var(--primary-600, #ae2241);
+}
+
+.zenix-assistant-panel * {
+  box-sizing: border-box;
+}
+
+.zenix-assistant-panel :is(.zenix-figure-settings, .zenix-interaction-settings, .remote-model-settings) {
+  margin: 0;
+  padding: 20px;
+  border: 1px solid var(--companion-line);
+  border-radius: 22px;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.06), transparent 44%),
+    rgb(var(--companion-surface) / 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+html[data-theme="light"] .zenix-assistant-panel :is(.zenix-figure-settings, .zenix-interaction-settings, .remote-model-settings) {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.78), transparent 48%),
+    rgb(var(--companion-surface) / 0.86);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.zenix-assistant-panel button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--companion-line);
+  border-radius: 13px;
+  background: var(--companion-fill);
+  color: inherit;
+  min-height: 38px;
+  padding: 8px 13px;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background-color 0.16s, transform 0.12s, border-color 0.16s;
+}
+
+.zenix-assistant-panel button:hover:not(:disabled) {
+  background: var(--companion-hover);
+  border-color: color-mix(in srgb, var(--companion-accent) 45%, var(--companion-line));
+}
+
+.zenix-assistant-panel button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.zenix-assistant-panel button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.zenix-assistant-panel :focus-visible {
+  outline: 2px solid var(--companion-accent);
+  outline-offset: 2px;
+}
+
+.zenix-design-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.zenix-design-heading h3 {
+  font-size: 18px;
+  line-height: 1.4;
+  margin: 3px 0 0;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+
+.zenix-design-eyebrow,
+.zenix-model-eyebrow {
+  font-size: 11px !important;
+  letter-spacing: 0.09em;
+  color: var(--companion-faint);
+}
+
+.zenix-design-heading > svg {
+  color: var(--companion-accent);
+  stroke-width: 1.6;
+}
+
+.zenix-setting-save {
+  font-size: 11.5px;
+  color: var(--companion-accent);
+  white-space: nowrap;
+}
+
+/* Figure preview stage */
+.zenix-figure-layout {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(200px, 1.15fr);
+  gap: 24px;
+  align-items: stretch;
+}
+
+.zenix-figure-stage {
+  position: relative;
+  min-height: 280px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 32px 12px 24px;
+  overflow: hidden;
+  border: 1px solid var(--companion-line);
+  border-radius: 18px;
+  background: radial-gradient(ellipse at 50% 106%, color-mix(in srgb, var(--companion-accent) 22%, transparent), transparent 64%),
+    var(--companion-fill);
+}
+
+.zenix-figure-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(color-mix(in srgb, var(--companion-ink) 12%, transparent) 0.7px, transparent 0.7px);
+  background-size: 18px 18px;
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.zenix-figure-stage-caption {
+  position: absolute;
+  left: 14px;
+  top: 12px;
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--companion-faint);
+  letter-spacing: 0.04em;
+}
+
+.zenix-figure-preview {
+  width: 100%;
+  max-width: 240px;
+  height: 240px !important;
+  position: relative;
+  z-index: 1;
+  transition: transform 0.16s ease-out;
+  filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.3));
+  transform-origin: 50% 100%;
+}
+
+.zenix-figure-ground {
+  position: absolute;
+  left: 24%;
+  right: 24%;
+  bottom: 24px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.35);
+  filter: blur(5px);
+}
+
+.zenix-figure-measure {
+  position: absolute;
+  left: 13px;
+  bottom: 11px;
+  font: 11px ui-monospace, monospace;
+  color: var(--companion-faint);
+}
+
+.zenix-assistant-panel .zenix-figure-resize {
+  position: absolute;
+  right: 6px;
+  bottom: 5px;
+  z-index: 2;
+  width: 30px;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--companion-muted);
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.zenix-figure-options {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  justify-content: center;
+  min-width: 0;
+}
+
+.zenix-setting-field {
+  display: grid;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--companion-muted);
+}
+
+.zenix-assistant-panel select {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  height: 42px;
+  padding: 8px 12px;
+  border: 1px solid var(--companion-line);
+  border-radius: 12px;
+  background: var(--companion-fill);
+  color: var(--companion-ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+.zenix-size-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.zenix-size-heading label {
+  font-size: 13px;
+  color: var(--companion-muted);
+}
+
+.zenix-size-heading output {
+  font-size: 22px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.04em;
+  line-height: 1.3;
+}
+
+.zenix-size-heading output small {
+  font-size: 11px;
+  color: var(--companion-faint);
+  margin-left: 4px;
+}
+
+.zenix-size-slider {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.zenix-assistant-panel .zenix-size-slider button {
+  width: 30px;
+  min-height: 30px;
+  flex: none;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--companion-fill);
+}
+
+.zenix-size-slider input {
+  width: 100%;
+  min-width: 0;
+  accent-color: var(--companion-accent);
+  cursor: ew-resize;
+  height: 22px;
+  margin: 0;
+}
+
+.zenix-size-presets {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.zenix-assistant-panel .zenix-size-presets button {
+  flex: 1;
+  font-size: 12px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--companion-fill);
+  border-color: var(--companion-line);
+}
+
+.zenix-assistant-panel .zenix-size-presets button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--companion-accent) 16%, var(--companion-fill));
+  color: var(--companion-ink);
+  border-color: color-mix(in srgb, var(--companion-accent) 60%, var(--companion-line));
+  font-weight: 600;
+}
+
+.zenix-assistant-panel .zenix-size-presets button:last-child {
+  flex: 0;
+  padding: 4px 10px;
+}
+
+.zenix-voice-settings {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--companion-fill);
+  border: 1px solid var(--companion-line);
+}
+
+.zenix-voice-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--companion-ink);
+}
+
+.zenix-voice-head small {
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--companion-faint);
+}
+
+.zenix-voice-chips {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.zenix-assistant-panel .zenix-voice-chips button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 38px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--companion-line);
+  background: transparent;
+  color: var(--companion-ink);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.zenix-assistant-panel .zenix-voice-chips button span {
+  font-size: 11px;
+  color: var(--companion-muted);
+}
+
+.zenix-assistant-panel .zenix-voice-chips button[data-selected="true"] {
+  border-color: color-mix(in srgb, var(--companion-accent) 62%, transparent);
+  background: color-mix(in srgb, var(--companion-accent) 16%, transparent);
+}
+
+.zenix-assistant-panel .zenix-voice-chips button[data-selected="true"] span {
+  color: var(--companion-ink);
+}
+
+.zenix-setting-hint {
+  font-size: 11.5px !important;
+  line-height: 1.75 !important;
+  color: var(--companion-faint) !important;
+  margin: 10px 0 0 !important;
+}
+
+/* Switches */
+.zenix-setting-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  min-height: 40px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.zenix-setting-toggle > span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.zenix-setting-toggle small {
+  display: block;
+  font-size: 11px;
+  color: var(--companion-faint);
+  margin-top: 3px;
+  line-height: 1.55;
+}
+
+.zenix-setting-toggle svg {
+  color: var(--companion-accent);
+  flex: none;
+  stroke-width: 1.6;
+}
+
+.zenix-assistant-panel .zenix-setting-toggle > input {
+  appearance: none;
+  width: 36px !important;
+  height: 20px;
+  min-width: 36px;
+  display: block;
+  border-radius: 999px;
+  border: 1px solid var(--companion-line);
+  background: var(--companion-fill);
+  margin: 0;
+  position: relative;
+  cursor: pointer;
+  transition: background-color 0.18s, border-color 0.18s;
+}
+
+.zenix-setting-toggle > input::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--companion-muted);
+  transition: transform 0.18s, background-color 0.18s;
+}
+
+.zenix-assistant-panel .zenix-setting-toggle > input:checked {
+  background: var(--companion-accent);
+  border-color: var(--companion-accent);
+}
+
+.zenix-setting-toggle > input:checked::before {
+  transform: translateX(16px);
+  background: #ffffff;
+}
+
+.zenix-assistant-panel .zenix-design-primary {
+  background: var(--companion-ink);
+  color: var(--companion-on-ink);
+  border-color: transparent;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.zenix-assistant-panel .zenix-design-primary:hover:not(:disabled) {
+  background: var(--companion-ink);
+  filter: brightness(1.06);
+}
+
+/* Skin scheme chips */
+.zenix-scheme-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: 8px;
+}
+
+.zenix-scheme-options button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 10px;
+  border-radius: 13px;
+  font-size: 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.zenix-scheme-options i {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+}
+
+.zenix-scheme-options button[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--companion-accent) 70%, var(--companion-line));
+  background: color-mix(in srgb, var(--companion-accent) 16%, var(--companion-fill));
+  font-weight: 600;
+}
+
+/* Expression & reactions */
+.zenix-figure-expression {
+  margin-top: 18px;
+  border-top: 1px solid var(--companion-line);
+  padding-top: 12px;
+  font-size: 12.5px;
+  color: var(--companion-muted);
+}
+
+.zenix-figure-expression summary {
+  cursor: pointer;
+  line-height: 2;
+  color: var(--companion-ink);
+  font-weight: 550;
+}
+
+.zenix-figure-expression summary > span {
+  float: right;
+  font-size: 11px;
+  color: var(--companion-faint);
+  font-weight: 400;
+}
+
+.zenix-figure-expression > label {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  margin: 12px 16px 0 0;
+}
+
+.zenix-companion-reactions {
+  min-inline-size: 0;
+  max-width: 100%;
+  display: grid;
+  gap: 10px;
+  margin: 16px 0 0;
+  padding: 13px;
+  border: 1px solid var(--companion-line);
+  border-radius: 15px;
+  background: var(--companion-fill);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.zenix-companion-reactions label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.zenix-companion-reactions input[type="checkbox"] {
+  flex: none;
+  accent-color: var(--companion-accent);
+}
+
+.zenix-companion-reactions input[type="range"] {
+  min-width: 0;
+  flex: 1;
+  width: 80px;
+  accent-color: var(--companion-accent);
+}
+
+.zenix-companion-reactions p {
+  margin: 0;
+  line-height: 1.65;
+  color: var(--companion-faint);
+}
+
+/* Interaction guide & quick shortcuts */
+.zenix-interaction-guide {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.zenix-interaction-guide > div {
+  padding: 13px 10px;
+  display: grid;
+  gap: 5px;
+  justify-items: center;
+  text-align: center;
+  background: var(--companion-fill);
+  border-radius: 15px;
+  border: 1px solid var(--companion-line);
+}
+
+.zenix-interaction-guide svg {
+  color: var(--companion-accent);
+  stroke-width: 1.5;
+  margin-bottom: 2px;
+}
+
+.zenix-interaction-guide strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.zenix-interaction-guide span {
+  font-size: 11px;
+  color: var(--companion-faint);
+  line-height: 1.5;
+}
+
+.zenix-assistant-panel .assistant-controls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 4px 0 18px;
+}
+
+.zenix-assistant-panel .assistant-controls label {
+  font-size: 12.5px;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 13px;
+  background: var(--companion-fill);
+  border: 1px solid var(--companion-line);
+}
+
+.zenix-interaction-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.zenix-interaction-actions button {
+  border-radius: 999px;
+}
+
+.zenix-assistant-panel .assistant-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 14px 0 0;
+}
+
+.zenix-assistant-panel .assistant-shortcuts button {
+  min-height: 32px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  border-color: var(--companion-line);
+  color: var(--companion-muted);
+}
+
+/* Desktop two-column layout inside AssistantPanel for ModelSettings */
+.zenix-assistant-panel .remote-model-settings fieldset {
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.zenix-assistant-panel .remote-model-settings fieldset > :is(.remote-model-switch, .remote-model-key-state, p),
+.zenix-assistant-panel .remote-model-settings fieldset > label:has(textarea),
+.zenix-assistant-panel .remote-model-settings fieldset > label:has(input[type="password"]) {
+  grid-column: 1 / -1;
+}
+
+.zenix-design-error {
+  font-size: 12px;
+  color: #fda4af;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 680px) {
+  .zenix-assistant-panel :is(.zenix-figure-settings, .zenix-interaction-settings, .remote-model-settings) {
+    padding: 16px;
+  }
+  .zenix-figure-layout {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .zenix-figure-stage {
+    min-height: 232px;
+  }
+  .zenix-figure-preview {
+    max-height: 240px;
+  }
+  .zenix-design-heading h3 {
+    font-size: 17px;
+  }
+  .zenix-figure-options {
+    gap: 16px;
+  }
+  .zenix-assistant-panel .assistant-controls {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .zenix-setting-toggle {
+    min-height: 44px;
+  }
+  .zenix-assistant-panel .remote-model-settings fieldset {
+    grid-template-columns: 1fr;
+  }
+  .zenix-assistant-panel .remote-model-settings fieldset > * {
+    grid-column: auto !important;
+  }
+  .zenix-figure-expression summary > span {
+    float: none;
+    display: block;
+    margin-left: 14px;
+  }
+  .zenix-assistant-panel button {
+    min-height: 44px;
+  }
+  .zenix-interaction-guide {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 7px;
+  }
+  .zenix-interaction-guide > div {
+    padding: 11px 8px;
+  }
+  .zenix-interaction-guide strong {
+    font-size: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zenix-assistant-panel * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

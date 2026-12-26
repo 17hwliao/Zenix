@@ -1,0 +1,79 @@
+.zenix-personal-backdrop { position: absolute; inset: 0; overflow: hidden; pointer-events: none; background: #090b10; }
+.yz-shell > .zenix-personal-backdrop { z-index: -2; }
+.zenix-intro > .zenix-personal-backdrop { z-index: 0; }
+.zenix-personal-media { position: absolute; inset: -2%; width: 104%; height: 104%; object-fit: cover; object-position: center; opacity: var(--personal-strength); filter: saturate(.8) contrast(1.04); transition: opacity 1.2s ease, filter .6s ease, transform .9s ease; }
+.zenix-personal-veil { position: absolute; inset: 0; background: linear-gradient(90deg,rgba(4,6,11,.21),transparent 42%,rgba(4,6,11,.13)),linear-gradient(0deg,rgba(4,6,11,.55),transparent 35%,rgba(4,6,11,.17)),rgba(3,5,9,var(--personal-shade)); transition: background .7s ease; }
+.zenix-personal-backdrop--home .zenix-personal-media { filter: saturate(.83) contrast(1.05) blur(2px); transform: scale(1.025); }
+.zenix-personal-backdrop--player .zenix-personal-media { filter: saturate(.74) contrast(1.04) blur(9px); transform: scale(1.065); }
+.zenix-personal-backdrop--player .zenix-personal-veil { background: linear-gradient(180deg,rgba(3,5,9,.2),rgba(3,5,9,.32)),rgba(3,5,9,var(--personal-shade)); }
+.zenix-personal-backdrop--search .zenix-personal-media { filter: saturate(.7) contrast(1.04) blur(7px); transform: scale(1.055); }
+.zenix-personal-backdrop--collection .zenix-personal-media { filter: saturate(.68) contrast(1.05) blur(8px); transform: scale(1.065); }
+.zenix-personal-backdrop--settings, .zenix-personal-backdrop--queue { filter: saturate(.7); }
+.zenix-personal-backdrop--settings .zenix-personal-media, .zenix-personal-backdrop--queue .zenix-personal-media { filter: saturate(.6) blur(17px); transform: scale(1.09); }
+.zenix-personal-backdrop--intro .zenix-personal-media { filter: saturate(.65) contrast(1.06) blur(5px); transform: scale(1.04); }
+.zenix-personal-backdrop--intro .zenix-personal-veil { background: radial-gradient(ellipse at center,rgba(4,7,13,.38),rgba(3,5,9,.78) 74%),rgba(3,5,9,var(--personal-shade)); }
+@media (prefers-reduced-motion: reduce) { .zenix-personal-media { transition: none; } }
+
+html[data-theme="light"][data-has-custom-bg="1"]:not([data-bento-style="sharp"]) .yz-shell > .zenix-personal-backdrop { --dc-veil: 249 250 252; }
+
+/* The desktop clarity control takes precedence over the per-scene inline
+   sample. Keep the original scene filters for playback and modal layers. */
+html[data-has-custom-bg="1"]:not([data-bento-style="sharp"]) .yz-shell > .zenix-personal-backdrop {
+  --personal-strength: .90 !important;
+  --personal-shade: .18 !important;
+  --dc-veil: 5 7 12;
+  background: rgb(var(--dc-veil));
+  & .zenix-personal-veil {
+    background: radial-gradient(ellipse 58% 35% at 28% 12%, rgb(var(--dc-veil) / .58), transparent),
+                linear-gradient(180deg, rgb(var(--dc-veil) / .09), transparent 32%, rgb(var(--dc-veil) / .06)),
+                rgb(var(--dc-veil) / var(--personal-shade));
+  }
+  &:is(.zenix-personal-backdrop--home, .zenix-personal-backdrop--collection) .zenix-personal-media {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    transform: none;
+    filter: blur(0px);
+  }
+}
+html[data-has-custom-bg="1"][data-bg-clarity="balanced"]:not([data-bento-style="sharp"]) .yz-shell > .zenix-personal-backdrop {
+  --personal-strength: .72 !important;
+  --personal-shade: .42 !important;
+  &.zenix-personal-backdrop--home .zenix-personal-media { filter: blur(2px); transform: scale(1.025); }
+}
+html[data-has-custom-bg="1"][data-bg-clarity="pure"]:not([data-bento-style="sharp"]) .yz-shell > .zenix-personal-backdrop {
+  --personal-strength: .97 !important;
+  --personal-shade: .08 !important;
+}
+html:is([data-ui-motion=reduced], [data-appearance-motion=reduced]) .yz-shell .zenix-personal-backdrop > *,
+.yz-shell.yz-reduce-motion .zenix-personal-backdrop > * { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .yz-shell .zenix-personal-backdrop > * { transition: none; }
+}
+
+/* Only the idle canvas displays the original media. Dialog and player scenes
+   retain their existing contrast protection. */
+.yz-shell.yz-shell--library.yz-shell--island.yz-shell--home:not(.has-workspace)
+> .zenix-personal-backdrop.zenix-personal-backdrop--home {
+  --personal-strength: 1 !important;
+  --personal-shade: .04 !important;
+  & .zenix-personal-media {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 1;
+    transform: none;
+    filter: none !important;
+  }
+  & .zenix-personal-veil {
+    background: linear-gradient(0deg, rgb(0 0 0 / .22), transparent 14%, transparent 90%, rgb(0 0 0 / var(--personal-shade)));
+  }
+}
+html[data-bg-clarity="balanced"] .yz-shell.yz-shell--library.yz-shell--island.yz-shell--home:not(.has-workspace)
+> .zenix-personal-backdrop.zenix-personal-backdrop--home {
+  --personal-shade: .22 !important;
+  & .zenix-personal-veil {
+    background: linear-gradient(0deg, rgb(0 0 0 / .36), rgb(0 0 0 / .14) 40%, rgb(0 0 0 / var(--personal-shade)));
+  }
+}

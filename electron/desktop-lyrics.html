@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zenix 桌面歌词</title>
+  <style>
+    :root {
+      --lyric-color:#b7e7ff;
+      --lyric-size:28px;
+      --lyric-weight:750;
+      --lyric-family:Inter,"Microsoft YaHei",sans-serif;
+      --glass-opacity:.56;
+    }
+    * { box-sizing:border-box; }
+    html,body { width:100%; height:100%; margin:0; overflow:hidden; background:transparent; color:#f7f9fc; font-family:Inter,"Microsoft YaHei",sans-serif; user-select:none; }
+    body { padding:6px; }
+    button,select,input { font:inherit; }
+    .glass {
+      position:relative; isolation:isolate; width:100%; height:100%; min-height:220px; overflow:hidden; border:1px solid transparent; border-radius:30px;
+      background:rgba(0,0,0,.005); box-shadow:none; backdrop-filter:none; -webkit-backdrop-filter:none;
+      -webkit-app-region:no-drag;
+    }
+    .glass::before {
+      content:''; position:absolute; z-index:0; inset:0; border:1px solid rgba(255,255,255,.2); border-radius:inherit; pointer-events:none;
+      background:linear-gradient(160deg,rgba(255,255,255,.07),rgba(30,36,44,var(--glass-opacity)) 30%,rgba(13,17,23,var(--glass-opacity)));
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.13);
+      backdrop-filter:blur(16px) saturate(108%); -webkit-backdrop-filter:blur(16px) saturate(108%);
+      opacity:0; transition:opacity .18s ease; will-change:opacity;
+    }
+    body:not(.is-locked).is-hovered .glass::before,body.is-editor-open .glass::before { opacity:1; }
+    .glass::after { display:none; }
+    .top { position:relative; z-index:1; display:flex; align-items:center; gap:10px; height:35px; padding:5px 16px 0; opacity:0; visibility:hidden; pointer-events:none; transition:opacity .18s; -webkit-app-region:drag; }
+    .bottom { opacity:0; visibility:hidden; transition:opacity .18s; }
+    body:not(.is-locked).is-hovered .top,body:not(.is-locked).is-hovered .bottom,body.is-editor-open .top,body.is-editor-open .bottom { opacity:1; visibility:visible; pointer-events:auto; }
+    .drag-handle { display:flex; flex:1; align-items:center; gap:10px; min-width:0; height:100%; cursor:move; -webkit-app-region:drag; }
+    .drag-grip { flex:none; display:grid; grid-template-columns:repeat(3,2px); gap:3px; opacity:.46; }
+    .drag-grip i { width:2px; height:2px; border-radius:50%; background:currentColor; }
+    .mark { flex:none; width:25px; height:25px; display:grid; place-items:center; border:1px solid rgba(255,255,255,.17); border-radius:50%; background:rgba(255,255,255,.09); color:rgba(255,255,255,.76); font-size:12px; font-weight:750; }
+    .song { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:rgba(255,255,255,.74); font-size:10px; font-weight:700; letter-spacing:.13em; }
+    .controls { display:flex; align-items:center; gap:5px; opacity:.62; transition:opacity .18s; -webkit-app-region:no-drag; }
+    body.is-hovered .controls,.glass:focus-within .controls { opacity:1; }
+    .icon-button { flex:none; display:grid; place-items:center; width:28px; height:28px; padding:0; border:1px solid rgba(255,255,255,.16); border-radius:50%; background:rgba(255,255,255,.09); color:#f8fbff; cursor:pointer; -webkit-app-region:no-drag; transition:background .18s,border-color .18s,transform .18s; }
+    .icon-button:hover,.icon-button:focus-visible { outline:none; border-color:rgba(255,255,255,.37); background:rgba(255,255,255,.17); }
+    .icon-button.play { width:30px; height:30px; background:rgba(255,255,255,.16); color:#f8fbff; }
+    .icon-button.appearance { width:37px; border-radius:14px; color:var(--lyric-color); font-size:11px; font-weight:800; }
+    .icon-button.lock svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+    .icon-button.home svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+    .icon-button.orientation { font-size:12px; font-weight:750; }
+    .icon-button.lock { -webkit-app-region:no-drag; }
+    .icon-button.close { font-size:19px; line-height:1; }
+    .size-grip { position:absolute; z-index:3; right:3px; bottom:3px; display:grid; place-items:center; width:16px; height:16px; padding:0; border:0; background:transparent; color:rgba(255,255,255,.45); cursor:nwse-resize; touch-action:none; opacity:0; visibility:hidden; pointer-events:none; -webkit-app-region:no-drag; }
+    .size-grip svg { width:11px; height:11px; fill:none; stroke:currentColor; stroke-width:1.4; pointer-events:none; }
+    body:not(.is-locked).is-hovered .size-grip { opacity:1; visibility:visible; pointer-events:auto; }
+    .lines { position:relative; z-index:1; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:3px; height:calc(100% - 68px); min-height:150px; padding:0 28px; text-align:center; touch-action:none; cursor:grab; --drag-offset:0px; -webkit-app-region:no-drag; }
+    body.is-locked .lines { cursor:default; }
+    .lyric-seek-pill { position:absolute; z-index:3; top:6px; left:50%; transform:translateX(-50%); padding:3px 10px; border:1px solid color-mix(in srgb,var(--lyric-color) 55%,transparent); border-radius:999px; background:rgba(13,17,24,.88); color:var(--lyric-color); font:600 11px Consolas,"Microsoft YaHei",monospace; letter-spacing:.04em; pointer-events:none; opacity:0; visibility:hidden; transition:opacity .14s ease; }
+    .lines.is-browsing .lyric-seek-pill { opacity:1; visibility:visible; }
+    .line.distant {color:rgba(244,248,255,.32);font-size:calc(var(--lyric-size) * .43);line-height:1.3;min-height:1.3em;}
+    .lines:active { cursor:grabbing; }
+    .lines.is-browsing { padding-left:100px; padding-right:100px; }
+    .lines.is-browsing::after { content:''; position:absolute; z-index:0; top:50%; left:50%; width:min(70%,540px); height:66px; transform:translate(-50%,-50%); border-radius:50%; background:radial-gradient(ellipse,rgba(255,255,255,.045),transparent 72%); pointer-events:none; animation:preview-glow .34s ease-out both; }
+    .line { display:block; width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-family:var(--lyric-family); font-weight:var(--lyric-weight); }
+    .lines .line { position:relative; z-index:1; translate:0 var(--drag-offset); transition:translate .13s cubic-bezier(.2,.8,.2,1); pointer-events:none; }
+    .line.previous,.line.next { color:rgba(244,248,255,.54); font-size:calc(var(--lyric-size) * .57); line-height:1.27; text-shadow:0 1px 8px rgba(0,0,0,.45); }
+    .line.current { color:var(--lyric-color); font-size:var(--lyric-size); line-height:1.3; text-shadow:0 1px 5px rgba(0,0,0,.65); letter-spacing:.02em; }
+    body.is-paused .line.current { opacity:.67; text-shadow:0 1px 9px rgba(0,0,0,.7); }
+    body.is-paused .lines.is-browsing .line.current { opacity:1; }
+    .lines.is-browsing .line.current { text-shadow:0 1px 6px rgba(0,0,0,.7),0 0 19px color-mix(in srgb,var(--lyric-color) 26%,transparent); }
+    .line.is-placeholder { opacity:.38; }
+    .bottom { position:absolute; z-index:1; left:20px; right:20px; bottom:9px; display:flex; align-items:center; gap:7px; height:20px; -webkit-app-region:no-drag; }
+    .saved-actions { display:flex; align-items:center; gap:2px; flex:none; }
+    .saved-actions button { display:grid; place-items:center; width:25px; height:25px; padding:0; border:0; border-radius:50%; background:transparent; color:rgba(255,255,255,.72); cursor:pointer; -webkit-app-region:no-drag; }
+    .saved-actions button:hover,.saved-actions button.is-on { background:rgba(255,255,255,.14); color:var(--lyric-color); }
+    .saved-actions svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+    .saved-actions button.is-on svg { fill:currentColor; }
+    .playlist-menu { position:absolute; z-index:4; right:10px; bottom:37px; display:none; width:186px; max-height:130px; overflow:auto; padding:7px; border:1px solid rgba(255,255,255,.22); border-radius:10px; background:rgba(22,27,34,.95); box-shadow:0 8px 22px rgba(0,0,0,.3); -webkit-app-region:no-drag; }
+    .playlist-menu.is-open { display:block; }
+    .playlist-menu #playlist-choices button { display:block; width:100%; padding:7px; border:0; border-radius:5px; background:transparent; color:#fff; text-align:left; cursor:pointer; }
+    .playlist-menu #playlist-choices button:hover { background:rgba(255,255,255,.13); }
+    .playlist-menu form { display:flex; gap:4px; margin-top:3px; }
+    .playlist-menu input { min-width:0; flex:1; padding:5px; border:1px solid #ffffff44; border-radius:5px; background:#0007; color:#fff; font-size:10px; }
+    .playlist-menu form button { border:0; border-radius:5px; padding:0 6px; cursor:pointer; }
+    .bottom time { flex:none; min-width:32px; color:rgba(255,255,255,.66); font:10px Consolas,monospace; text-align:center; }
+    .song-progress { flex:1; min-width:0; height:18px; margin:0; padding:0; appearance:none; -webkit-appearance:none; border:0; background:transparent; cursor:pointer; --seek-progress:0%; -webkit-app-region:no-drag; }
+    .song-progress::-webkit-slider-runnable-track { height:4px; border-radius:10px; background:linear-gradient(to right,var(--lyric-color) 0 var(--seek-progress),rgba(255,255,255,.24) var(--seek-progress) 100%); }
+    .song-progress::-webkit-slider-thumb { width:11px; height:11px; margin-top:-3.5px; appearance:none; -webkit-appearance:none; border:2px solid #fff; border-radius:50%; background:var(--lyric-color); box-shadow:0 0 6px rgba(0,0,0,.35); }
+    .song-progress:focus-visible { outline:1px solid var(--lyric-color); outline-offset:2px; }
+    .song-progress:disabled { opacity:.35; cursor:default; }
+    .editor { position:absolute; z-index:5; inset:5px; display:none; flex-direction:column; padding:12px 17px; border:1px solid rgba(255,255,255,.28); border-radius:30px; background:linear-gradient(150deg,rgba(59,71,85,.95),rgba(13,18,28,.97)); box-shadow:0 9px 25px rgba(0,0,0,.3); -webkit-app-region:no-drag; }
+    .editor.is-open { display:flex; }
+    .editor-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
+    .editor-head strong { font-size:12px; letter-spacing:.08em; }
+    .editor-close { display:grid; place-items:center; width:23px; height:23px; border:1px solid rgba(255,255,255,.25); border-radius:50%; background:rgba(255,255,255,.12); color:#fff; cursor:pointer; }
+    .editor-grid { display:grid; grid-template-columns:1.4fr .7fr 1fr 1fr; gap:10px; }
+    .editor label { display:flex; flex-direction:column; gap:4px; min-width:0; color:rgba(255,255,255,.69); font-size:10px; }
+    .editor select,.editor input[type=range] { width:100%; }
+    .editor select { height:27px; padding:3px 7px; border:1px solid rgba(255,255,255,.22); border-radius:8px; outline:none; background:#303b4b; color:#fff; font-size:11px; cursor:pointer; }
+    .editor input[type=range] { height:27px; margin:0; accent-color:var(--lyric-color); cursor:pointer; }
+    .editor-value { color:#fff; font:10px Consolas,monospace; }
+    .editor-colors { display:flex; align-items:center; gap:9px; margin-top:10px; }
+    .editor-colors > span { margin-right:2px; color:rgba(255,255,255,.69); font-size:10px; }
+    .editor-colors input[type=color] { width:30px; height:25px; padding:2px; border:1px solid rgba(255,255,255,.28); border-radius:8px; background:rgba(255,255,255,.1); cursor:pointer; }
+    .swatch { width:22px; height:22px; padding:0; border:1px solid rgba(255,255,255,.55); border-radius:50%; background:var(--swatch); cursor:pointer; }
+    .swatch:hover { outline:2px solid #fff; outline-offset:2px; }
+    .editor-preview { position:relative; display:flex; flex:1; align-items:center; justify-content:center; min-height:30px; margin-top:10px; overflow:hidden; border-top:1px solid rgba(255,255,255,.13); }
+    .editor-preview strong { max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--lyric-color); font-family:var(--lyric-family); font-size:var(--lyric-size); font-weight:var(--lyric-weight); text-shadow:0 1px 5px rgba(0,0,0,.6); }
+    body.is-vertical .glass { border-radius:25px; }
+    body.is-vertical .top { flex-direction:column; align-items:stretch; gap:3px; height:78px; padding:7px 12px 0; }
+    body.is-vertical .drag-handle { flex:none; height:24px; }
+    body.is-vertical .controls { width:100%; justify-content:space-between; gap:2px; }
+    body.is-vertical .controls .icon-button { width:24px; height:24px; }
+    body.is-vertical .controls .icon-button.appearance { width:28px; }
+    body.is-vertical .lines { flex-direction:row-reverse; justify-content:center; align-items:stretch; gap:5px; width:100%; height:calc(100% - 156px); min-height:340px; padding:15px 12px 7px; }
+    body.is-vertical .lines.is-browsing { padding:15px 12px 7px; }
+    body.is-vertical .lines .line { flex:0 0 18%; width:18%; height:100%; writing-mode:vertical-rl; text-orientation:mixed; text-align:center; text-overflow:ellipsis; translate:var(--drag-offset) 0; }
+    body.is-vertical .lines .line.is-latin { display:flex; align-items:center; justify-content:center; writing-mode:horizontal-tb; white-space:normal; text-overflow:clip; }
+    body.is-vertical .lines .line.is-latin .line-text { display:block; width:100%; white-space:normal; overflow-wrap:break-word; text-align:center; }
+    body.is-vertical .line.previous,body.is-vertical .line.next { font-size:calc(var(--lyric-size) * .66); }
+    body.is-vertical .line.current { font-size:var(--lyric-size); }
+    body.is-vertical .line.previous.is-latin,body.is-vertical .line.next.is-latin { font-size:calc(var(--lyric-size) * .66 * var(--latin-fit,1)); }
+    body.is-vertical .line.current.is-latin { font-size:calc(var(--lyric-size) * var(--latin-fit,1)); }
+    body.is-vertical .bottom { left:13px; right:13px; bottom:10px; display:grid; grid-template-columns:34px minmax(0,1fr) 34px; grid-template-rows:20px 25px; gap:3px 5px; height:48px; }
+    body.is-vertical .bottom time:first-child { grid-column:1; grid-row:1; }
+    body.is-vertical .bottom .song-progress { grid-column:2; grid-row:1; width:100%; }
+    body.is-vertical .bottom time:nth-of-type(2) { grid-column:3; grid-row:1; }
+    body.is-vertical .bottom .saved-actions { grid-column:1 / -1; grid-row:2; justify-content:center; }
+    body.is-vertical .playlist-menu { right:9px; bottom:66px; }
+    body.is-vertical .editor { padding:18px 13px; }
+    body.is-vertical .editor-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px 9px; }
+    body.is-vertical .editor-colors { flex-wrap:wrap; }
+    body.is-turning .glass { animation:lrc-clockwise-turn .48s cubic-bezier(.2,.8,.2,1) both; transform-origin:center; }
+    @keyframes lrc-clockwise-turn { from { opacity:.35; transform:rotate(-90deg) scale(.72); } 65% { opacity:.93; } to { opacity:1; transform:rotate(0) scale(1); } }
+    @media (max-width:680px) { .editor-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px 10px; }.editor { padding:9px 14px; }.editor-colors { margin-top:6px; } }
+    @media (prefers-reduced-motion:reduce) { .icon-button,.lines .line,.glass::before,.top,.bottom { transition:none; }.lines.is-browsing::after,.lines.is-browsing .jump,body.is-turning .glass { animation:none; } }
+  </style><link rel="stylesheet" href="../dist/ui/native-style.css"><script type="module" src="../dist/ui/native-appearance.js"></script>
+  <link rel="stylesheet" href="./ui-surfaces.css">
+</head>
+<body class="is-paused">
+  <div class="glass">
+    <div class="top">
+      <div class="drag-handle" title="拖动歌词窗口"><span class="drag-grip" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span><div class="mark" aria-hidden="true">Z</div><div class="song" id="song">ZENIX · 桌面歌词</div></div>
+      <div class="controls">
+        <button class="icon-button home" id="home" title="唤起 Zenix 主窗口" aria-label="唤起 Zenix 主窗口"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 21v-8h6v8"/></svg></button>
+        <button class="icon-button" id="previous-track" title="上一首" aria-label="上一首">‹</button>
+        <button class="icon-button play" id="play" title="播放或暂停" aria-label="播放或暂停">▶</button>
+        <button class="icon-button" id="next-track" title="下一首" aria-label="下一首">›</button>
+        <button class="icon-button appearance" id="appearance" title="调整歌词外观" aria-label="调整歌词外观" aria-expanded="false">Aa</button>
+        <button class="icon-button orientation" id="orientation" title="切换竖版歌词" aria-label="切换竖版歌词">竖</button>
+        <button class="icon-button lock" id="lock" title="锁定歌词，让鼠标点击穿透" aria-label="锁定歌词，让鼠标点击穿透"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.5-2"/><path d="M12 14v3"/></svg></button>
+        <button class="icon-button close" id="close" title="隐藏桌面歌词" aria-label="隐藏桌面歌词">×</button>
+      </div>
+    </div>
+    <div class="lines" id="lines" aria-label="上下拖动或滚轮调节歌词进度" aria-live="off">
+      <div class="lyric-seek-pill" id="seek-pill" aria-hidden="true"></div>
+      <span class="line distant" id="previous-two"><span class="line-text"></span></span>
+      <span class="line previous is-placeholder" id="previous"><span class="line-text">上一句歌词</span></span>
+      <span class="line current" id="current"><span class="line-text">播放歌曲后显示歌词</span></span>
+      <span class="line next is-placeholder" id="next"><span class="line-text">下一句歌词</span></span>
+      <span class="line distant" id="next-two"><span class="line-text"></span></span>
+    </div>
+    <div class="bottom"><time id="elapsed">0:00</time><input class="song-progress" id="song-progress" type="range" min="0" max="1" step="0.1" value="0" aria-label="歌曲播放进度"><time id="total">0:00</time><div class="saved-actions"><button id="like" title="喜欢" aria-label="喜欢"><svg viewBox="0 0 24 24"><path d="M20.8 4.6a5.4 5.4 0 0 0-7.6 0L12 5.8l-1.2-1.2a5.4 5.4 0 0 0-7.6 7.6L12 21l8.8-8.8a5.4 5.4 0 0 0 0-7.6Z"/></svg></button><button id="favorite" title="收藏" aria-label="收藏"><svg viewBox="0 0 24 24"><path d="m12 2 3.1 6.3 7 .9-5.1 5 .9 7-5.9-3.3-5.9 3.3.9-7-5.1-5 7-.9L12 2Z"/></svg></button><button id="playlist-toggle" title="加入歌单" aria-label="加入歌单"><svg viewBox="0 0 24 24"><path d="M4 6h11M4 11h11M4 16h7M19 15v7M15.5 18.5h7"/></svg></button></div></div>
+    <div class="playlist-menu" id="playlist-menu"><div id="playlist-choices"></div><form id="playlist-create"><input id="playlist-name" aria-label="新歌单名称" placeholder="新歌单名称"><button type="submit">新建</button></form></div>
+    <button class="size-grip" id="size-grip" title="拖动调整歌词窗口大小" aria-label="拖动调整歌词窗口大小"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 10 7-7M7 10l3-3"/></svg></button>
+    <div class="editor" id="editor" role="dialog" aria-label="桌面歌词外观" aria-hidden="true">
+      <div class="editor-head"><div><strong>歌词外观</strong></div><button class="editor-close" id="editor-close" title="返回歌词" aria-label="返回歌词">×</button></div>
+      <div class="editor-grid">
+        <label>字体<select id="font"><option value="system">系统默认</option><option value="yahei">微软雅黑</option><option value="heiti">黑体</option><option value="songti">宋体</option><option value="kaiti">楷体</option><option value="mono">等宽字体</option></select></label>
+        <label>字重<select id="weight"><option value="500">常规</option><option value="700">加粗</option><option value="850">特粗</option></select></label>
+        <label>字号 <span class="editor-value" id="size-value">28 px</span><input id="size" type="range" min="18" max="42" step="1"></label>
+        <label>玻璃透明度 <span class="editor-value" id="opacity-value">56%</span><input id="opacity" type="range" min="20" max="85" step="1"></label>
+      </div>
+      <div class="editor-colors"><span>歌词颜色</span><input id="color" type="color" aria-label="自定义歌词颜色"><button class="swatch" style="--swatch:#b7e7ff" data-color="#b7e7ff" title="冰蓝"></button><button class="swatch" style="--swatch:#ffe0a1" data-color="#ffe0a1" title="暖金"></button><button class="swatch" style="--swatch:#8affd5" data-color="#8affd5" title="薄荷"></button><button class="swatch" style="--swatch:#ffadd4" data-color="#ffadd4" title="玫瑰"></button><button class="swatch" style="--swatch:#ffffff" data-color="#ffffff" title="纯白"></button></div>
+      <div class="editor-preview"><strong id="preview-line">播放歌曲后显示歌词</strong></div>
+    </div>
+  </div>
+  <script>
+    'use strict';
+    const storageKey = 'zenix.lyrics.appearance.v2';
+    const fonts = {
+      system:'Inter,"Microsoft YaHei",sans-serif',
+      yahei:'"Microsoft YaHei","Noto Sans SC",sans-serif',
+      heiti:'SimHei,"Microsoft YaHei",sans-serif',
+      songti:'SimSun,"Songti SC",serif',
+      kaiti:'KaiTi,"Kaiti SC",serif',
+      mono:'Consolas,"Courier New",monospace',
+    };
+    const oldThemes = { blue:'#b7e7ff', amber:'#ffe0a1', mint:'#8affd5', rose:'#ffadd4', white:'#ffffff' };
+    const defaults = { font:'system', weight:700, size:28, opacity:56, color:oldThemes[localStorage.getItem('zenix.lyrics.theme')] || '#b7e7ff' };
+    let settings = defaults;
+    try { settings = { ...defaults, ...JSON.parse(localStorage.getItem(storageKey) || '{}') }; } catch {}
+    const byId = id => document.getElementById(id);
+    function applyHover(hovered) {
+      document.body.classList.toggle('is-hovered',Boolean(hovered));
+      if (!hovered) byId('playlist-menu').classList.remove('is-open');
+    }
+    window.desktopLyrics?.onHoveredChanged(applyHover);
+    window.desktopLyrics?.hoverState().then(applyHover).catch(() => {});
+    const pressedPointers = new Set();
+    document.addEventListener('pointerdown',event => {
+      pressedPointers.add(event.pointerId);
+      window.desktopLyrics?.pointerGesture(true);
+    },true);
+    function releasePointer(event) {
+      pressedPointers.delete(event.pointerId);
+      if (!pressedPointers.size) window.desktopLyrics?.pointerGesture(false);
+    }
+    window.addEventListener('pointerup',releasePointer,true);
+    window.addEventListener('pointercancel',releasePointer,true);
+    window.addEventListener('lostpointercapture',releasePointer,true);
+    window.addEventListener('blur',() => { pressedPointers.clear(); window.desktopLyrics?.pointerGesture(false); });
+    let sizeDrag = null;
+    let requestedSize = null;
+    let sizeFrame = null;
+    const sizeGrip = byId('size-grip');
+    const flushSize = () => {
+      if (sizeFrame !== null) cancelAnimationFrame(sizeFrame);
+      sizeFrame = null;
+      if (requestedSize) window.desktopLyrics?.resize(requestedSize);
+      requestedSize = null;
+    };
+    sizeGrip.addEventListener('pointerdown',async event => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      sizeDrag = { pointerId:event.pointerId, x:event.screenX, y:event.screenY, bounds:null };
+      sizeGrip.setPointerCapture(event.pointerId);
+      const gesture = sizeDrag;
+      try {
+        const bounds = await window.desktopLyrics?.bounds();
+        if (sizeDrag === gesture) gesture.bounds = bounds;
+      } catch { sizeDrag = null; }
+    });
+    sizeGrip.addEventListener('pointermove',event => {
+      if (sizeDrag?.pointerId !== event.pointerId || !sizeDrag.bounds) return;
+      requestedSize = { width:sizeDrag.bounds.width + event.screenX - sizeDrag.x, height:sizeDrag.bounds.height + event.screenY - sizeDrag.y };
+      if (sizeFrame === null) sizeFrame = requestAnimationFrame(flushSize);
+    });
+    const finishSize = event => {
+      if (sizeDrag?.pointerId !== event.pointerId) return;
+      flushSize();
+      sizeDrag = null;
+      if (sizeGrip.hasPointerCapture(event.pointerId)) sizeGrip.releasePointerCapture(event.pointerId);
+    };
+    sizeGrip.addEventListener('pointerup',finishSize);
+    sizeGrip.addEventListener('pointercancel',finishSize);
+    sizeGrip.addEventListener('lostpointercapture',finishSize);
+    window.addEventListener('blur',() => { flushSize(); sizeDrag = null; });
+    function applySettings() {
+      settings.font = fonts[settings.font] ? settings.font : 'system';
+      settings.weight = [500,700,850].includes(Number(settings.weight)) ? Number(settings.weight) : 700;
+      settings.size = Math.max(18,Math.min(42,Number(settings.size) || 28));
+      settings.opacity = Math.max(20,Math.min(85,Number(settings.opacity) || 56));
+      settings.color = /^#[0-9a-fA-F]{6}$/.test(settings.color) ? settings.color : defaults.color;
+      const root = document.documentElement.style;
+      root.setProperty('--lyric-family',fonts[settings.font]);
+      root.setProperty('--lyric-weight',settings.weight);
+      root.setProperty('--lyric-size',settings.size + 'px');
+      root.setProperty('--lyric-color',settings.color);
+      root.setProperty('--glass-opacity',(settings.opacity / 100).toFixed(2));
+      byId('font').value = settings.font;
+      byId('weight').value = String(settings.weight);
+      byId('size').value = String(settings.size);
+      byId('opacity').value = String(settings.opacity);
+      byId('color').value = settings.color;
+      byId('size-value').textContent = settings.size + ' px';
+      byId('opacity-value').textContent = settings.opacity + '%';
+      try { localStorage.setItem(storageKey,JSON.stringify(settings)); } catch {}
+      requestAnimationFrame(fitVerticalLyrics);
+    }
+    applySettings();
+    function change(key,value) { settings = { ...settings,[key]:value }; applySettings(); }
+    byId('font').addEventListener('change',event => change('font',event.target.value));
+    byId('weight').addEventListener('change',event => change('weight',Number(event.target.value)));
+    byId('size').addEventListener('input',event => change('size',Number(event.target.value)));
+    byId('opacity').addEventListener('input',event => change('opacity',Number(event.target.value)));
+    byId('color').addEventListener('input',event => change('color',event.target.value));
+    document.querySelectorAll('.swatch').forEach(button => button.addEventListener('click',() => change('color',button.dataset.color)));
+    function setEditor(open) { byId('editor').classList.toggle('is-open',open); byId('editor').setAttribute('aria-hidden',String(!open)); byId('appearance').setAttribute('aria-expanded',String(open)); document.body.classList.toggle('is-editor-open',open); }
+    function applyLock(locked) { document.body.classList.toggle('is-locked',Boolean(locked)); if (locked) setEditor(false); }
+    window.desktopLyrics?.onLockedChanged(applyLock);
+    window.desktopLyrics?.lockState().then(applyLock).catch(() => {});
+    byId('lock').addEventListener('click',() => { void window.desktopLyrics?.setLocked(true).then(applyLock); });
+    let orientation = 'horizontal';
+    let turnTimer = null;
+    function applyOrientation(value,animate = true) {
+      if (value !== 'horizontal' && value !== 'vertical') return;
+      const changed = orientation !== value;
+      orientation = value;
+      document.body.classList.toggle('is-vertical',value === 'vertical');
+      requestAnimationFrame(fitVerticalLyrics);
+      const button = byId('orientation');
+      button.textContent = value === 'vertical' ? '横' : '竖';
+      button.title = value === 'vertical' ? '切换横版歌词' : '切换竖版歌词';
+      button.setAttribute('aria-label',button.title);
+      if (changed && animate) {
+        document.body.classList.remove('is-turning');
+        void document.body.offsetWidth;
+        document.body.classList.add('is-turning');
+        if (turnTimer) clearTimeout(turnTimer);
+        turnTimer = setTimeout(() => document.body.classList.remove('is-turning'),500);
+      }
+    }
+    window.desktopLyrics?.onOrientationChanged(value => applyOrientation(value));
+    window.desktopLyrics?.getOrientation().then(value => applyOrientation(value,false)).catch(() => {});
+    byId('orientation').addEventListener('click',() => { void window.desktopLyrics?.setOrientation(orientation === 'vertical' ? 'horizontal' : 'vertical'); });
+    byId('appearance').addEventListener('click',() => setEditor(true));
+    byId('editor-close').addEventListener('click',() => setEditor(false));
+    document.addEventListener('keydown',event => { if (event.key === 'Escape') setEditor(false); });
+    byId('previous-track').addEventListener('click',() => window.desktopLyrics?.command('previous'));
+    byId('home').addEventListener('click',() => { void window.desktopLyrics?.showMainWindow().catch(error => console.error('无法唤起主窗口',error)); });
+    byId('play').addEventListener('click',() => window.desktopLyrics?.command('play-pause'));
+    byId('next-track').addEventListener('click',() => window.desktopLyrics?.command('next'));
+    byId('close').addEventListener('click',() => window.desktopLyrics?.hide());
+    let latestData = { previous:'', line:'', next:'', title:'', trackId:'', playing:false, position:0, duration:0, lines:[], saved:{ liked:false, favorite:false, playlists:[] } };
+    let savedSignature = '';
+    function renderSaved() {
+      const saved = latestData.saved || { liked:false, favorite:false, playlists:[] };
+      byId('like').classList.toggle('is-on',Boolean(saved.liked));
+      byId('favorite').classList.toggle('is-on',Boolean(saved.favorite));
+      byId('like').setAttribute('aria-pressed',String(Boolean(saved.liked)));
+      byId('favorite').setAttribute('aria-pressed',String(Boolean(saved.favorite)));
+      const signature = JSON.stringify(saved.playlists || []);
+      if (signature === savedSignature) return;
+      savedSignature = signature;
+      const choices = byId('playlist-choices');
+      choices.replaceChildren();
+      for (const list of saved.playlists || []) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = list.name;
+        button.addEventListener('click',() => { void saveAction('add',list.id); });
+        choices.append(button);
+      }
+    }
+    async function saveAction(action,value) {
+      try {
+        latestData.saved = await window.desktopLyrics?.personalAction(action,value) || latestData.saved;
+        renderSaved();
+        byId('playlist-menu').classList.remove('is-open');
+      } catch (error) { console.error('无法保存歌曲',error); }
+    }
+    byId('like').addEventListener('click',() => { void saveAction('liked'); });
+    byId('favorite').addEventListener('click',() => { void saveAction('favorites'); });
+    byId('playlist-toggle').addEventListener('click',() => byId('playlist-menu').classList.toggle('is-open'));
+    byId('playlist-create').addEventListener('submit',event => { event.preventDefault(); const input = byId('playlist-name'); if (!input.value.trim()) return; void saveAction('create',input.value.trim()); input.value = ''; });
+    let scrubbing = false;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const clamp = (value,min,max) => Math.max(min,Math.min(max,value));
+    const formatTime = value => { const seconds = Math.max(0,Math.floor(Number(value) || 0)); return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2,'0')}`; };
+    const lyricMeasure = document.createElement('canvas').getContext('2d');
+    function fitVerticalLyrics() {
+      for (const element of document.querySelectorAll('.lines .line')) {
+        const text = element.textContent || '';
+        const latin = /[A-Za-z]/.test(text);
+        element.classList.toggle('is-latin',latin);
+        if (!latin || !document.body.classList.contains('is-vertical')) {
+          element.style.removeProperty('--latin-fit');
+          delete element.dataset.fitSignature;
+          continue;
+        }
+        const signature = `${text}|${settings.size}|${settings.weight}|${settings.font}|${element.clientWidth}|${element.clientHeight}`;
+        if (element.dataset.fitSignature === signature) continue;
+        element.dataset.fitSignature = signature;
+        const content = element.querySelector('.line-text');
+        const available = Math.max(1,element.clientHeight - 18);
+        const baseSize = settings.size * (element.classList.contains('current') ? 1 : element.classList.contains('distant') ? .43 : .66);
+        lyricMeasure.font = `${settings.weight} ${baseSize}px ${getComputedStyle(element).fontFamily}`;
+        const words = text.match(/[A-Za-z0-9]+(?:['’._-][A-Za-z0-9]+)*/g) || [];
+        const widestWord = Math.max(1,...words.map(word => lyricMeasure.measureText(word).width));
+        const widthFit = Math.min(1,Math.max(.38,(element.clientWidth - 10) / widestWord));
+        element.style.setProperty('--latin-fit',String(widthFit));
+        if (content.scrollHeight <= available) continue;
+        let small = .38;
+        let large = widthFit;
+        for (let step = 0; step < 7; step++) {
+          const middle = (small + large) / 2;
+          element.style.setProperty('--latin-fit',String(middle));
+          if (content.scrollHeight > available) large = middle;
+          else small = middle;
+        }
+        element.style.setProperty('--latin-fit',String(small));
+      }
+    }
+    new ResizeObserver(fitVerticalLyrics).observe(byId('lines'));
+    const lyricArea = byId('lines');
+    const activeLineIndex = () => latestData.lines.reduce((index,line,i) => latestData.position >= line.time ? i : index,-1);
+    let browsing = null;
+    let lyricDrag = null;
+    let wheelCommitTimer = null;
+    const seekPill = byId('seek-pill');
+    function clearBrowsing(restore = true) {
+      if (wheelCommitTimer) { clearTimeout(wheelCommitTimer); wheelCommitTimer = null; }
+      browsing = null;
+      lyricDrag = null;
+      lyricArea.classList.remove('is-browsing');
+      lyricArea.style.setProperty('--drag-offset','0px');
+      seekPill.textContent = '';
+      if (restore) { renderLines(); if (!scrubbing) renderProgress(); }
+    }
+    function renderLines() {
+      const index = browsing ? browsing.index : activeLineIndex(), lines = latestData.lines || [];
+      const values=[lines[index-2]?.text||'',index>=0?lines[index-1]?.text||'':latestData.previous||'',index>=0?lines[index]?.text||'':latestData.line||latestData.title||'播放歌曲后显示歌词',lines[index+1]?.text||latestData.next||'',lines[index+2]?.text||''];
+      ['previous-two','previous','current','next','next-two'].forEach((id,at)=>{const row=byId(id);row.querySelector('.line-text').textContent=values[at];row.classList.toggle('is-placeholder',!values[at]);});
+      byId('preview-line').textContent=values[2];fitVerticalLyrics();
+    }
+    function renderProgress(value = latestData.position) {
+      const duration = Math.max(0,Number(latestData.duration) || 0);
+      const position = clamp(Number(value) || 0,0,duration);
+      const slider = byId('song-progress');
+      slider.disabled = !latestData.trackId || duration <= 0;
+      slider.max = String(duration || 1);
+      slider.value = String(position);
+      slider.style.setProperty('--seek-progress',`${duration ? position / duration * 100 : 0}%`);
+      byId('elapsed').textContent = formatTime(position);
+      byId('total').textContent = formatTime(duration);
+    }
+    function commitLyricSeek(targetIndex) {
+      const lines = latestData.lines || [];
+      const target = lines[targetIndex];
+      clearBrowsing(false);
+      if (target && latestData.trackId && Number.isFinite(target.time)) {
+        latestData.position = target.time;
+        renderLines();
+        renderProgress(target.time);
+        window.desktopLyrics?.seek(latestData.trackId,target.time);
+      } else {
+        renderLines();
+        if (!scrubbing) renderProgress();
+      }
+    }
+    lyricArea.addEventListener('pointerdown',event => {
+      if (event.button !== 0 || document.body.classList.contains('is-locked')) return;
+      if (!latestData.trackId || !(latestData.lines || []).length) return;
+      if (wheelCommitTimer) { clearTimeout(wheelCommitTimer); wheelCommitTimer = null; }
+      const startIndex = Math.max(0,browsing ? browsing.index : activeLineIndex());
+      lyricDrag = { pointerId:event.pointerId, startX:event.clientX, startY:event.clientY, startIndex, moved:false };
+      try { lyricArea.setPointerCapture(event.pointerId); } catch {}
+    });
+    lyricArea.addEventListener('pointermove',event => {
+      if (!lyricDrag || lyricDrag.pointerId !== event.pointerId) return;
+      const lines = latestData.lines || [];
+      if (!lines.length) return;
+      const vertical = document.body.classList.contains('is-vertical');
+      const delta = vertical ? (event.clientX - lyricDrag.startX) : (event.clientY - lyricDrag.startY);
+      if (!lyricDrag.moved && Math.abs(delta) < 6) return;
+      lyricDrag.moved = true;
+      const stepPx = vertical ? 34 : 32;
+      const step = Math.round((vertical ? delta : -delta) / stepPx);
+      const targetIndex = clamp(lyricDrag.startIndex + step,0,lines.length - 1);
+      const offset = clamp(delta - (vertical ? step : -step) * stepPx,-16,16);
+      browsing = { index:targetIndex, mode:'drag' };
+      lyricArea.classList.add('is-browsing');
+      lyricArea.style.setProperty('--drag-offset',`${reducedMotion ? 0 : offset}px`);
+      const target = lines[targetIndex];
+      seekPill.textContent = `松手跳转 ${formatTime(target.time)}`;
+      renderLines();
+      renderProgress(target.time);
+    });
+    const finishLyricDrag = (event,commit) => {
+      if (!lyricDrag || lyricDrag.pointerId !== event.pointerId) return;
+      const active = lyricDrag;
+      const targetIndex = browsing?.index;
+      try { if (lyricArea.hasPointerCapture(event.pointerId)) lyricArea.releasePointerCapture(event.pointerId); } catch {}
+      if (commit && active.moved && Number.isInteger(targetIndex)) commitLyricSeek(targetIndex);
+      else clearBrowsing(true);
+    };
+    lyricArea.addEventListener('pointerup',event => finishLyricDrag(event,true));
+    lyricArea.addEventListener('pointercancel',event => finishLyricDrag(event,false));
+    lyricArea.addEventListener('lostpointercapture',event => finishLyricDrag(event,false));
+    lyricArea.addEventListener('wheel',event => {
+      if (document.body.classList.contains('is-locked')) return;
+      const lines = latestData.lines || [];
+      if (!latestData.trackId || !lines.length) return;
+      const dir = event.deltaY > 0 ? 1 : event.deltaY < 0 ? -1 : 0;
+      if (!dir) return;
+      event.preventDefault();
+      const baseIndex = Math.max(0,browsing ? browsing.index : activeLineIndex());
+      const targetIndex = clamp(baseIndex + dir,0,lines.length - 1);
+      browsing = { index:targetIndex, mode:'wheel' };
+      lyricArea.classList.add('is-browsing');
+      const target = lines[targetIndex];
+      seekPill.textContent = `跳转 ${formatTime(target.time)}`;
+      renderLines();
+      renderProgress(target.time);
+      if (wheelCommitTimer) clearTimeout(wheelCommitTimer);
+      wheelCommitTimer = setTimeout(() => commitLyricSeek(targetIndex),420);
+    },{ passive:false });
+    const slider = byId('song-progress');
+    slider.addEventListener('pointerdown',() => { scrubbing = true; });
+    slider.addEventListener('input',event => renderProgress(event.target.value));
+    slider.addEventListener('change',event => {
+      const seconds = Number(event.target.value);
+      scrubbing = false;
+      if (latestData.trackId && Number.isFinite(seconds)) window.desktopLyrics?.seek(latestData.trackId,seconds);
+      renderLines();
+    });
+    slider.addEventListener('pointercancel',() => { scrubbing = false; renderProgress(); });
+    window.desktopLyrics?.onData(data => {
+      const lyricChanged = data.trackId !== latestData.trackId || data.previous !== latestData.previous || data.line !== latestData.line || data.next !== latestData.next || data.title !== latestData.title || Boolean(data.lines);
+      if (data.trackId !== latestData.trackId) { scrubbing = false; clearBrowsing(false); }
+      latestData = { ...latestData, ...data };
+      const title = data.title || 'ZENIX · 桌面歌词';
+      if (byId('song').textContent !== title) byId('song').textContent = title;
+      if (data.saved) renderSaved();
+      if (lyricChanged && !browsing) renderLines();
+      if (!scrubbing && !browsing) renderProgress();
+      document.body.classList.toggle('is-paused',!data.playing);
+      byId('play').textContent = data.playing ? 'Ⅱ' : '▶';
+    });
+  </script>
+</body>
+</html>

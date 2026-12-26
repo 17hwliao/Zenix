@@ -1,0 +1,104 @@
+apply plugin: 'com.android.application'
+
+def zenixSigning = new Properties()
+def zenixSigningFile = new File(System.getProperty('user.home'), '.zenix/signing/android-signing.properties')
+if (zenixSigningFile.exists()) zenixSigningFile.withInputStream { zenixSigning.load(it) }
+def signingValue = { field, environment -> System.getenv(environment) ?: zenixSigning.getProperty(field) }
+def signingPath = signingValue('storeFile', 'ZENIX_ANDROID_KEYSTORE')
+def signingPassword = signingValue('storePassword', 'ZENIX_ANDROID_STORE_PASSWORD')
+def signingAlias = signingValue('keyAlias', 'ZENIX_ANDROID_KEY_ALIAS')
+def signingKeyPassword = signingValue('keyPassword', 'ZENIX_ANDROID_KEY_PASSWORD')
+def signingReady = signingPath && signingPassword && signingAlias && signingKeyPassword
+if (gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') } && !signingReady) {
+    throw new GradleException('正式构建需要发行签名；请配置仓库外密钥或 ZENIX_ANDROID_* 环境变量。')
+}
+if (gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') } && signingReady) {
+    // Preserve the already published app identity; never generate or replace a keystore here.
+    def expectedCertificate = 'b40080130e2186eba857ea2778350b88fe896c33cc9e0116493022e5adb8514a'
+    def releaseStore = java.security.KeyStore.getInstance(file(signingPath), signingPassword.toCharArray())
+    def releaseCertificate = releaseStore.getCertificate(signingAlias)
+    def actualCertificate = releaseCertificate == null ? '' : java.security.MessageDigest.getInstance('SHA-256').digest(releaseCertificate.encoded).encodeHex().toString()
+    if (actualCertificate != expectedCertificate) {
+        throw new GradleException('正式 APK 签名与既有发行版本不一致，已停止构建。请使用原发行密钥，不要覆盖或重新生成密钥。')
+    }
+}
+
+android {
+    namespace = "com.zenix.musicplayer"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "com.zenix.musicplayer"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 84
+        versionName "1.5.0"
+        if (project.hasProperty('zenixAcceptance')) {
+            testInstrumentationRunner 'com.zenix.acceptance.UpdateAcceptanceInstrumentation'
+        }
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+    signingConfigs {
+        if (signingReady) {
+            zenixRelease {
+                storeFile file(signingPath)
+                storePassword signingPassword
+                keyAlias signingAlias
+                keyPassword signingKeyPassword
+            }
+        }
+    }
+    if (signingReady) buildTypes.release.signingConfig = signingConfigs.zenixRelease
+    // Opt-in device acceptance only. These sources never enter the shipped application.
+    if (project.hasProperty('zenixAcceptance')) {
+        if (!signingReady) throw new GradleException('验收工具须使用原发行签名。')
+        testBuildType 'release'
+    }
+    compileOptions { coreLibraryDesugaringEnabled true }
+    packaging { jniLibs { pickFirsts += ['**/libonnxruntime.so'] } }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    implementation 'androidx.media3:media3-exoplayer:1.11.1'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.11.1'
+    implementation 'androidx.media3:media3-session:1.11.1'
+    implementation 'androidx.media3:media3-database:1.11.1'
+    implementation 'androidx.media3:media3-datasource-okhttp:1.11.1'
+    // Both inference bindings use ORT API 28; do not combine the old API 23 runtime with Sherpa.
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.28.0'
+    implementation files('libs/sherpa-onnx-2.0.3.aar')
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.0'
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

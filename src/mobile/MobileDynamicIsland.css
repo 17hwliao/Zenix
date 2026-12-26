@@ -1,0 +1,832 @@
+/* Zenix Mobile Dynamic Island Canvas — matches PC DynamicIslandHub visual craft */
+
+:is(.zenix-mobile--island, .m-island-anchor, .m-island-tour, .m-island-layout-choice) {
+  --m-island-surface: 14 16 23;
+  --m-island-ink: #f6f7fc;
+  --m-island-quiet: #bfc5d4;
+  --m-island-fill: rgb(255 255 255 / 0.085);
+  --m-island-hover: rgb(255 255 255 / 0.16);
+  --m-island-tint: var(--primary-400, #f4f5f8);
+  --m-island-alpha: 0.84;
+}
+
+html[data-theme="light"] :is(.zenix-mobile--island, .m-island-anchor, .m-island-tour, .m-island-layout-choice) {
+  --m-island-surface: 250 250 254;
+  --m-island-ink: #101320;
+  --m-island-quiet: #454c5e;
+  --m-island-fill: rgb(20 28 44 / 0.065);
+  --m-island-hover: rgb(20 28 44 / 0.13);
+  --m-island-tint: var(--primary-500, #181a20);
+}
+
+html[data-bg-clarity="clear"] .m-island-anchor {
+  --m-island-alpha: 0.74;
+}
+
+html[data-bg-clarity="pure"] .m-island-anchor {
+  --m-island-alpha: 0.62;
+}
+
+/* Full-bleed lossless wallpaper stage on Home in Dynamic Island mode */
+.zenix-mobile.zenix-mobile--island.page-home {
+  background: radial-gradient(ellipse at 74% 22%, #3f2b49, transparent 54%),
+    radial-gradient(ellipse at 24% 72%, #15324a, transparent 62%), #080c17 !important;
+}
+
+html[data-has-custom-bg="1"] .zenix-mobile.zenix-mobile--island.page-home {
+  background: transparent !important;
+}
+
+.zenix-mobile.zenix-mobile--island.page-home::before,
+.zenix-mobile.zenix-mobile--island.page-home::after {
+  display: none !important;
+}
+
+html[data-has-custom-bg="1"] .zenix-mobile.zenix-mobile--island.page-home .mobile-backdrop > :is(img, video) {
+  opacity: 1 !important;
+  filter: none !important;
+  transform: none !important;
+}
+
+html[data-has-custom-bg="1"] .zenix-mobile.zenix-mobile--island.page-home .mobile-backdrop::after {
+  background:
+    linear-gradient(180deg, rgba(4, 6, 11, 0.12) 0%, transparent 18%, transparent 78%, rgba(4, 6, 11, 0.24) 100%) !important;
+}
+
+html[data-has-custom-bg="1"][data-bg-clarity="balanced"] .zenix-mobile.zenix-mobile--island.page-home .mobile-backdrop::after {
+  background:
+    linear-gradient(180deg, rgba(4, 6, 11, 0.24) 0%, rgba(4, 6, 11, 0.1) 50%, rgba(4, 6, 11, 0.36) 100%) !important;
+}
+
+html[data-has-custom-bg="1"][data-bg-clarity="pure"] .zenix-mobile.zenix-mobile--island.page-home .mobile-backdrop::after {
+  background:
+    linear-gradient(180deg, rgba(4, 6, 11, 0.04) 0%, transparent 18%, transparent 82%, rgba(4, 6, 11, 0.14) 100%) !important;
+}
+
+.zenix-mobile.zenix-mobile--island.page-home .mobile-page-host {
+  pointer-events: none;
+}
+
+.zenix-mobile.zenix-mobile--island.page-home .mobile-content {
+  padding: 0 !important;
+  min-height: 100dvh;
+  overflow: hidden;
+}
+
+.zenix-mobile.zenix-mobile--island:not(.page-home) .mobile-content {
+  padding-top: calc(var(--zx-safe-top) + 66px) !important;
+  padding-bottom: calc(var(--zx-safe-bottom) + 28px) !important;
+}
+
+.zenix-mobile.zenix-mobile--island:not(.page-home)::after {
+  display: none !important;
+}
+
+/* The character can walk across the entire bottom edge. Keep the track above it. */
+body:has(.assistant-corner-layer[data-scope=application]:not([hidden])) .zenix-mobile.zenix-mobile--island.page-home {
+  --m-companion-clearance: min(100px, 14dvh);
+}
+
+/* Frameless ambient track whisper in bottom-left of wallpaper canvas */
+button.m-island-ambient {
+  pointer-events: auto;
+  position: fixed;
+  left: calc(var(--zx-safe-left) + 18px);
+  bottom: calc(var(--zx-safe-bottom) + 26px + var(--m-companion-clearance, 0px));
+  z-index: 18;
+  display: grid;
+  gap: 2px;
+  max-width: min(58vw, 250px);
+  padding: 8px 4px !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  text-align: left;
+  color: #ffffff !important;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85), 0 0 16px rgba(0, 0, 0, 0.65);
+  opacity: 0.9;
+}
+
+button.m-island-ambient::before,
+button.m-island-ambient::after {
+  content: none !important;
+}
+
+button.m-island-ambient strong {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.m-island-ambient span {
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.84);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Dynamic Island backdrop & floating anchor */
+.m-island-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 91;
+  background: transparent;
+}
+
+.m-island-anchor {
+  position: fixed;
+  top: calc(var(--zx-safe-top) + 8px);
+  left: calc(50% + (var(--zx-safe-left) - var(--zx-safe-right)) / 2);
+  max-width: calc(100% - var(--zx-safe-left) - var(--zx-safe-right) - 16px);
+  transform: translateX(-50%);
+  z-index: 95;
+  width: min(calc(100vw - 24px), clamp(236px, 78vw, 336px));
+}
+
+.m-island-anchor[data-expanded="true"] {
+  width: min(440px, calc(100vw - 20px));
+}
+
+/* Search & sheet overlays always layer cleanly above the floating island */
+.zenix-mobile--island .mobile-overlay {
+  z-index: 105;
+}
+
+.m-island,
+.m-island-tour-card {
+  box-sizing: border-box;
+  overflow: hidden;
+  color: var(--m-island-ink);
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.08), transparent 44%),
+    rgb(var(--m-island-surface) / var(--m-island-alpha));
+  backdrop-filter: blur(28px) saturate(165%);
+  -webkit-backdrop-filter: blur(28px) saturate(165%);
+  box-shadow: 0 14px 38px rgba(1, 3, 11, 0.38), 0 3px 9px #01030b30, inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.m-island *,
+.m-island *::before,
+.m-island *::after,
+.m-island-tour-card *,
+.m-island-tour-card *::before,
+.m-island-tour-card *::after {
+  box-sizing: border-box;
+}
+
+/* Override global sharp/neon button chrome inside the island */
+html body :is(#mobile-island-hub, #mobile-island-guide, .m-island-layout-choice) button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0 !important;
+  border-radius: 14px;
+  box-shadow: none !important;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  -webkit-mask-box-image: none;
+  filter: none;
+  transition: background-color 0.16s, color 0.16s, transform 0.12s;
+}
+
+html body :is(#mobile-island-hub, #mobile-island-guide, .m-island-layout-choice) button::before,
+html body :is(#mobile-island-hub, #mobile-island-guide, .m-island-layout-choice) button::after {
+  content: none !important;
+}
+
+html body :is(#mobile-island-hub, #mobile-island-guide, .m-island-layout-choice) button:active:enabled {
+  transform: scale(0.96);
+}
+
+html body :is(#mobile-island-hub, #mobile-island-guide, .m-island-layout-choice) button:disabled {
+  opacity: 0.42;
+}
+
+html body :is(#mobile-island-hub, #mobile-island-guide, .m-island-layout-choice) button.m-island-icon {
+  flex: none;
+  width: 38px;
+  min-height: 38px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+html body :is(#mobile-island-hub, #mobile-island-guide, .m-island-layout-choice) button.m-island-icon[aria-pressed="true"] {
+  color: var(--m-island-tint);
+}
+
+html body :is(#mobile-island-hub, #mobile-island-guide, .m-island-layout-choice) button.m-island-icon.m-island-primary {
+  width: 50px;
+  height: 50px;
+  min-height: 50px;
+}
+
+html body :is(#mobile-island-hub, #mobile-island-guide, .m-island-layout-choice) button:is(.m-island-primary, [aria-selected="true"], [aria-pressed="true"]:not(.m-island-icon)) {
+  color: rgb(var(--m-island-surface));
+  background: var(--m-island-ink);
+  font-weight: 600;
+}
+
+/* Compact pill */
+html body #mobile-island-hub .m-island-pill {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 44px;
+  padding: 0 6px;
+}
+
+html body #mobile-island-hub .m-island-pill .m-island-icon {
+  width: 32px;
+  min-height: 32px;
+}
+
+html body #mobile-island-hub .m-island-trigger {
+  flex: 1;
+  min-height: 36px;
+  justify-content: flex-start;
+  padding: 0 4px 0 2px;
+  gap: 8px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 560;
+}
+
+html body #mobile-island-hub .m-island-trigger .mobile-art {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  max-width: 28px;
+  border-radius: 50%;
+  flex: none;
+  overflow: hidden;
+  object-fit: cover;
+  display: block;
+}
+
+html body #mobile-island-hub .m-island-pill[data-playing="true"] .m-island-trigger .mobile-art {
+  animation: m-island-spin 22s linear infinite;
+}
+
+.m-island-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--m-island-tint);
+  box-shadow: 0 0 12px var(--m-island-tint);
+}
+
+.m-island-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.m-island-meter {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  flex: none;
+}
+
+.m-island-meter i {
+  width: 2px;
+  height: 12px;
+  border-radius: 1px;
+  background: var(--m-island-tint);
+  animation: m-island-beat 0.68s ease-in-out infinite alternate;
+}
+
+.m-island-meter i:nth-child(2) {
+  height: 16px;
+  animation-delay: -0.45s;
+}
+
+.m-island-meter i:nth-child(3) {
+  height: 10px;
+  animation-delay: -0.15s;
+}
+
+.m-island-meter i:nth-child(4) {
+  height: 8px;
+  animation-delay: -0.35s;
+}
+
+@keyframes m-island-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes m-island-beat {
+  from {
+    transform: scaleY(0.32);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+/* Expanded mobile hub */
+.m-island-expanded {
+  max-height: min(76dvh, 610px, calc(100dvh - var(--zx-safe-top) - var(--zx-safe-bottom) - 22px));
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 14px 15px 18px;
+  outline: none;
+}
+
+.m-island-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.m-island-brand {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  padding-left: 4px;
+}
+
+.m-island-brand span {
+  color: var(--m-island-tint);
+}
+
+.m-island-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+html body #mobile-island-hub .m-island-guide-pill {
+  min-height: 32px;
+  padding: 0 10px;
+  gap: 4px;
+  border-radius: 999px;
+  background: var(--m-island-fill);
+  font-size: 12px;
+  font-weight: 560;
+}
+
+.m-island-tablist {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 17px;
+  background: var(--m-island-fill);
+  margin-bottom: 14px;
+}
+
+html body #mobile-island-hub .m-island-tablist button {
+  min-height: 36px;
+  padding: 0 6px;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--m-island-quiet);
+  border-radius: 13px;
+}
+
+html body #mobile-island-hub .m-island-tablist button[aria-selected="true"] {
+  color: rgb(var(--m-island-surface));
+  background: var(--m-island-ink);
+}
+
+/* Playback tab */
+.m-island-now {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+
+html body #mobile-island-hub .m-island-cover-btn {
+  flex: none;
+  width: 72px;
+  height: 72px;
+  padding: 0;
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.m-island-cover-btn .mobile-art {
+  width: 100%;
+  height: 100%;
+  border-radius: 16px;
+  object-fit: cover;
+  display: block;
+}
+
+.m-island-meta {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.m-island-meta strong {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m-island-meta span {
+  font-size: 13px;
+  color: var(--m-island-quiet);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m-island-seek {
+  margin-bottom: 10px;
+}
+
+.m-island-transport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  margin: 4px 0 8px;
+}
+
+.m-island-sub-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  padding: 4px 6px;
+  border-radius: 16px;
+  background: var(--m-island-fill);
+}
+
+.m-island-recent {
+  margin-top: 14px;
+}
+
+.m-island-recent h3,
+.m-island-list-head h3 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--m-island-quiet);
+}
+
+.m-island-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.m-island-strip::-webkit-scrollbar {
+  display: none;
+}
+
+html body #mobile-island-hub .m-island-recent-chip {
+  flex: none;
+  max-width: 158px;
+  min-height: 44px;
+  padding: 6px 10px 6px 6px;
+  justify-content: flex-start;
+  background: var(--m-island-fill);
+  border-radius: 14px;
+  font-size: 12px;
+}
+
+.m-island-recent-chip .mobile-art {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  max-width: 30px;
+  border-radius: 8px;
+  flex: none;
+  object-fit: cover;
+  display: block;
+}
+
+.m-island-recent-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Cold start */
+.m-island-cold-tip {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--m-island-quiet);
+}
+
+/* Grids (Library & Tools) */
+.m-island-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+html body #mobile-island-hub .m-island-grid button {
+  min-height: 54px;
+  padding: 10px 12px;
+  justify-content: flex-start;
+  background: var(--m-island-fill);
+  border-radius: 16px;
+  font-size: 13px;
+  font-weight: 560;
+}
+
+html body #mobile-island-hub .m-island-grid button svg {
+  color: var(--m-island-tint);
+  flex: none;
+}
+
+html body #mobile-island-hub .m-island-grid button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html body #mobile-island-hub .m-island-accent-tile {
+  grid-column: 1 / -1;
+  justify-content: center !important;
+  background: var(--m-island-ink) !important;
+  color: rgb(var(--m-island-surface)) !important;
+  font-weight: 650 !important;
+}
+
+html body #mobile-island-hub .m-island-accent-tile svg {
+  color: inherit !important;
+}
+
+html body #mobile-island-hub .m-island-library .m-island-grid > button:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+  justify-content: center;
+}
+
+.m-island-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 14px 0 8px;
+}
+
+.m-island-list-head h3 {
+  margin: 0;
+}
+
+.m-island-list-head > div {
+  display: flex;
+  gap: 6px;
+}
+
+html body #mobile-island-hub .m-island-list-head button {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+  background: var(--m-island-fill);
+  border-radius: 10px;
+}
+
+.m-island-empty-note {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--m-island-quiet);
+}
+
+/* Canvas tab */
+.m-island-canvas {
+  display: grid;
+  gap: 13px;
+}
+
+.m-island-canvas-row {
+  display: grid;
+  gap: 7px;
+}
+
+.m-island-canvas-row strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--m-island-quiet);
+}
+
+.m-island-seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+html body #mobile-island-hub .m-island-seg button {
+  flex: 1 1 84px;
+  min-height: 40px;
+  font-size: 12.5px;
+  background: var(--m-island-fill);
+  border-radius: 13px;
+}
+
+html body #mobile-island-hub .m-island-seg button[aria-pressed="true"] {
+  background: var(--m-island-ink);
+  color: rgb(var(--m-island-surface));
+}
+
+.m-island-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+html body #mobile-island-hub .m-island-swatches button {
+  flex: none;
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 50%;
+  color: #10131d;
+}
+
+.m-island-layout-choice {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 4px;
+  border-radius: 16px;
+  background: var(--m-island-fill);
+}
+
+.m-island-layout-choice button {
+  flex: 1 1 120px;
+}
+
+/* Spotlight 4-step Onboarding Tour */
+.m-island-tour {
+  position: fixed;
+  inset: 0;
+  z-index: 260;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  outline: none;
+  overflow: hidden;
+}
+
+.m-island-highlight {
+  position: absolute;
+  border: 2px solid rgba(255, 255, 255, 0.65);
+  border-radius: 26px;
+  box-shadow: 0 0 0 100vmax rgba(5, 8, 16, 0.44), 0 0 24px rgba(255, 255, 255, 0.22);
+  pointer-events: none;
+}
+
+.m-island-tour-card {
+  position: relative;
+  z-index: 2;
+  width: min(360px, calc(100vw - 28px));
+  padding: 18px;
+  border-radius: 24px;
+  display: grid;
+  gap: 14px;
+}
+
+.m-island-tour-head,
+.m-island-tour-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.m-island-tour-step {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--m-island-quiet);
+}
+
+.m-island-tour-spacer {
+  flex: 1;
+}
+
+.m-island-tour-card h2 {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.m-island-tour-card p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--m-island-quiet);
+}
+
+.m-island-dots {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+
+.m-island-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--m-island-hover);
+  transition: width 0.2s, background-color 0.2s;
+}
+
+.m-island-dots i[data-active="true"] {
+  width: 18px;
+  background: var(--m-island-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m-island-pill[data-playing="true"] .m-island-trigger .mobile-art,
+  .m-island-meter i {
+    animation: none !important;
+  }
+}
+
+.m-island-anchor[data-reduced="true"] .m-island-pill[data-playing="true"] .m-island-trigger .mobile-art,
+.m-island-anchor[data-reduced="true"] .m-island-meter i {
+  animation: none !important;
+}
+
+.m-island-ambient[data-loading-hidden=true] span {
+  white-space: normal;
+  text-wrap: balance;
+}
+.m-island-anchor[data-expanded=false]:has(.m-island-recall) {
+  width: min(calc(100vw - 16px), 390px);
+}
+html body #mobile-island-hub .m-island-pill:has(.m-island-recall) {
+  & .m-island-icon { width: 44px; min-height: 44px; }
+  & .m-island-trigger { min-height: 44px; gap: 4px; }
+}
+html body #mobile-island-hub .m-island-icon.m-island-recall {
+  width: 44px;
+  min-height: 44px;
+  color: var(--m-island-tint);
+  background: var(--m-island-fill);
+}
+
+/* The camera occupies the entire display. Only its controls need insets. */
+.zenix-mobile.zenix-mobile--island.page-space {
+  & .mobile-space, & .space-viewport {
+    inset: 0 !important;
+    background: transparent !important;
+  }
+  & .mobile-space::after { display: none !important; }
+  & .space-caption {
+    position: absolute;
+    top: calc(var(--zx-safe-top) + 64px);
+    left: calc(var(--zx-safe-left) + 12px);
+    right: calc(var(--zx-safe-right) + 12px);
+    width: auto;
+    min-height: 44px;
+    max-height: none;
+  }
+  & .mobile-space-presentation-shell {
+    inset: calc(var(--zx-safe-top) + 66px) calc(var(--zx-safe-right) + 10px)
+      calc(var(--zx-safe-bottom) + var(--space-dock-height, 0px) + var(--space-pagination-height, 0px) + 28px)
+      calc(var(--zx-safe-left) + 10px);
+  }
+  & .mobile-space:has(.mobile-space-presentation-stage, .zenix-space-zones) .space-caption { display: none; }
+  & .mobile-roaming {
+    position: fixed;
+    bottom: calc(var(--zx-safe-bottom) + 16px) !important;
+    left: calc(var(--zx-safe-left) + 12px);
+    right: calc(var(--zx-safe-right) + 12px);
+  }
+  & .space-more { bottom: calc(var(--zx-safe-bottom) + 76px) !important; }
+}
+body .zenix-mobile.zenix-mobile--island:not(.page-home) > :is(.mobile-source-status, .mobile-toast) {
+  top: auto;
+  bottom: calc(var(--zx-safe-bottom) + 20px);
+  left: calc(var(--zx-safe-left) + var(--zx-mobile-gutter));
+  right: calc(var(--zx-safe-right) + var(--zx-mobile-gutter));
+}
+body .zenix-mobile.zenix-mobile--island.page-space:has(.mobile-roaming) > :is(.mobile-source-status, .mobile-toast) {
+  bottom: calc(var(--zx-safe-bottom) + 76px);
+}
+body .zenix-mobile.zenix-mobile--island.page-home > :is(.mobile-source-status, .mobile-toast) {
+  /* The ambient track and the companion occupy the bottom of the home canvas. */
+  bottom: calc(var(--zx-safe-bottom) + 154px + var(--m-companion-clearance, 0px));
+}

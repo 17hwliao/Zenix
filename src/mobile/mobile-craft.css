@@ -1,0 +1,1178 @@
+/*
+ * Zenix Mobile Craft Layer
+ * Minimal monochrome-by-default aesthetic with adaptive background color extraction
+ * and manual background tone control. Soft tonal elevation, generous radii,
+ * unified floating bottom dock, and translucent wallpaper immersion.
+ */
+
+html:not([data-bento-style="sharp"]) .zenix-mobile {
+  --craft-bg: #090a0d;
+  --craft-surface-1: #13151b;
+  --craft-surface-2: #1a1d25;
+  --craft-surface-3: #232732;
+  --craft-dock: rgba(20, 22, 28, 0.96);
+  --craft-mini: rgba(25, 28, 36, 0.96);
+  --craft-modal-bg: rgba(16, 18, 26, 0.95);
+  --craft-modal-card: rgba(255, 255, 255, 0.05);
+  --craft-modal-card-border: rgba(255, 255, 255, 0.1);
+  --craft-overlay-scrim: rgba(4, 6, 12, 0.62);
+  --craft-border: rgba(255, 255, 255, 0.08);
+  --craft-border-soft: rgba(255, 255, 255, 0.05);
+  --craft-border-strong: rgba(255, 255, 255, 0.14);
+  --craft-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.075);
+  --craft-text: #f4f5f8;
+  --craft-text-2: #9ea4b3;
+  --craft-text-3: #6f7687;
+  --craft-shadow-card: 0 10px 28px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --craft-shadow-float: 0 14px 36px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --craft-radius-xl: 26px;
+  --craft-radius-lg: 22px;
+  --craft-radius-md: 16px;
+  --craft-radius-sm: 13px;
+
+  --zx-mobile-accent: var(--primary-500, #e8eaf0);
+  --zx-mobile-accent-strong: var(--primary-400, #f4f5f8);
+  --zx-mobile-on-accent: var(--zx-on-accent, #0d0e12);
+  --zx-mobile-fill: var(--craft-surface-1);
+  --zx-mobile-fill-raised: var(--craft-surface-2);
+  --zx-mobile-line: var(--craft-border);
+  --zx-mobile-line-strong: var(--craft-border-strong);
+  --zx-border: var(--craft-border);
+  --zx-border-strong: var(--craft-border-strong);
+  --bento-card-border: var(--craft-border);
+  --zx-radius-sm: var(--craft-radius-sm);
+  --zx-radius-md: var(--craft-radius-lg);
+  --zx-radius-lg: var(--craft-radius-xl);
+  --bento-radius: var(--craft-radius-lg);
+  --zx-button-radius: var(--craft-radius-sm);
+  --zx-button-depth: 0px;
+  background: var(--craft-bg);
+  color: var(--craft-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+html[data-theme="light"]:not([data-bento-style="sharp"]) .zenix-mobile {
+  --craft-bg: #f5f5f7;
+  --craft-surface-1: #ffffff;
+  --craft-surface-2: #eff0f4;
+  --craft-surface-3: #e5e7ee;
+  --craft-dock: rgba(255, 255, 255, 0.96);
+  --craft-mini: rgba(252, 252, 254, 0.98);
+  --craft-modal-bg: rgba(249, 250, 253, 0.96);
+  --craft-modal-card: rgba(15, 23, 42, 0.04);
+  --craft-modal-card-border: rgba(15, 23, 42, 0.09);
+  --craft-overlay-scrim: rgba(12, 16, 28, 0.42);
+  --craft-border: rgba(15, 23, 42, 0.08);
+  --craft-border-soft: rgba(15, 23, 42, 0.045);
+  --craft-border-strong: rgba(15, 23, 42, 0.14);
+  --craft-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --craft-text: #14161b;
+  --craft-text-2: #5b6273;
+  --craft-text-3: #838a9b;
+  --craft-shadow-card: 0 6px 22px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --craft-shadow-float: 0 12px 32px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
+  --zx-mobile-on-accent: var(--zx-on-accent, #ffffff);
+}
+
+/* Custom background wallpaper mode: Liquid Frosted Glass stage (Wallpaper takes center stage) */
+html[data-has-custom-bg="1"]:not([data-bento-style="sharp"]) .zenix-mobile {
+  --craft-bg: transparent;
+  --craft-surface-1: rgba(16, 18, 26, 0.36);
+  --craft-surface-2: rgba(22, 25, 36, 0.44);
+  --craft-surface-3: rgba(30, 34, 48, 0.48);
+  --craft-dock: rgba(16, 18, 26, 0.52);
+  --craft-mini: rgba(20, 23, 33, 0.54);
+  --craft-border: rgba(255, 255, 255, 0.16);
+  --craft-border-soft: rgba(255, 255, 255, 0.11);
+  --craft-border-strong: rgba(255, 255, 255, 0.24);
+  --craft-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --craft-shadow-card: 0 10px 30px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --craft-shadow-float: 0 14px 36px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --craft-blur: 14px;
+  --craft-wallpaper-opacity: 0.92;
+  background: transparent;
+}
+
+html[data-has-custom-bg="1"][data-bg-clarity="balanced"]:not([data-bento-style="sharp"]) .zenix-mobile {
+  --craft-surface-1: rgba(16, 18, 26, 0.58);
+  --craft-surface-2: rgba(22, 25, 36, 0.64);
+  --craft-surface-3: rgba(30, 34, 48, 0.7);
+  --craft-dock: rgba(16, 18, 26, 0.72);
+  --craft-mini: rgba(20, 23, 33, 0.74);
+  --craft-wallpaper-opacity: 0.78;
+}
+
+html[data-has-custom-bg="1"][data-bg-clarity="pure"]:not([data-bento-style="sharp"]) .zenix-mobile {
+  --craft-surface-1: rgba(14, 16, 22, 0.22);
+  --craft-surface-2: rgba(20, 23, 32, 0.28);
+  --craft-surface-3: rgba(28, 32, 44, 0.34);
+  --craft-dock: rgba(14, 16, 22, 0.42);
+  --craft-mini: rgba(18, 21, 30, 0.44);
+  --craft-border: rgba(255, 255, 255, 0.2);
+  --craft-blur: 11px;
+  --craft-wallpaper-opacity: 0.98;
+}
+
+html[data-has-custom-bg="1"][data-theme="light"]:not([data-bento-style="sharp"]) .zenix-mobile {
+  --craft-surface-1: rgba(255, 255, 255, 0.46);
+  --craft-surface-2: rgba(255, 255, 255, 0.54);
+  --craft-surface-3: rgba(255, 255, 255, 0.62);
+  --craft-dock: rgba(255, 255, 255, 0.62);
+  --craft-mini: rgba(255, 255, 255, 0.66);
+  --craft-border: rgba(255, 255, 255, 0.55);
+  --craft-border-soft: rgba(255, 255, 255, 0.38);
+  --craft-border-strong: rgba(255, 255, 255, 0.72);
+  --craft-shadow-card: 0 8px 26px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --craft-shadow-float: 0 12px 32px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  background: transparent;
+}
+
+html[data-has-custom-bg="1"][data-theme="light"][data-bg-clarity="pure"]:not([data-bento-style="sharp"]) .zenix-mobile {
+  --craft-surface-1: rgba(255, 255, 255, 0.28);
+  --craft-surface-2: rgba(255, 255, 255, 0.36);
+  --craft-dock: rgba(255, 255, 255, 0.48);
+  --craft-mini: rgba(255, 255, 255, 0.5);
+}
+
+html[data-has-custom-bg="1"]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-backdrop > :is(img, video) {
+  opacity: var(--craft-wallpaper-opacity, 0.92);
+  filter: none;
+}
+
+html[data-has-custom-bg="1"]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-backdrop::after {
+  background:
+    radial-gradient(ellipse 90% 50% at 50% 0%, var(--zx-bg-tint, rgba(255, 255, 255, 0.04)), transparent 65%),
+    linear-gradient(180deg, rgba(6, 8, 12, 0.08) 0%, rgba(6, 8, 12, 0.18) 50%, rgba(6, 8, 12, 0.64) 100%);
+}
+
+html[data-has-custom-bg="1"][data-bg-clarity="pure"]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-backdrop::after {
+  background:
+    linear-gradient(180deg, rgba(6, 8, 12, 0.02) 0%, rgba(6, 8, 12, 0.08) 54%, rgba(6, 8, 12, 0.48) 100%);
+}
+
+html[data-has-custom-bg="1"][data-bg-clarity="balanced"]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-backdrop::after {
+  background:
+    linear-gradient(180deg, rgba(6, 8, 12, 0.24) 0%, rgba(6, 8, 12, 0.38) 52%, rgba(6, 8, 12, 0.78) 100%);
+}
+
+html[data-has-custom-bg="1"][data-theme="light"]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-backdrop::after {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.18) 55%, rgba(245, 245, 247, 0.62) 100%);
+}
+
+/* Open up the top wallpaper window: see bottom override block for highest specificity */
+
+/* Calm ambient studio glow (neutral white in mono, tinted in auto/custom) */
+html:not([data-bento-style="sharp"]) .zenix-mobile::before {
+  background:
+    radial-gradient(ellipse 85% 42% at 50% -6%, var(--zx-bg-tint, rgba(255, 255, 255, 0.06)), transparent 68%),
+    radial-gradient(circle at 90% 24%, color-mix(in srgb, var(--zx-mobile-accent) 7%, transparent), transparent 44%);
+  background-size: auto;
+  mask-image: none;
+  -webkit-mask-image: none;
+}
+
+/* Soft bottom fade behind floating dock */
+html:not([data-bento-style="sharp"]) .zenix-mobile::after {
+  content: "";
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: calc(var(--zx-mobile-dock-top) + 14px);
+  z-index: 20;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    var(--craft-bg) 0%,
+    color-mix(in srgb, var(--craft-bg) 82%, transparent) 46%,
+    transparent 100%
+  );
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile.page-space::after,
+html[data-has-custom-bg="1"]:not([data-bento-style="sharp"]) .zenix-mobile::after {
+  background: linear-gradient(
+    to top,
+    rgba(9, 10, 13, 0.72) 0%,
+    rgba(9, 10, 13, 0.28) 54%,
+    transparent 100%
+  );
+}
+
+html[data-has-custom-bg="1"][data-theme="light"]:not([data-bento-style="sharp"]) .zenix-mobile::after {
+  background: linear-gradient(
+    to top,
+    rgba(245, 245, 247, 0.78) 0%,
+    rgba(245, 245, 247, 0.3) 54%,
+    transparent 100%
+  );
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile.page-space::after {
+  display: none;
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-backdrop {
+  background: var(--craft-bg);
+  background-image:
+    radial-gradient(ellipse 90% 45% at 50% -10%, var(--zx-bg-tint, rgba(255, 255, 255, 0.05)), transparent 66%);
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-backdrop::after {
+  background: linear-gradient(180deg, rgba(9, 10, 13, 0.3) 0%, rgba(9, 10, 13, 0.5) 48%, var(--craft-bg) 100%);
+}
+
+html[data-theme="light"]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-backdrop::after {
+  background: linear-gradient(180deg, rgba(245, 245, 247, 0.35) 0%, rgba(245, 245, 247, 0.68) 52%, var(--craft-bg) 100%);
+}
+
+/* ---------- Header: clean monochrome calm ---------- */
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-header {
+  border-bottom: 1px solid var(--craft-border-soft);
+  background: color-mix(in srgb, var(--craft-bg) 88%, transparent);
+  box-shadow: none;
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-header::after {
+  display: none;
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-header .brand,
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-header .brand {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 2px !important;
+  font-size: clamp(23px, 6.2vw, 27px);
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  color: var(--craft-text);
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-header .brand span {
+  color: var(--zx-mobile-accent-strong);
+  text-shadow: none;
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-header > div {
+  gap: 8px;
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-header > div > button,
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-header > div > button {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  border: 1px solid var(--craft-border) !important;
+  border-radius: 50% !important;
+  background: var(--craft-surface-1) !important;
+  color: var(--craft-text);
+  box-shadow: var(--craft-highlight) !important;
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-header > div > button:active {
+  transform: scale(0.94);
+  background: var(--craft-surface-2) !important;
+}
+
+/* ---------- Buttons: crisp monochrome or dynamic tinted contrast ---------- */
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-button,
+html.zenix-unified-ui[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile button[data-appearance-action] {
+  border: 1px solid var(--craft-border);
+  border-radius: var(--craft-radius-md);
+  box-shadow: var(--craft-highlight);
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease, border-color 140ms ease;
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-button:active:not(:disabled) {
+  transform: scale(0.97);
+  translate: none;
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-button--primary,
+html:not([data-bento-style="sharp"]) .zenix-mobile .pill {
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: var(--zx-mobile-accent) !important;
+  color: var(--zx-mobile-on-accent) !important;
+  box-shadow:
+    0 8px 22px color-mix(in srgb, var(--zx-mobile-accent) 22%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+  font-weight: 660;
+}
+
+/* ---------- Home Hero: calm editorial monochrome/adaptive card ---------- */
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-home-hero,
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-home-hero {
+  padding: 18px 18px 16px;
+  gap: 10px 12px;
+  border: 1px solid var(--craft-border) !important;
+  border-radius: var(--craft-radius-xl) !important;
+  background:
+    radial-gradient(ellipse 72% 72% at 86% 26%, var(--zx-bg-tint, rgba(255, 255, 255, 0.06)), transparent 68%),
+    linear-gradient(162deg, var(--craft-surface-2) 0%, var(--craft-surface-1) 100%) !important;
+  box-shadow: var(--craft-shadow-card) !important;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-home-hero::before,
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-home-hero::after,
+html:not([data-bento-style="sharp"]) .zenix-mobile .home-grid-corner {
+  display: none !important;
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-home-hero .home-entry-actions,
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-home-hero .home-entry-actions {
+  grid-column: 1 / -1;
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  width: 100%;
+  margin-top: 6px;
+  gap: 10px;
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .home-entry-actions > button,
+html:not([data-bento-style="sharp"]) .zenix-mobile .home-entry-actions > button {
+  min-height: 46px;
+  padding: 10px 12px;
+  border-radius: 15px !important;
+  font-size: 13px;
+  font-weight: 660;
+  letter-spacing: -0.01em;
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .home-entry-actions > button:first-child,
+html:not([data-bento-style="sharp"]) .zenix-mobile .home-entry-actions > button:first-child {
+  border: 1px solid var(--craft-border-strong) !important;
+  background: var(--craft-surface-3) !important;
+  color: var(--craft-text) !important;
+  box-shadow: var(--craft-highlight) !important;
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .home-entry-actions > button:last-child,
+html:not([data-bento-style="sharp"]) .zenix-mobile .home-entry-actions > button:last-child {
+  border: 0 !important;
+  background: var(--zx-mobile-accent) !important;
+  color: var(--zx-mobile-on-accent) !important;
+  box-shadow:
+    0 8px 20px color-mix(in srgb, var(--zx-mobile-accent) 22%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2) !important;
+}
+
+/* ---------- Home Collections, Recent & Tools ---------- */
+html:not([data-bento-style="sharp"]) .zenix-mobile .home-collections {
+  gap: 10px;
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .collection-card,
+html:not([data-bento-style="sharp"]) .zenix-mobile .collection-card {
+  border: 1px solid var(--craft-border) !important;
+  border-radius: var(--craft-radius-lg) !important;
+  background: var(--craft-surface-1) !important;
+  box-shadow: var(--craft-shadow-card) !important;
+  padding: 15px 16px;
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .collection-card::after,
+html:not([data-bento-style="sharp"]) .zenix-mobile .home-tools::after,
+html:not([data-bento-style="sharp"]) .zenix-mobile .source-card::before {
+  display: none;
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .collection-card > svg {
+  width: 22px;
+  height: 22px;
+  color: var(--zx-mobile-accent-strong);
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .collection-card > span {
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--craft-text);
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .collection-card > small {
+  font-size: 11.5px;
+  color: var(--craft-text-2);
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .home-recent,
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .home-tools,
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .source-import,
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .source-card,
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .settings-card,
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-settings-advanced,
+html:not([data-bento-style="sharp"]) .zenix-mobile .home-recent,
+html:not([data-bento-style="sharp"]) .zenix-mobile .home-tools,
+html:not([data-bento-style="sharp"]) .zenix-mobile .source-import,
+html:not([data-bento-style="sharp"]) .zenix-mobile .source-card,
+html:not([data-bento-style="sharp"]) .zenix-mobile .settings-card,
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-settings-advanced {
+  border: 1px solid var(--craft-border) !important;
+  border-radius: var(--craft-radius-xl) !important;
+  background: var(--craft-surface-1) !important;
+  box-shadow: var(--craft-shadow-card) !important;
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .home-section-title span,
+html:not([data-bento-style="sharp"]) .zenix-mobile .home-tools-heading > div > span,
+html:not([data-bento-style="sharp"]) .zenix-mobile .section-heading span {
+  color: var(--craft-text-3);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .home-section-title h2,
+html:not([data-bento-style="sharp"]) .zenix-mobile .home-tools-heading h2 {
+  color: var(--craft-text);
+  text-shadow: none;
+  font-size: 18px;
+  font-weight: 740;
+  letter-spacing: -0.025em;
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .home-recent .recent-strip .mobile-art {
+  border-radius: 16px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .home-tool-card,
+html:not([data-bento-style="sharp"]) .zenix-mobile .home-tool-card {
+  border: 1px solid var(--craft-border-soft) !important;
+  border-radius: 18px !important;
+  background: var(--craft-surface-2) !important;
+  box-shadow: var(--craft-highlight) !important;
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .home-tool-card--pk,
+html:not([data-bento-style="sharp"]) .zenix-mobile .home-tool-card--pk {
+  border: 0 !important;
+  background: var(--zx-mobile-accent) !important;
+  color: var(--zx-mobile-on-accent) !important;
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--zx-mobile-accent) 22%, transparent) !important;
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .home-tool-card--pk > svg,
+html:not([data-bento-style="sharp"]) .zenix-mobile .home-tool-card--pk > small {
+  color: color-mix(in srgb, var(--zx-mobile-on-accent) 78%, transparent);
+}
+
+/* ---------- Unified Floating Bottom Dock (Mini Player + Nav Island) ---------- */
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-mini,
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-mini {
+  right: 14px;
+  left: 14px;
+  padding: 8px 10px 10px;
+  gap: 8px;
+  border: 1px solid var(--craft-border-strong) !important;
+  border-radius: 22px !important;
+  background: var(--craft-mini) !important;
+  box-shadow: var(--craft-shadow-float) !important;
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-mini .mini-info,
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-mini .mini-info {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  border-radius: 14px;
+  gap: 10px;
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .mini-info .mobile-art {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.34);
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .mini-info strong {
+  font-size: 13.5px;
+  font-weight: 680;
+  letter-spacing: -0.015em;
+  color: var(--craft-text);
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .mini-info small {
+  font-size: 11px;
+  color: var(--craft-text-2);
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-mini > button:not(.mini-info),
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-mini > button:not(.mini-info) {
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: transparent;
+  box-shadow: none !important;
+  color: var(--craft-text-2);
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-mini > button[aria-label="暂停"],
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-mini > button[aria-label="播放"],
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-mini > button[aria-label="暂停"],
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-mini > button[aria-label="播放"] {
+  background: var(--zx-mobile-accent) !important;
+  color: var(--zx-mobile-on-accent) !important;
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-mini .mobile-seek.compact {
+  right: 16px;
+  left: 16px;
+  bottom: 3px;
+}
+
+/* Unified Floating Nav Capsule */
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-nav,
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-nav {
+  right: 14px;
+  left: 14px;
+  padding: 5px 6px;
+  border: 1px solid var(--craft-border-strong) !important;
+  border-radius: 26px !important;
+  background: var(--craft-dock) !important;
+  box-shadow: var(--craft-shadow-float) !important;
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-nav > button,
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-nav > button {
+  border: 0 !important;
+  border-radius: 20px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--craft-text-3);
+  font-size: 11px;
+  font-weight: 560;
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-nav > button.selected,
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-nav > button[aria-current="page"],
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-nav > button.selected {
+  color: var(--craft-text) !important;
+  font-weight: 660;
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-nav > button.selected svg,
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-nav > button.selected svg {
+  color: var(--zx-mobile-accent-strong);
+  filter: none;
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-nav-selection,
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-nav-selection {
+  border: 0 !important;
+  border-radius: 20px !important;
+  background: color-mix(in srgb, var(--zx-mobile-accent) 13%, var(--craft-surface-3)) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* ---------- Lists, Sheets, Search & Settings ---------- */
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-overlay {
+  background: var(--craft-overlay-scrim) !important;
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-sheet,
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-sheet {
+  padding: 0 !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  border: 1px solid var(--craft-border-strong) !important;
+  border-bottom: 0 !important;
+  border-radius: 28px 28px 0 0 !important;
+  background: var(--craft-modal-bg) !important;
+  box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.55) !important;
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-sheet::before {
+  display: none !important;
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-sheet-head,
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-sheet-head {
+  background: var(--craft-modal-bg) !important;
+  border-bottom-color: var(--craft-modal-card-border);
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-sheet-grab {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+html[data-theme="light"]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-sheet-grab {
+  background: rgba(15, 23, 42, 0.2);
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .sheet-close,
+html:not([data-bento-style="sharp"]) .zenix-mobile .sheet-close {
+  border: 1px solid var(--craft-modal-card-border) !important;
+  border-radius: 50% !important;
+  background: var(--craft-modal-card) !important;
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-search,
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-search {
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  border: 1px solid var(--craft-border-strong) !important;
+  border-radius: 24px !important;
+  background: var(--craft-modal-bg) !important;
+  box-shadow: var(--craft-shadow-float) !important;
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-search form {
+  border: 1px solid var(--craft-modal-card-border);
+  border-radius: 16px;
+  background: var(--craft-modal-card);
+}
+
+html.zenix-unified-ui:not([data-bento-style="sharp"]) .zenix-mobile .mobile-search input,
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-search input {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-search .source-chips > button:not(.selected) {
+  border-color: var(--craft-modal-card-border);
+  background: var(--craft-modal-card);
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .swipe-track-shell {
+  border-radius: 16px;
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .swipe-track-underlay {
+  border-radius: 16px;
+  pointer-events: none;
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .swipe-track-row {
+  position: relative;
+  z-index: 1;
+  border: 1px solid var(--craft-modal-card-border);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--craft-modal-card) 100%, #151822);
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .list-row {
+  border-bottom: 1px solid var(--craft-border-soft);
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .list-row > .mobile-art,
+html:not([data-bento-style="sharp"]) .zenix-mobile .list-row > button > .mobile-art {
+  border-radius: 12px;
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-settings .listening-settings-tabs button,
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-settings .listening-settings-tabs button {
+  border: 1px solid var(--craft-border) !important;
+  border-radius: 14px !important;
+  background: var(--craft-surface-1) !important;
+  color: var(--craft-text-2);
+  box-shadow: none !important;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-settings .listening-settings-tabs button::after {
+  display: none;
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-settings .listening-settings-tabs button.is-active,
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-settings .listening-settings-tabs button.is-active {
+  border-color: color-mix(in srgb, var(--zx-mobile-accent) 40%, transparent) !important;
+  background: color-mix(in srgb, var(--zx-mobile-accent) 14%, var(--craft-surface-2)) !important;
+  color: var(--craft-text) !important;
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-settings-search {
+  border: 1px solid var(--craft-border);
+  border-radius: 16px;
+  background: var(--craft-surface-1);
+}
+
+/* Full Player tactile polish */
+html:not([data-bento-style="sharp"]) .zenix-mobile .full-song > .mobile-art {
+  border-radius: 22px;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.56);
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .transport > button,
+html:not([data-bento-style="sharp"]) .zenix-mobile .transport > button {
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .transport .primary-play,
+html:not([data-bento-style="sharp"]) .zenix-mobile .transport .primary-play {
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: var(--zx-mobile-accent) !important;
+  color: var(--zx-mobile-on-accent) !important;
+  box-shadow: 0 12px 28px color-mix(in srgb, var(--zx-mobile-accent) 28%, transparent) !important;
+}
+
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .queue-open,
+html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .floating-lyric-toggle,
+html:not([data-bento-style="sharp"]) .zenix-mobile .queue-open,
+html:not([data-bento-style="sharp"]) .zenix-mobile .floating-lyric-toggle {
+  border: 1px solid var(--craft-border) !important;
+  border-radius: 999px !important;
+  background: var(--craft-surface-2) !important;
+  box-shadow: none !important;
+}
+
+/* Sticker space cards & FABs follow monochrome / dynamic tone cleanly */
+html:not([data-bento-style="sharp"]) .zenix-mobile .space-sticker,
+html:not([data-bento-style="sharp"]) .zenix-mobile .space-poster {
+  border-radius: 22px;
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .space-sticker.is-expanded .sticker-toolbar {
+  border: 1px solid var(--craft-border);
+  border-radius: 18px;
+  background: rgba(14, 16, 22, 0.86);
+}
+
+html[data-bento-style][data-button-style]:not([data-bento-style="sharp"]) .zenix-mobile .space-sticker .sticker-play-fab,
+html:not([data-bento-style="sharp"]) .zenix-mobile .space-sticker .sticker-play-fab {
+  background: var(--zx-mobile-accent) !important;
+  color: var(--zx-mobile-on-accent) !important;
+  border-color: color-mix(in srgb, var(--zx-mobile-accent) 70%, transparent) !important;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45) !important;
+}
+
+/* ---------- Background & Adaptive Tone Panel ---------- */
+.bg-tone-card {
+  display: grid;
+  gap: 14px;
+}
+
+.bg-tone-section {
+  display: grid;
+  gap: 8px;
+}
+
+.bg-tone-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--craft-text-2, var(--zx-text-secondary));
+}
+
+.bg-tone-modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.bg-tone-mode-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  min-height: 58px;
+  padding: 10px 10px;
+  border: 1px solid var(--craft-border, var(--zx-border)) !important;
+  border-radius: 14px !important;
+  background: var(--craft-surface-2, var(--zx-surface)) !important;
+  color: var(--craft-text-2, var(--zx-text-secondary)) !important;
+  text-align: left;
+  box-shadow: none !important;
+}
+
+.bg-tone-mode-btn strong {
+  font-size: 13px;
+  font-weight: 680;
+  color: var(--craft-text, var(--zx-text));
+}
+
+.bg-tone-mode-btn small {
+  font-size: 10px;
+  line-height: 1.3;
+  color: var(--craft-text-3, var(--zx-text-secondary));
+}
+
+.bg-tone-mode-btn.is-active {
+  border-color: var(--zx-mobile-accent, var(--primary-500)) !important;
+  background: color-mix(in srgb, var(--zx-mobile-accent, var(--primary-500)) 14%, var(--craft-surface-2, var(--zx-surface))) !important;
+}
+
+.bg-tone-auto-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: var(--craft-surface-2, var(--zx-surface));
+  border: 1px solid var(--craft-border-soft, var(--zx-border));
+  font-size: 12px;
+  color: var(--craft-text-2, var(--zx-text-secondary));
+}
+
+.bg-tone-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  flex: none;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.bg-tone-custom-picker {
+  display: grid;
+  gap: 10px;
+}
+
+.bg-tone-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.bg-tone-swatch {
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  min-height: 34px !important;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  border: 2px solid transparent !important;
+  background: var(--swatch-color) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 3px 10px rgba(0, 0, 0, 0.25) !important;
+}
+
+.bg-tone-swatch.is-selected {
+  border-color: var(--craft-text, var(--zx-text)) !important;
+  transform: scale(1.1);
+}
+
+.bg-tone-color-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--craft-border, var(--zx-border));
+  background: var(--craft-surface-2, var(--zx-surface));
+  font-size: 12.5px;
+  color: var(--craft-text, var(--zx-text));
+}
+
+.bg-tone-color-input input[type="color"] {
+  margin-left: auto;
+  width: 32px;
+  height: 28px;
+  min-height: 28px !important;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.bg-tone-color-input code {
+  font-size: 11.5px;
+  color: var(--craft-text-2, var(--zx-text-secondary));
+  font-family: ui-monospace, Consolas, monospace;
+}
+
+/* Small-window preservation */
+@media (max-height: 620px) {
+  html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-mini {
+    border-radius: 18px !important;
+  }
+  html:not([data-bento-style="sharp"]) .zenix-mobile .mobile-nav {
+    border-radius: 20px !important;
+  }
+}
+
+/* Highest-specificity Wallpaper Window & Liquid Frosted Glass overrides */
+html[data-has-custom-bg="1"][data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-header,
+html[data-has-custom-bg="1"]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-header {
+  border-bottom-color: transparent !important;
+  background: linear-gradient(180deg, rgba(8, 10, 14, 0.42) 0%, rgba(8, 10, 14, 0) 100%) !important;
+}
+
+html[data-has-custom-bg="1"][data-theme="light"][data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-header,
+html[data-has-custom-bg="1"][data-theme="light"]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-header {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0) 100%) !important;
+}
+
+html[data-has-custom-bg="1"][data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-home-hero,
+html[data-has-custom-bg="1"]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-home-hero {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  padding: 6px 2px 10px;
+}
+
+html[data-has-custom-bg="1"]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-header .brand {
+  text-shadow: 0 2px 16px rgba(0, 0, 0, 0.65);
+}
+
+html[data-has-custom-bg="1"][data-theme="light"]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-header .brand {
+  text-shadow: 0 1px 12px rgba(255, 255, 255, 0.78);
+}
+
+html[data-has-custom-bg="1"][data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .home-entry-actions > button:first-child,
+html[data-has-custom-bg="1"]:not([data-bento-style="sharp"]) .zenix-mobile .home-entry-actions > button:first-child {
+  background: var(--craft-surface-2) !important;
+  border-color: var(--craft-border-strong) !important;
+}
+
+html[data-has-custom-bg="1"][data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .home-entry-actions > button:last-child,
+html[data-has-custom-bg="1"]:not([data-bento-style="sharp"]) .zenix-mobile .home-entry-actions > button:last-child {
+  background: color-mix(in srgb, var(--zx-mobile-accent) 84%, transparent) !important;
+}
+
+html[data-has-custom-bg="1"]:not([data-bento-style="sharp"]) .zenix-mobile:not(.page-space) :where(
+  .mobile-header > div > button,
+  .home-entry-actions > button,
+  .home-metrics > button,
+  .collection-card,
+  .home-recent,
+  .home-tools,
+  .source-import,
+  .source-card,
+  .settings-card,
+  .mobile-settings-advanced,
+  .mobile-mini,
+  .mobile-nav
+) {
+  backdrop-filter: blur(var(--craft-blur, 14px)) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(var(--craft-blur, 14px)) saturate(145%) !important;
+}
+
+/* Keep Settings & Sources headings and controls legible over bright custom wallpapers */
+html[data-has-custom-bg="1"]:not([data-bento-style="sharp"]) .zenix-mobile :is(
+  .mobile-settings > .section-heading,
+  .page-sources .section-heading,
+  .page-sources .mobile-content > section > .muted
+) {
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.72);
+}
+
+html[data-has-custom-bg="1"][data-theme="light"]:not([data-bento-style="sharp"]) .zenix-mobile :is(
+  .mobile-settings > .section-heading,
+  .page-sources .section-heading,
+  .page-sources .mobile-content > section > .muted
+) {
+  text-shadow: 0 1px 10px rgba(255, 255, 255, 0.85);
+}
+
+html[data-has-custom-bg="1"]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-settings-search,
+html[data-has-custom-bg="1"][data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-settings .listening-settings-tabs button:not(.is-active),
+html[data-has-custom-bg="1"]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-settings .listening-settings-tabs button:not(.is-active) {
+  background: rgba(16, 18, 26, 0.68) !important;
+}
+
+html[data-has-custom-bg="1"][data-theme="light"]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-settings-search,
+html[data-has-custom-bg="1"][data-theme="light"][data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-settings .listening-settings-tabs button:not(.is-active),
+html[data-has-custom-bg="1"][data-theme="light"]:not([data-bento-style="sharp"]) .zenix-mobile .mobile-settings .listening-settings-tabs button:not(.is-active) {
+  background: rgba(255, 255, 255, 0.78) !important;
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .source-preset-row button.pill {
+  min-height: 40px;
+  min-width: 64px;
+  padding: 8px 16px;
+  font-size: 13px;
+}
+
+/* Listening and first-use actions share one compact hero, including sharp mode. */
+html .zenix-mobile .mobile-home-dashboard {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  & > * { min-width: 0; }
+  & .mobile-home-hero {
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: clamp(12px, 4vw, 20px);
+  }
+  & .home-first-title {
+    font-size: 21px;
+    margin: 0 0 4px;
+    line-height: 1.35;
+  }
+  & .home-resume {
+    display: grid;
+    align-items: center;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: clamp(8px, 3vw, 16px);
+    min-width: 0;
+    & .mobile-art {
+      width: clamp(60px, 19vw, 90px);
+      height: auto;
+      aspect-ratio: 1;
+      border-radius: 18px;
+      object-fit: cover;
+    }
+    & small { font-size: 12px; color: var(--zx-text-secondary); }
+    & :is(h1, p) {
+      margin: 3px 0 0;
+      line-height: 1.32;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    & h1 { font-size: clamp(17px, 5vw, 24px); }
+    & p { font-size: 13px; color: var(--zx-text-secondary); }
+    & .home-play {
+      width: 46px;
+      height: 46px;
+      min-width: 46px;
+      border-radius: 50% !important;
+      padding: 0;
+    }
+  }
+  & .home-row, & .home-entry-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+    gap: 8px;
+  }
+  & :is(.home-row,.home-entry-actions) > button, & .home-collections > button {
+    grid-column: auto;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 7px 4px;
+    font-size: clamp(12px, 3.4vw, 14px);
+    gap: 5px;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    & svg { width: 17px; height: 17px; }
+  }
+  & .home-collections {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-rows: auto;
+    gap: 4px;
+    & > button { flex-direction: column; color: var(--zx-text); }
+    & svg { width: 20px; height: 20px; }
+  }
+  & :is(.home-recent, .home-tools) { padding: 10px 14px 14px; }
+  & .home-section-title { margin: 0 0 8px; }
+  & .home-section-title button { min-height: 44px; min-width: 44px; }
+  & .home-tool-card {
+    display: flex;
+    grid-column: auto;
+    padding: 9px 5px;
+    gap: 7px;
+    min-height: 48px;
+    align-items: center;
+    justify-content: center;
+    & span { font-size: 13px; }
+    & svg { width: 18px; height: 18px; }
+    &:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  }
+}
+html[data-has-custom-bg="1"] .zenix-mobile .mobile-home-dashboard :is(.home-resume,.home-first-title,.home-collections) {
+  text-shadow: 0 1px 7px var(--zx-bg);
+}
+@media (max-width: 339px) {
+  html[data-bento-style] .zenix-mobile .mobile-home-dashboard .mobile-home-hero .home-entry-actions,
+  html .zenix-mobile .mobile-home-dashboard .mobile-home-hero .home-entry-actions {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
+/* Keep the scrollable home clear of the walking companion and fixed dock. */
+.zenix-mobile.page-home .mobile-content[data-page="home"] {
+  --home-ground: var(--zx-mobile-mini-bottom);
+  --home-figure: 0px;
+  max-height: calc(var(--visible-height, 100dvh) - var(--zx-mobile-header-height) - var(--home-ground) - var(--home-figure));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  padding-bottom: 16px;
+  scroll-padding-block: 16px;
+  mask-image: linear-gradient(#000 calc(100% - 14px), transparent);
+}
+.zenix-mobile.page-home:has(.mobile-mini) .mobile-content[data-page="home"] {
+  --home-ground: var(--zx-mobile-dock-top);
+}
+body:has(.assistant-corner-layer:not([hidden])) .zenix-mobile.page-home .mobile-content[data-page="home"] {
+  --home-figure: clamp(128px, 40vw, 152px);
+}
+.zenix-mobile .mobile-home-dashboard .recent-strip {
+  padding: 0;
+  gap: 10px;
+  & button { min-width: 0; width: 100%; flex: 0 0 min(84px, calc((100% - 20px) / 3)); padding: 0; }
+  & .mobile-art { width: 100%; height: auto; aspect-ratio: 1; }
+  & :is(strong, small) { display: block; max-width: 100%; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+}
+.zenix-mobile .mobile-home-dashboard .home-resume h1 { color: var(--zx-text) !important; text-shadow: none; }
+@media (max-height: 480px) {
+  .zenix-mobile.page-home .mobile-content[data-page="home"] { min-height: 110px; }
+}
+
+html .zenix-mobile .mobile-home-dashboard .home-tools {
+  padding-block: 6px 10px;
+  & .home-tools-grid { gap: 6px; }
+  & .home-tool-card { min-height: 44px; }
+  & .home-tools-heading { margin-bottom: 4px; }
+}
+
+.zenix-mobile .mobile-source-status .source-status-actions > button {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.zenix-mobile .mini-info:has([data-loading-hidden]) { position: relative; }
+.zenix-mobile .mini-info [data-loading-hidden] {
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  translate: 0 -50%;
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  padding: 5px;
+  border-radius: 50%;
+  background: var(--zx-mobile-fill, #151821);
+  color: var(--primary-400, currentColor);
+}
+@keyframes loading-recall-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-ui-motion=reduced],[data-appearance-motion=reduced])
+  :is(.mini-info [data-loading-hidden], .m-island-anchor[data-reduced=false] .m-island-recall svg) {
+    animation: loading-recall-turn 1.2s linear infinite;
+  }
+}
+
+/* Keep the center of the mosaic and the transport row free on recall. */
+body .zenix-mobile.page-space:not(.zenix-mobile--island) > .mobile-source-status:not(.phase-failed) {
+  top: calc(var(--zx-safe-top) + 134px);
+  bottom: auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 8px 10px;
+  gap: 6px;
+  & > .spin, & .source-status-copy > small { display: none; }
+  & .source-status-actions { gap: 5px; }
+  & .source-status-actions > button { padding-inline: 8px; }
+  &:has(details[open]) .source-status-copy { grid-column: 1 / -1; }
+}
