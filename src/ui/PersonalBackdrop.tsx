@@ -1,3 +1,4 @@
+import {useFramedMedia} from '../features/themes/useFramedMedia';
 import { memo, useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { useDocumentVisible } from '../core/useDocumentVisible';
 import type { AppearanceBackground } from '../core/types';
@@ -82,6 +83,7 @@ function PersonalBackdrop({ background, scene }: PersonalBackdropProps) {
     return () => window.clearInterval(timer);
   }, [visible, background?.kind, background?.url]);
 
+  const framed = useFramedMedia(failed ? null : background?.url);
   if (!background || failed) return null;
   const brightPenalty = Math.max(0, tone.brightness - .3) * .68;
   const contrastPenalty = Math.max(0, tone.contrast - .24) * .3;
@@ -95,8 +97,8 @@ function PersonalBackdrop({ background, scene }: PersonalBackdropProps) {
 
   return <div className={`zenix-personal-backdrop zenix-personal-backdrop--${scene}`} style={style} hidden={!visible} aria-hidden="true">
     {background.kind === 'video'
-      ? <video key={background.url} ref={mediaRef as RefObject<HTMLVideoElement>} className="zenix-personal-media" src={background.url} crossOrigin="anonymous" autoPlay={visible} muted loop playsInline preload="metadata" onLoadedData={updateTone} onError={() => setFailed(true)} />
-      : <img key={background.url} ref={mediaRef as RefObject<HTMLImageElement>} className="zenix-personal-media" src={background.url} crossOrigin="anonymous" alt="" onLoad={updateTone} onError={() => setFailed(true)} />}
+      ? <video {...framed} key={background.url} ref={mediaRef as RefObject<HTMLVideoElement>} className="zenix-personal-media" src={background.url} crossOrigin="anonymous" autoPlay={visible} muted loop playsInline preload="metadata" onLoadedData={updateTone} onError={() => setFailed(true)} />
+      : <img {...framed} key={background.url} ref={mediaRef as RefObject<HTMLImageElement>} className="zenix-personal-media" src={background.url} crossOrigin="anonymous" alt="" onLoad={updateTone} onError={() => setFailed(true)} />}
     <div className="zenix-personal-veil" />
   </div>;
 }

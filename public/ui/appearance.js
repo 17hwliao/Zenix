@@ -3,7 +3,28 @@ import {CARD_FRAME, frameVars} from './nine-slice.js';
 export const appearanceKey = 'zenix.ui-appearance.v1';
 export const styles = ['default', 'glass', 'neon', 'paper', 'sharp'];
 export const accents = ['cyan', 'red', 'orange', 'blue', 'purple', 'green'];
-export const defaults = Object.freeze({version: 1, mode: 'dark', style: 'neon', accent: 'red', frame: true, button: 'blog', buttonFrame: false, radius: 10, stroke: 1, depth: 2, height: 40, motion: true});
+export const fonts = ['system', 'sans', 'serif', 'wenkai', 'smiley', 'xiaowei', 'rounded', 'kaiti', 'fangsong', 'mono', 'custom'];
+export const bundledFonts = Object.freeze({
+  wenkai: Object.freeze({family: 'ZenixWenKai', file: 'LXGWWenKaiLite-Regular.woff2'}),
+  smiley: Object.freeze({family: 'ZenixSmileySans', file: 'SmileySans-Oblique.woff2'}),
+  xiaowei: Object.freeze({family: 'ZenixXiaoWei', file: 'ZCOOLXiaoWei-Regular.woff2'}),
+  rounded: Object.freeze({family: 'ZenixKuaiLe', file: 'ZCOOLKuaiLe-Regular.woff2'}),
+  mono: Object.freeze({family: 'ZenixJetBrainsMono', file: 'JetBrainsMono-Regular.woff2'}),
+});
+export const fontStacks = Object.freeze({
+  system: "system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+  sans: "'Noto Sans SC', 'HarmonyOS Sans SC', 'MiSans', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif",
+  serif: "'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif",
+  wenkai: "'ZenixWenKai', 'LXGW WenKai Lite', 'LXGW WenKai', 'Kaiti SC', 'STKaiti', serif",
+  smiley: "'ZenixSmileySans', 'Smiley Sans', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif",
+  xiaowei: "'ZenixXiaoWei', 'ZCOOL XiaoWei', 'Songti SC', 'STSong', serif",
+  rounded: "'ZenixKuaiLe', 'ZCOOL KuaiLe', ui-rounded, 'Hiragino Maru Gothic ProN', 'Yuanti SC', 'YouYuan', 'PingFang SC', system-ui, sans-serif",
+  kaiti: "'Kaiti SC', 'STKaiti', 'KaiTi', 'BiauKai', 'ZenixWenKai', serif",
+  fangsong: "'FangSong', 'STFangsong', 'FZFangSong-Z02S', 'ZenixXiaoWei', 'Noto Serif SC', serif",
+  mono: "'ZenixJetBrainsMono', 'JetBrains Mono', 'Cascadia Code', ui-monospace, 'Noto Sans Mono CJK SC', Consolas, monospace",
+  custom: "'ZenixCustomFont', system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+});
+export const defaults = Object.freeze({version: 1, mode: 'dark', style: 'neon', accent: 'red', font: 'system', frame: true, button: 'blog', buttonFrame: false, radius: 10, stroke: 1, depth: 2, height: 40, motion: true});
 // Legacy button fields remain readable so existing preference files stay valid.
 // Product-facing presets derive their presentation from the selected style.
 export const styleProfiles = Object.freeze({
@@ -16,7 +37,7 @@ export const styleProfiles = Object.freeze({
 export function parseAppearance(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || value.version !== 1) throw Error('外观设置格式无效');
   const next = {...defaults, ...value};
-  for (const [key, allowed] of Object.entries({mode: ['dark','light','system'], style: styles, accent: accents, button: ['blog','solid','outline','pixel']})) {
+  for (const [key, allowed] of Object.entries({mode: ['dark','light','system'], style: styles, accent: accents, font: fonts, button: ['blog','solid','outline','pixel']})) {
     if (!allowed.includes(next[key])) throw Error('外观设置包含无法识别的选项');
   }
   for (const [key, min, max] of [['radius',0,24],['stroke',1,3],['depth',0,8],['height',36,52]]) {
@@ -39,6 +60,8 @@ export function saveAppearance(value, {reset = false, storage = localStorage} = 
 export function applyAppearance(root, value, darkSystem = false) {
   const current = parseAppearance(value);
   const profile = styleProfiles[current.style];
+  root.dataset.fontStyle = current.font;
+  root.style.setProperty('--zx-font-sans', fontStacks[current.font] || fontStacks.system);
   Object.assign(root.dataset, {theme: current.mode === 'system' ? darkSystem ? 'dark' : 'light' : current.mode, bentoStyle: current.style, bentoAccent: current.accent, bentoBorder: profile.frame ? 'custom' : 'normal', buttonStyle: profile.button, buttonFrame: profile.buttonFrame ? 'custom' : 'normal', appearanceMotion: current.motion ? 'full' : 'reduced'});
   const vars = {...CARD_FRAME, ...frameVars('bt', {cornerSize: 10 + profile.radius * .5, borderWidth: 3 + profile.stroke * 3})};
   for (const name of ['radius','stroke','depth','height']) vars['--zx-button-'+name] = profile[name] + 'px';
@@ -53,7 +76,7 @@ export function installAppearance(doc = document, options = {}) {
   if (!owner) {
     const root = doc.documentElement, view = doc.defaultView;
     const media = view.matchMedia('(prefers-color-scheme: dark)');
-    const names = ['theme','bentoStyle','bentoAccent','bentoBorder','buttonStyle','buttonFrame','appearanceMotion'];
+    const names = ['theme','fontStyle','bentoStyle','bentoAccent','bentoBorder','buttonStyle','buttonFrame','appearanceMotion'];
     const previous = names.map(key => [key,root.dataset[key]]);
     const oldStyle = new Map();
     const update = () => {
@@ -61,7 +84,7 @@ export function installAppearance(doc = document, options = {}) {
       applyAppearance(root, settings.value, media.matches);
     };
     // Preserve only the inline properties this owner changes.
-    for (const key of [...Object.keys(CARD_FRAME),...Object.keys(frameVars('bt')), ...['radius','stroke','depth','height'].map(k=>'--zx-button-'+k)]) oldStyle.set(key,root.style.getPropertyValue(key));
+    for (const key of ['--zx-font-sans',...Object.keys(CARD_FRAME),...Object.keys(frameVars('bt')), ...['radius','stroke','depth','height'].map(k=>'--zx-button-'+k)]) oldStyle.set(key,root.style.getPropertyValue(key));
     const storage = event => {if (event.key === appearanceKey || event.key === null) update();};
     const structural = 'nav button,[role=switch],[role=tab],[data-style-option],[data-destination],.yz-switch,.toggle,.zenix-desktop-track,.zenix-desktop-playlist-open,.zenix-desktop-playlist-play,.zenix-manager-track,.zenix-local-track,.zenix-desktop-brand,.assistant-corner-character,.assistant-hold-voice,.zx-style-quick button,.zenix-style-settings button:not(.zx-button-sample),.yz-window-controls button,.yz-track-actions-menu button,.zenix-select-menu button,.zenix-chat-history-list button,.zenix-workspace-breadcrumb button,.yz-playerbar button,.mobile-mini button,.mobile-nav button,.mobile-lyrics button,.yz-lattice-lyrics button,.space-sticker button,.space-poster,.mini-info,.full-song button';
     const ownedControls = new WeakSet();

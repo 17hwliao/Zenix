@@ -111,6 +111,7 @@ function subscribe(listener: () => void) {
 }
 
 const snapshot = () => current;
+export const readMobilePlaybackProgress = snapshot;
 const serverSnapshot = () => initial;
 
 /**

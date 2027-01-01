@@ -6,6 +6,8 @@ import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.net.Uri;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.media.AudioManager;
 import android.media.AudioDeviceInfo;
 import android.media.AudioDeviceCallback;
@@ -20,6 +22,7 @@ import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
 import androidx.media3.session.*;
+import com.google.common.util.concurrent.ListenableFuture;
 import org.json.*;
 import java.io.File;
 import java.util.*;
@@ -120,14 +123,66 @@ public final class PlaybackService extends MediaSessionService {
         });
         Intent intent=new Intent(this,MainActivity.class);intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent launch=PendingIntent.getActivity(this,0,intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        session=new MediaSession.Builder(this,new QueuePlayer(player)).setSessionActivity(launch).build();roaming=new RoamingController(runtime,this);runtime.attach(this);runtime.emit();
+        queuePlayer = new QueuePlayer(player);
+        session=new MediaSession.Builder(this,queuePlayer).setSessionActivity(launch).setCallback(new OverlayCallback()).build();
+        refreshOverlayAction();
+        roaming=new RoamingController(runtime,this);runtime.attach(this);runtime.emit();
         sleepEndsAt=runtime.store.readKeys("sleepEndsAt").optLong("sleepEndsAt");listenClock=SystemClock.elapsedRealtime();main.post(listeningTick);MusicWidget.updateAll(this);
         audioManager=(AudioManager)getSystemService(AUDIO_SERVICE);
         if(audioManager!=null)audioManager.registerAudioDeviceCallback(audioDeviceCallback,main);
     }
+    private QueuePlayer queuePlayer;
     private final class QueuePlayer extends ForwardingPlayer {
-        QueuePlayer(Player player){super(player);}
-        @Override public Player.Commands getAvailableCommands(){return super.getAvailableCommands().buildUpon().add(Player.COMMAND_SEEK_TO_NEXT).add(Player.COMMAND_SEEK_TO_PREVIOUS).add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM).add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM).build();}
+        private final Set<Player.Listener> observers = new LinkedHashSet<>();
+        QueuePlayer(Player delegate) {
+            super(delegate);
+            // If stream tags arrive after the cover, re-publish the queue metadata last.
+            delegate.addListener(new Player.Listener() {
+                @Override public void onMediaMetadataChanged(MediaMetadata metadata) {
+                    if (currentArtBytes != null && !Arrays.equals(metadata.artworkData, currentArtBytes)) {
+                        main.post(QueuePlayer.this::publishMetadata);
+                    }
+                }
+            });
+        }
+        @Override public Player.Commands getAvailableCommands() {
+            return super.getAvailableCommands().buildUpon()
+                .add(Player.COMMAND_PLAY_PAUSE).add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+                .add(Player.COMMAND_SEEK_TO_NEXT).add(Player.COMMAND_SEEK_TO_PREVIOUS)
+                .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM).add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                .add(Player.COMMAND_GET_CURRENT_MEDIA_ITEM).add(Player.COMMAND_GET_METADATA).build();
+        }
+        @Override public void addListener(Player.Listener listener) {
+            if (observers.add(listener)) super.addListener(listener);
+        }
+        @Override public void removeListener(Player.Listener listener) {
+            observers.remove(listener);
+            super.removeListener(listener);
+        }
+        @Override public MediaMetadata getMediaMetadata() {
+            return track == null ? super.getMediaMetadata() : notificationMetadata();
+        }
+        @Override public MediaMetadata getPlaylistMetadata() {
+            return track == null ? super.getPlaylistMetadata() : notificationMetadata();
+        }
+        void publishMetadata() {
+            if (session == null || track == null) return;
+            MediaMetadata metadata = getMediaMetadata();
+            Player.Events events = new Player.Events(new FlagSet.Builder()
+                .add(Player.EVENT_MEDIA_METADATA_CHANGED).add(Player.EVENT_PLAYLIST_METADATA_CHANGED).build());
+            for (Player.Listener listener : new ArrayList<>(observers)) {
+                listener.onMediaMetadataChanged(metadata);
+                listener.onPlaylistMetadataChanged(metadata);
+                listener.onEvents(this, events);
+            }
+        }
+        @Override public void seekTo(long positionMs) { seek(positionMs / 1000.0); }
+        @Override public void seekTo(int item, long positionMs) {
+            if (item == 0) seekTo(positionMs);
+        }
+        @Override public void setPlayWhenReady(boolean ready) {
+            if (ready != wanted) { if (ready) play(); else pause(); }
+        }
         @Override public boolean isCommandAvailable(int command){return getAvailableCommands().contains(command);}
         @Override public void seekToNext(){advance(1);}
         @Override public void seekToNextMediaItem(){advance(1);}
@@ -146,7 +201,148 @@ public final class PlaybackService extends MediaSessionService {
     }
     JSONObject cacheStats(){return Json.obj("usedBytes",cache==null?0:cache.getCacheSpace(),"limitMiB",runtime.store.integer("cacheLimitMiB",512),"enabled",cacheEnabled,"metadataBytes",runtime.sources.metadataBytes(),"metadataLimitMiB",runtime.sources.metadataLimit()/1024/1024);}
     JSONObject progress(){long duration=player.getDuration();return Json.obj("trackId",track==null?"":track.optString("id"),"queueIndex",track==null?-1:index,"selectionRevision",generation,"recordingIdentity",track==null?"":recordingIdentity(track),"playing",player.isPlaying(),"playWhenReady",wanted,"buffering",player.getPlaybackState()==Player.STATE_BUFFERING,"quality",quality,"cacheStatus",cacheStatus(),"position",player.getMediaItemCount()==0?resumePosition/1000.0:player.getCurrentPosition()/1000.0,"duration",duration>0?duration/1000.0:track==null?0:track.optDouble("duration"));}
-    void artwork(String id,String url){boolean currentChanged=track!=null&&track.optString("id").equals(id)&&!track.optString("coverUrl").equals(url),changed=currentChanged;for(int i=0;i<queue.length();i++){JSONObject song=queue.optJSONObject(i);if(song!=null&&song.optString("id").equals(id)&&!song.optString("coverUrl").equals(url)){Json.put(song,"coverUrl",url);changed=true;}}if(currentChanged){Json.put(track,"coverUrl",url);MediaItem item=player.getCurrentMediaItem();Uri art=url.startsWith("/")?Uri.fromFile(new File(url)):Uri.parse(url);if(item!=null)player.replaceMediaItem(0,item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setArtworkUri(art).build()).build());}if(changed)runtime.emit();}
+    JSONObject currentTrackCopy() { return track == null ? null : Json.copy(track); }
+
+    private String currentArtTrackId = "", currentArtSource = "";
+    private long artGeneration = -1;
+    private Uri currentArtUri;
+    private byte[] currentArtBytes;
+    private Bitmap currentArtBitmap;
+    private Future<?> artTask;
+    private static final int ART_LIMIT = 2 * 1024 * 1024;
+
+    private MediaMetadata notificationMetadata() {
+        MediaMetadata.Builder metadata = new MediaMetadata.Builder()
+            .setTitle(track.optString("title")).setDisplayTitle(track.optString("title"))
+            .setArtist(track.optString("artist")).setAlbumTitle(track.optString("album"))
+            .setAlbumArtist(track.optString("albumArtist", track.optString("artist")))
+            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).setIsPlayable(true).setIsBrowsable(false);
+        long duration = (long)(track.optDouble("duration", 0) * 1000);
+        if (duration > 0) metadata.setDurationMs(duration);
+        if (track.optString("id").equals(currentArtTrackId) && currentArtBytes != null) {
+            metadata.setArtworkUri(currentArtUri)
+                .setArtworkData(currentArtBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
+        }
+        return metadata.build();
+    }
+
+    private void clearSelection() {
+        track = null;
+        if (artTask != null) artTask.cancel(true);
+        artTask = null;
+        currentArtTrackId = currentArtSource = "";
+        currentArtBytes = null;
+        currentArtBitmap = null;
+        currentArtUri = null;
+        refreshOverlayAction();
+    }
+
+    private void prepareArtwork() {
+        String id = track.optString("id");
+        String source = track.optString("coverUrl");
+        if (source.isEmpty()) source = track.optString("coverHint");
+        if (id.equals(currentArtTrackId) && source.equals(currentArtSource)
+                && (currentArtBytes != null || artGeneration == generation && artTask != null)) return;
+        if (artTask != null) artTask.cancel(true);
+        currentArtTrackId = id;
+        currentArtSource = source;
+        currentArtBytes = null;
+        currentArtBitmap = null;
+        currentArtUri = null;
+        artGeneration = generation;
+        loadNotificationArtworkAsync(id, source, generation);
+    }
+
+    private byte[] readArtwork(Uri uri, JSONObject song) throws Exception {
+        String scheme = uri.getScheme();
+        if ("content".equals(scheme) || "file".equals(scheme)) {
+            try (java.io.InputStream input = getContentResolver().openInputStream(uri)) {
+                if (input == null) throw new java.io.IOException();
+                return SourceHttp.bounded(input, ART_LIMIT);
+            }
+        }
+        if (!"https".equals(scheme) && !"http".equals(scheme)) throw new java.io.IOException();
+        NetworkPreferences.require(this, runtime.store, "artwork");
+        JSONArray sources = runtime.sources.list();
+        okhttp3.OkHttpClient client = SourceHttp.client(null, 8000);
+        for (int i = 0; i < sources.length(); i++) {
+            JSONObject source = sources.getJSONObject(i);
+            if (source.optString("id").equals(song.optString("providerId"))) {
+                client = SourceHttp.client(SourcePolicy.hosts(source, "artworkHosts"), 8000, SourcePolicy.allowHttp(source));
+                break;
+            }
+        }
+        okhttp3.Request request = new okhttp3.Request.Builder().url(uri.toString()).build();
+        try (okhttp3.Response response = client.newCall(request).execute()) {
+            if (!response.isSuccessful() || response.body() == null || response.body().contentLength() > ART_LIMIT)
+                throw new java.io.IOException();
+            return SourceHttp.bounded(response.body().byteStream(), ART_LIMIT);
+        }
+    }
+
+    private static Bitmap decodeArtwork(byte[] data) {
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(data, 0, data.length, options);
+        int side = Math.max(options.outWidth, options.outHeight);
+        if (side < 1 || side > 32768) return null;
+        options.inJustDecodeBounds = false;
+        options.inSampleSize = 1;
+        while (side / options.inSampleSize > 1024) options.inSampleSize *= 2;
+        Bitmap image = BitmapFactory.decodeByteArray(data, 0, data.length, options);
+        if (image == null) return null;
+        side = Math.max(image.getWidth(), image.getHeight());
+        if (side <= 512) return image;
+        return Bitmap.createScaledBitmap(image, Math.max(1, image.getWidth() * 512 / side),
+                Math.max(1, image.getHeight() * 512 / side), true);
+    }
+
+    private void loadNotificationArtworkAsync(String trackId, String coverUrl, long token) {
+        JSONObject song = currentTrackCopy();
+        try {
+            artTask = runtime.sourceWork.submit(() -> {
+                try {
+                    if (token != generation) return;
+                    String path = "local".equals(song.optString("source")) ? "" : runtime.sources.cachedArtwork(song);
+                    if (path.isEmpty()) path = coverUrl;
+                    if (path.isEmpty() || Thread.currentThread().isInterrupted()) return;
+                    Uri uri = path.startsWith("/") ? Uri.fromFile(new File(path)) : Uri.parse(path);
+                    Bitmap bitmap = decodeArtwork(readArtwork(uri, song));
+                    if (bitmap == null || token != generation || Thread.currentThread().isInterrupted()) return;
+                    java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 86, output)) return;
+                    byte[] bytes = output.toByteArray();
+                    main.post(() -> {
+                        if (token != generation || track == null || !trackId.equals(track.optString("id"))
+                                || !coverUrl.equals(currentArtSource)) return;
+                        currentArtBitmap = bitmap;
+                        currentArtBytes = bytes;
+                        currentArtUri = uri;
+                        queuePlayer.publishMetadata();
+                        if (loadingForeground && wanted) showLoadingNotification();
+                    });
+                } catch (Exception ignored) { /* Artwork failure must never interrupt playback. */ }
+            });
+        } catch (RejectedExecutionException busy) { artTask = null; }
+    }
+
+    void artwork(String id, String url) {
+        boolean current = track != null && id.equals(track.optString("id")) && !url.equals(track.optString("coverUrl"));
+        boolean changed = current;
+        for (int i = 0; i < queue.length(); i++) {
+            JSONObject song = queue.optJSONObject(i);
+            if (song != null && id.equals(song.optString("id")) && !url.equals(song.optString("coverUrl"))) {
+                Json.put(song, "coverUrl", url);
+                changed = true;
+            }
+        }
+        if (current) {
+            Json.put(track, "coverUrl", url);
+            prepareArtwork();
+            queuePlayer.publishMetadata();
+        }
+        if (changed) runtime.emit();
+    }
     void editQueue(JSONObject args)throws Exception {
         if(clearingCache)throw new Exception("缓存正在清理");
         if(roaming!=null&&roaming.isActive())throw new Exception("请先结束音乐漫游，再整理普通队列");
@@ -154,7 +350,7 @@ public final class PlaybackService extends MediaSessionService {
         if(next==queue)return;
         String current=track==null?"":track.optString("id");int oldIndex=index;queue=next;index=findIndex(current);
         resetShuffle();if(index>=0)rememberShuffle(current);persist();
-        if(track!=null&&index<0){if(queue.length()>0)select(Math.max(0,Math.min(oldIndex,queue.length()-1)),wanted);else{generation++;cancelResolution();resumePosition=0;wanted=false;track=null;player.stop();player.clearMediaItems();activity=null;}}
+        if(track!=null&&index<0){if(queue.length()>0)select(Math.max(0,Math.min(oldIndex,queue.length()-1)),wanted);else{generation++;cancelResolution();resumePosition=0;wanted=false;clearSelection();player.stop();player.clearMediaItems();activity=null;}}
         runtime.emit();MusicWidget.updateAll(this);
     }
     void setQueue(JSONArray tracks,int selected) throws Exception {setQueue(tracks,selected,true);}
@@ -168,7 +364,7 @@ public final class PlaybackService extends MediaSessionService {
         JSONArray clean=new JSONArray();Set<String> ids=new HashSet<>();String selectedId=tracks.optJSONObject(selected)==null?"":tracks.getJSONObject(selected).optString("id");
         for(int i=0;i<tracks.length()&&i<1000;i++) {JSONObject value=tracks.getJSONObject(i);if(ids.add(value.getString("id")))clean.put(PrivateStore.queueTrack(value));}
         queue=clean;index=-1;for(int i=0;i<queue.length();i++)if(queue.getJSONObject(i).optString("id").equals(selectedId))index=i;resetShuffle();
-        persist();if(index>=0)select(index,autoPlay);else{generation++;cancelResolution();resumePosition=0;player.stop();player.clearMediaItems();track=null;wanted=false;activity=null;runtime.emit();}
+        persist();if(index>=0)select(index,autoPlay);else{generation++;cancelResolution();resumePosition=0;player.stop();player.clearMediaItems();clearSelection();wanted=false;activity=null;runtime.emit();}
     }
     void select(int at) {
         select(at,true);
@@ -179,12 +375,14 @@ public final class PlaybackService extends MediaSessionService {
     }
     private void select(int at,boolean autoPlay) {
         stopPreview(false);practiceStart=-1;practiceEnd=-1;practiceTrack="";player.setPlaybackSpeed(1);
-        if(at>=0&&at<queue.length()&&queue.optJSONObject(at).optString("availability").equals("unavailable")){accountListening();flushListening(false);generation++;cancelResolution();wanted=false;resumePosition=0;player.stop();player.clearMediaItems();index=at;track=queue.optJSONObject(at);error=Json.obj("message","这是对方的本地歌曲，请先导入同名、同歌手的音频，再重新导入歌单");activity=null;runtime.emit();MusicWidget.updateAll(this);return;}
+        if(at>=0&&at<queue.length()&&queue.optJSONObject(at).optString("availability").equals("unavailable")){accountListening();flushListening(false);generation++;cancelResolution();wanted=false;resumePosition=0;player.stop();player.clearMediaItems();index=at;track=queue.optJSONObject(at);refreshOverlayAction();error=Json.obj("message","这是对方的本地歌曲，请先导入同名、同歌手的音频，再重新导入歌单");activity=null;runtime.emit();MusicWidget.updateAll(this);return;}
         if(at>=0&&at<queue.length()){accountListening();flushListening(false);listenSeconds=0;countedPlay=false;listenedTrack=Json.copy(queue.optJSONObject(at));listenClock=SystemClock.elapsedRealtime();}
         if(clearingCache||at<0||at>=queue.length())return;generation++;cancelResolution();if(roaming!=null)roaming.selected(queue.optJSONObject(at));index=at;track=queue.optJSONObject(index);resumePosition=0;attempted=new HashSet<>();resolution=null;error=null;activity=null;readyRecorded=false;wanted=autoPlay;player.stop();rememberShuffle(track.optString("id"));try{persist();}catch(Exception ignored){}
         // Loading notifications use track metadata; the decoder waits for a real URI.
         player.clearMediaItems();
-        if(!autoPlay){runtime.emit();MusicWidget.updateAll(this);return;}
+        prepareArtwork();
+        refreshOverlayAction();
+        if(!autoPlay){queuePlayer.publishMetadata();runtime.emit();MusicWidget.updateAll(this);return;}
         playbackEstablished=false;
         if(track.optString("source").equals("local"))start(Json.obj("url",track.optString("audioUrl"),"quality","local"),generation);else resolveNext(generation);
     }
@@ -270,8 +468,9 @@ public final class PlaybackService extends MediaSessionService {
     private String cacheStatus(){if(track==null)return "none";boolean local=track.optString("source").equals("local");String key=resolution==null?"":resolution.optString("cacheKey"),url=resolution==null?"":resolution.optString("url");if(url.toLowerCase(Locale.ROOT).contains(".m3u8"))return "stream";if(cache==null||key.isEmpty())return AudioCachePlan.status(cacheEnabled,local,url.toLowerCase(Locale.ROOT).contains(".m3u8"),0,-1,false);long length=ContentMetadata.getContentLength(cache.getContentMetadata(key));return AudioCachePlan.status(cacheEnabled,local,false,cache.getCachedBytes(key,0,Long.MAX_VALUE),length,length>0&&cache.isCached(key,0,length));}
     private void start(JSONObject result,long token) {
         if(token!=generation)return;if(practiceStart>=0&&(!track.optString("playbackProviderId").equals(result.optString("providerId"))||!track.optString("replacementPlayback").equals(result.optString("replacementKey")))){practiceStart=-1;practiceEnd=-1;practiceTrack="";player.setPlaybackSpeed(1);schedulePracticeTick();}resolution=result;http=new OkHttpDataSource.Factory(SourceHttp.playbackClient(result.optJSONArray("mediaHosts"),result.optBoolean("allowHttp"))).setUserAgent("Zenix Android").setDefaultRequestProperties(headers(result.optJSONObject("headers")));cacheFactory.setUpstreamDataSourceFactory(http);
-        String cover=track.optString("source").equals("local")?track.optString("coverUrl"):runtime.sources.cachedArtwork(track);
-        MediaMetadata metadata=new MediaMetadata.Builder().setTitle(track.optString("title")).setArtist(track.optString("artist")).setAlbumTitle(track.optString("album")).setArtworkUri(cover.isEmpty()?null:cover.startsWith("/")?Uri.fromFile(new File(cover)):Uri.parse(cover)).build();
+        prepareArtwork();
+        refreshOverlayAction();
+        MediaMetadata metadata = notificationMetadata();
         MediaItem.Builder item=new MediaItem.Builder().setMediaId(track.optString("id")).setUri(result.optString("url")).setMediaMetadata(metadata);
         boolean completeCache=result.optString("cacheHit").equals("complete");
         if((cacheEnabled||completeCache)&&result.has("cacheKey")&&!result.optString("url").toLowerCase(Locale.ROOT).contains(".m3u8"))item.setCustomCacheKey(result.optString("cacheKey"));
@@ -334,7 +533,73 @@ public final class PlaybackService extends MediaSessionService {
     private void resetShuffle(){shuffleHistory.clear();shufflePosition=-1;refillShuffle();}
     private void rememberShuffle(String id){shuffleDeck.remove(id);if(shufflePosition>=0&&shuffleHistory.get(shufflePosition).equals(id))return;while(shuffleHistory.size()>shufflePosition+1)shuffleHistory.remove(shuffleHistory.size()-1);shuffleHistory.add(id);if(shuffleHistory.size()>300)shuffleHistory.remove(0);shufflePosition=shuffleHistory.size()-1;}
     private void cancelResolution(){MusicSources.PlaybackResolution scope=resolutionScope;resolutionScope=null;if(scope!=null)scope.close();if(resolutionTask!=null)resolutionTask.cancel(true);resolutionTask=null;finishLoading();}
-    private void beginLoading(){loadingForeground=true;try{if(!sourceWake.isHeld())sourceWake.acquire();showLoadingNotification();}catch(Exception failure){loadingForeground=false;if(sourceWake.isHeld())sourceWake.release();error=Json.obj("message","后台加载保护未开启："+Json.message(failure));}}
+    private static final SessionCommand TOGGLE_LIKE =
+            new SessionCommand("com.zenix.musicplayer.TOGGLE_LIKE", Bundle.EMPTY);
+    private static final SessionCommand TOGGLE_LYRIC_OVERLAY =
+            new SessionCommand("com.zenix.musicplayer.TOGGLE_LYRIC_OVERLAY", Bundle.EMPTY);
+
+    private final class OverlayCallback implements MediaSession.Callback {
+        @Override public MediaSession.ConnectionResult onConnect(MediaSession session, MediaSession.ControllerInfo controller) {
+            SessionCommands commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
+                    .buildUpon().add(TOGGLE_LIKE).add(TOGGLE_LYRIC_OVERLAY).build();
+            return new MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                    .setAvailableSessionCommands(commands).build();
+        }
+
+        @Override public ListenableFuture<SessionResult> onCustomCommand(MediaSession session,
+                MediaSession.ControllerInfo controller, SessionCommand command, Bundle args) {
+            if (TOGGLE_LIKE.equals(command)) {
+                return runtime.toggleLikeFromShade();
+            }
+            if (!TOGGLE_LYRIC_OVERLAY.equals(command)) {
+                return MediaSession.Callback.super.onCustomCommand(session, controller, command, args);
+            }
+            return runtime.toggleOverlayFromShade();
+        }
+    }
+
+    private int overlayIcon() {
+        return runtime.overlay != null ? R.drawable.ic_lyric_overlay_on : R.drawable.ic_lyric_overlay_off;
+    }
+    private String overlayLabel() { return runtime.overlay != null ? "关闭悬浮歌词" : "悬浮歌词"; }
+
+    private boolean liked() { return track != null && runtime.isTrackLiked(track.optString("id")); }
+    private int likeIcon() { return liked() ? R.drawable.ic_media_like_on : R.drawable.ic_media_like_off; }
+    private String likeLabel() { return liked() ? "取消喜欢" : "喜欢"; }
+    void refreshOverlayAction() {
+        if (session == null) return;
+        List<CommandButton> buttons = new ArrayList<>();
+        if (track != null) {
+            buttons.add(new CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+                .setCustomIconResId(likeIcon()).setDisplayName(likeLabel())
+                .setSessionCommand(TOGGLE_LIKE)
+                .setSlots(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW).build());
+        }
+        CommandButton toggle = new CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+                .setCustomIconResId(overlayIcon()).setDisplayName(overlayLabel())
+                .setSessionCommand(TOGGLE_LYRIC_OVERLAY)
+                .setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW).build();
+        buttons.add(toggle);
+        session.setCustomLayout(buttons);
+        session.setMediaButtonPreferences(buttons);
+        if (loadingForeground && wanted) showLoadingNotification();
+    }
+
+    private void beginLoading() {
+        if (track != null) {
+            prepareArtwork();
+            if (!loadingForeground && player.getCurrentMediaItem() == null) queuePlayer.publishMetadata();
+        }
+        loadingForeground = true;
+        try {
+            if (!sourceWake.isHeld()) sourceWake.acquire();
+            showLoadingNotification();
+        } catch (Exception failure) {
+            loadingForeground = false;
+            if (sourceWake.isHeld()) sourceWake.release();
+            error = Json.obj("message", "后台加载保护未开启：" + Json.message(failure));
+        }
+    }
     private PendingIntent notificationAction(String action,int request){return PendingIntent.getService(this,request,new Intent(this,PlaybackService.class).setAction(action).putExtra("zenix.control",notificationNonce),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);}
     private void showLoadingNotification(){
         if(player!=null&&player.getPlaybackState()==Player.STATE_READY){finishLoading();return;}
@@ -343,11 +608,15 @@ public final class PlaybackService extends MediaSessionService {
         String title=track==null?"Zenix":track.optString("title","Zenix"),artist=track==null?"":track.optString("artist");
         String phase=activity==null?"正在准备播放":activity.optString("message","正在准备播放");
         android.app.Notification.Builder builder=Build.VERSION.SDK_INT>=26?new android.app.Notification.Builder(this,"zenix-playback"):new android.app.Notification.Builder(this);
+        if (currentArtBitmap != null && track != null && currentArtTrackId.equals(track.optString("id")))
+            builder.setLargeIcon(currentArtBitmap);
         builder.setSmallIcon(R.drawable.zenix_icon).setContentTitle(title).setContentText(artist).setSubText(phase).setContentIntent(home).setOnlyAlertOnce(true).setOngoing(wanted)
+            .addAction(likeIcon(),likeLabel(),notificationAction("notification-toggle-like",28))
             .addAction(android.R.drawable.ic_media_previous,"上一首",notificationAction("notification-previous",25))
             .addAction(wanted?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,wanted?"暂停":"播放",notificationAction("notification-toggle",24))
-            .addAction(android.R.drawable.ic_media_next,"下一首",notificationAction("notification-next",26));
-        if(session!=null)builder.setStyle(new android.app.Notification.MediaStyle().setMediaSession(session.getPlatformToken()).setShowActionsInCompactView(0,1,2));
+            .addAction(android.R.drawable.ic_media_next,"下一首",notificationAction("notification-next",26))
+            .addAction(overlayIcon(),overlayLabel(),notificationAction("notification-toggle-overlay",27));
+        if(session!=null)builder.setStyle(new android.app.Notification.MediaStyle().setMediaSession(session.getPlatformToken()).setShowActionsInCompactView(1,2,3));
         if(Build.VERSION.SDK_INT>=29)startForeground(2101,builder.build(),ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);else startForeground(2101,builder.build());
     }
     private void finishLoading(){boolean active=loadingForeground;loadingForeground=false;if(sourceWake!=null&&sourceWake.isHeld())sourceWake.release();if(active){if(player!=null&&player.getPlaybackState()==Player.STATE_READY&&session!=null)super.onUpdateNotification(session,wanted);else if(!wanted)stopForeground(STOP_FOREGROUND_REMOVE);}}
@@ -357,7 +626,9 @@ public final class PlaybackService extends MediaSessionService {
     }
     @Override public int onStartCommand(Intent intent,int flags,int id){
         String action=intent==null?"":intent.getAction();
-        if(java.util.Set.of("notification-toggle","notification-next","notification-previous","pause-loading").contains(action==null?"":action)&&!notificationNonce.equals(intent.getStringExtra("zenix.control")))return START_NOT_STICKY;
+        if(java.util.Set.of("notification-toggle","notification-next","notification-previous","pause-loading","notification-toggle-like","notification-toggle-overlay").contains(action==null?"":action)&&!notificationNonce.equals(intent.getStringExtra("zenix.control")))return START_NOT_STICKY;
+        if("notification-toggle-like".equals(action)){runtime.toggleLikeFromShade();return START_NOT_STICKY;}
+        if("notification-toggle-overlay".equals(action)){runtime.toggleOverlayFromShade();return START_NOT_STICKY;}
         if("notification-toggle".equals(action)){toggle();return START_NOT_STICKY;}
         if("notification-next".equals(action)||"notification-previous".equals(action)){advance("notification-next".equals(action)?1:-1);return START_NOT_STICKY;}
         if("pause-loading".equals(action)){pausePlayback();activity=null;runtime.emit();return START_NOT_STICKY;}
@@ -399,7 +670,7 @@ public final class PlaybackService extends MediaSessionService {
     double lyricOffset(){JSONObject values=runtime.store.object("lyricOffsets");return values==null||track==null?0:values.optDouble(track.optString("id"),0);}
     void volume(double value)throws Exception{if(!Double.isFinite(value))throw new Exception("音量无效");player.setVolume((float)Math.max(0,Math.min(1,value)));if(previewPlayer!=null)previewPlayer.setVolume(player.getVolume());runtime.emit();}
     void mode(JSONObject args){repeat=args.optString("repeat",repeat);if(!Set.of("off","all","one").contains(repeat))repeat="all";boolean oldShuffle=shuffle;shuffle=args.optBoolean("shuffle",shuffle);if(oldShuffle!=shuffle){resetShuffle();if(track!=null)rememberShuffle(track.optString("id"));}quality=args.optString("quality",quality);try{persist();}catch(Exception ignored){}runtime.emit();}
-    void remove(String id)throws Exception {if(roaming!=null&&roaming.isActive()){if(track!=null&&track.optString("id").equals(id))roaming.next(false);return;}JSONArray next=new JSONArray();int old=index;boolean autoPlay=wanted;for(int i=0;i<queue.length();i++)if(!queue.getJSONObject(i).optString("id").equals(id))next.put(queue.get(i));else if(i<index)index--;boolean wasCurrent=track!=null&&track.optString("id").equals(id);queue=next;shuffleDeck.remove(id);if(wasCurrent){if(queue.length()>0)select(Math.min(old,queue.length()-1),autoPlay);else{generation++;cancelResolution();resumePosition=0;player.stop();player.clearMediaItems();track=null;index=-1;wanted=false;activity=null;}}persist();runtime.emit();}
+    void remove(String id)throws Exception {if(roaming!=null&&roaming.isActive()){if(track!=null&&track.optString("id").equals(id))roaming.next(false);return;}JSONArray next=new JSONArray();int old=index;boolean autoPlay=wanted;for(int i=0;i<queue.length();i++)if(!queue.getJSONObject(i).optString("id").equals(id))next.put(queue.get(i));else if(i<index)index--;boolean wasCurrent=track!=null&&track.optString("id").equals(id);queue=next;shuffleDeck.remove(id);if(wasCurrent){if(queue.length()>0)select(Math.min(old,queue.length()-1),autoPlay);else{generation++;cancelResolution();resumePosition=0;player.stop();player.clearMediaItems();clearSelection();index=-1;wanted=false;activity=null;}}persist();runtime.emit();}
     void configureCache(JSONObject args)throws Exception {boolean changed=cacheEnabled!=args.optBoolean("enabled",cacheEnabled);cacheEnabled=args.optBoolean("enabled",cacheEnabled);int limit=Math.max(64,Math.min(4096,args.optInt("limitMiB",runtime.store.integer("cacheLimitMiB",512))));runtime.store.enqueue(Json.obj("cacheEnabled",cacheEnabled,"cacheLimitMiB",limit));runtime.work.execute(()->{budget.setLimit(cache,limit*1024L*1024L);runtime.sources.pruneMetadata();cacheExecutor.execute(()->{try{pruneCacheMappings(null,null);}catch(Exception ignored){}});runtime.emit();});if(changed&&resolution!=null&&player.getPlaybackState()!=Player.STATE_IDLE){long position=player.getCurrentPosition();start(Json.copy(resolution),generation);player.seekTo(position);}runtime.emit();}
     void clearCache(java.util.function.Consumer<Exception> completed)throws Exception {
         if(clearingCache||player.isPlaying()||wanted)throw new Exception("请先暂停播放再清理缓存");
@@ -421,5 +692,5 @@ public final class PlaybackService extends MediaSessionService {
     private void accountListening(){long now=SystemClock.elapsedRealtime();double seconds=Math.min(5,Math.max(0,(now-listenClock)/1000.0));listenClock=now;if(!listening||listenedTrack==null||seconds<=0)return;listenSeconds+=seconds;pendingSeconds+=seconds;double duration=currentDuration();double threshold=duration>0?Math.min(30,duration/2):30;boolean count=!countedPlay&&listenSeconds>=threshold;if(count)countedPlay=true;if(pendingSeconds>=10||count)flushListening(count);}
     private void flushListening(boolean count){if(listenedTrack==null||pendingSeconds<=0&&!count)return;JSONObject song=Json.copy(listenedTrack);double seconds=pendingSeconds;pendingSeconds=0;long at=System.currentTimeMillis();runtime.work.execute(()->{try{runtime.companion.stats.record(song,seconds,count?1:0,at);runtime.companion.statsError="";}catch(Exception error){runtime.companion.statsError="聆听记录保存失败："+Json.message(error);}});}
     @Override public void onTaskRemoved(Intent rootIntent){if(!wanted&&!isPlaybackOngoing())stopSelf();}
-    @Override public void onDestroy(){if(audioManager!=null)audioManager.unregisterAudioDeviceCallback(audioDeviceCallback);accountListening();flushListening(false);main.removeCallbacks(listeningTick);main.removeCallbacks(practiceTick);stopPreview(false);if(roaming!=null)roaming.close();generation++;cancelResolution();resolver.shutdownNow();cacheExecutor.shutdownNow();runtime.detach(this);if(session!=null)session.release();equalizer.close();if(player!=null)player.release();if(cache!=null)cache.release();MusicWidget.updateAll(this);super.onDestroy();}
+    @Override public void onDestroy(){if(audioManager!=null)audioManager.unregisterAudioDeviceCallback(audioDeviceCallback);accountListening();flushListening(false);main.removeCallbacks(listeningTick);main.removeCallbacks(practiceTick);stopPreview(false);if(roaming!=null)roaming.close();generation++;cancelResolution();resolver.shutdownNow();cacheExecutor.shutdownNow();runtime.detach(this);if(artTask!=null)artTask.cancel(true);if(session!=null)session.release();session=null;equalizer.close();if(player!=null)player.release();if(cache!=null)cache.release();MusicWidget.updateAll(this);super.onDestroy();}
 }

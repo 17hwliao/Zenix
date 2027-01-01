@@ -59,6 +59,7 @@ export function createLocalAssistantHandler(mobile: boolean, invoke: Invoke, pro
     const intent = understand(text, confidence);
     if (intent.kind === 'confirm') return false;
     if (intent.kind !== 'action') return true;
+    if (intent.action === 'navigate' || intent.action === 'queue' && intent.args?.action === 'open') return true;
     return ['song-query', 'now-lyrics', 'now-artist', 'recent-songs', 'network-tasks', 'week-stats',
       'home', 'playlist-open', 'tasks', 'space-open'].includes(intent.action || '');
   };

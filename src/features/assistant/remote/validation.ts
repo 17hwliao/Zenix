@@ -58,7 +58,34 @@ export function validateToolCall(name: string, raw: unknown, options: {platform:
     requirePresent('positionSeconds', args.action === 'seek');
     requireOnlyWith('positionSeconds', args.action === 'seek');
   }
-  if (['playback.set_mode', 'lyrics.configure', 'network.set_policy'].includes(definition.name) && !Object.keys(args).length) reject(definition.name, '至少提供一个目标设置');
+  if (['playback.set_volume', 'player.view_mode', 'pet.control', 'playback.set_mode', 'lyrics.configure', 'network.set_policy'].includes(definition.name) && !Object.keys(args).length) reject(definition.name, '至少提供一个目标设置');
+  if (definition.name === 'playback.set_volume' && (Object.keys(args).length !== 1 || args.toggleMute === false))
+    reject(definition.name, '请选择一个音量目标或切换静音');
+  if (definition.name === 'playback.ab_loop') {
+    for (const key of ['start','end']) {
+      requirePresent(key, args.enabled === true);
+      requireOnlyWith(key, args.enabled === true);
+    }
+    if (args.enabled && Number(args.end) - Number(args.start) < .5) reject(definition.name, '片段至少半秒');
+  }
+  if (definition.name === 'queue.manage') {
+    for (const [key, actions] of Object.entries({trackRef:['play_next','enqueue'], from:['move','remove'], to:['move']})) {
+      const needed = actions.includes(String(args.action));
+      requirePresent(key, needed);
+      requireOnlyWith(key, needed);
+    }
+  }
+  if (definition.name === 'player.view_mode') {
+    if (args.immersive === false && (args.page || args.pureFx) || args.pureFx && args.page && args.page !== 'pure_lyrics')
+      reject(definition.name, '播放页与显示目标冲突');
+    if (args.backgroundCrop !== undefined && (!args.backgroundCrop || Object.keys(args).length !== 1))
+      reject(definition.name, '打开背景构图需单独传入 true');
+    if (options.platform !== 'android' && args.mobileLyricsLayout) reject(definition.name, '请在手机上切换歌词布局');
+  }
+  if (definition.name === 'pet.control') {
+    requireOnlyWith('scaleDelta', args.scale === undefined);
+    if (args.scaleDelta === 0) reject(definition.name, '缩放变化不能为零');
+  }
   if (definition.name === 'music.query') {
     requirePresent('trackRef', args.scope === 'reference');
     requireOnlyWith('trackRef', args.scope === 'reference');
@@ -92,5 +119,5 @@ export function validateToolCall(name: string, raw: unknown, options: {platform:
 export function requiresConfirmation(call: ValidatedToolCall): boolean {
   const definition = getToolDefinition(call.name);
   if (!definition) throw new ToolValidationError('这项能力未注册');
-  return definition.confirmation === 'always' || definition.confirmation === 'batch' && Array.isArray(call.args.trackRefs) && call.args.trackRefs.length > 1;
+  return definition.confirmation === 'clear' && call.args.action === 'clear' || definition.confirmation === 'always' || definition.confirmation === 'batch' && Array.isArray(call.args.trackRefs) && call.args.trackRefs.length > 1;
 }

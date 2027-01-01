@@ -1,3 +1,4 @@
+import {PURE_LYRICS_FX_LIST} from '../../pureLyrics/types';
 import type {JsonSchema, ModelToolDefinition, RemotePlatform, ToolDefinition, ToolName} from './contracts';
 
 const text = (maximum: number, description?: string): JsonSchema => ({type: 'string', minLength: 1, maxLength: maximum, description});
@@ -24,19 +25,19 @@ const entry = (value: Entry): ToolDefinition => ({
 /** Single source for model definitions, dispatch metadata and argument validation. */
 export const toolRegistry: readonly ToolDefinition[] = Object.freeze([
   entry({name: 'context.read', module: 'context', batch: 'A', effect: 'read', confirmation: 'never', retry: 'query',
-    description: '读取最少量的当前上下文。正在播放、界面选中、打开歌单及已连接设备分别返回客户端引用，不发送完整资料库。',
+    description: '读取最少量的当前上下文。正在播放、界面选中、打开歌单及已连接设备分别返回客户端引用，仅在明确指定 include 含 playlist 时返回当前歌单前十首的歌曲引用，不发送完整资料库。',
     parameters: object({include: {type: 'array', items: choice('current', 'selection', 'playlist', 'devices'), minItems: 1, maxItems: 4, uniqueItems: true}}),
     resultDescription: '当前状态及可用对象引用，区分不存在、未选择和读取失败。'}),
   entry({name: 'playback.control', module: 'playback', batch: 'A', effect: 'playback', confirmation: 'never', retry: 'reconcile_before_retry', conditions: ['playback'],
     description: '播放、暂停、上一首、下一首或定位当前歌曲。上一首是播放操作，队列位置资料请用 music_query。下一首等结果不明时不能自动重试。',
     parameters: object({action: choice('play', 'pause', 'next', 'previous', 'seek'), positionSeconds: decimal(0, 86400)}, ['action']),
     resultDescription: '实际播放状态，区分开始加载与已经播放。'}),
-  entry({name: 'playback.set_volume', module: 'playback', batch: 'A', effect: 'playback', confirmation: 'never', retry: 'set_target', conditions: ['playback'],
-    description: '把音量设置为确定的目标值，0 为静音，1 为最大。先查询当前音量再换算相对调整。',
-    parameters: object({value: decimal(0, 1)}, ['value']), resultDescription: '核对后的目标音量。'}),
+  entry({name: 'playback.set_volume', module: 'playback', batch: 'A', effect: 'playback', confirmation: 'never', retry: 'reconcile_before_retry', conditions: ['playback'],
+    description: '只选一项：value 绝对音量、delta 相对增减、muted 静音或恢复、toggleMute=true 切换静音。',
+    parameters: object({value: decimal(0, 1), delta: decimal(-1, 1), muted: flag, toggleMute: flag}), resultDescription: '核对后的目标音量。'}),
   entry({name: 'playback.set_mode', module: 'playback', batch: 'A', effect: 'playback', confirmation: 'never', retry: 'set_target', conditions: ['playback'],
-    description: '设置明确的循环和随机播放目标，至少给出一个字段。',
-    parameters: object({repeat: choice('off', 'all', 'one'), shuffle: flag}), resultDescription: '实际循环与随机播放设置。'}),
+    description: '设置循环、随机播放或倍速。顺序播放设 repeat=off 且 shuffle=false。',
+    parameters: object({repeat: choice('off', 'all', 'one'), shuffle: flag, rate: decimal(.5, 1.5)}), resultDescription: '实际循环与随机播放设置。'}),
   entry({name: 'music.search', module: 'search', batch: 'A', effect: 'read', confirmation: 'never', retry: 'query', conditions: ['search'],
     description: '实际检索歌曲并返回最多十个候选引用、歌曲名、歌手和版本信息。每次新搜索替换本轮候选，打开搜索页不等于检索成功。',
     parameters: object({query: text(120), limit: integer(1, 10)}, ['query']), resultDescription: '候选列表、真实失败或真实空结果。'}),
@@ -83,8 +84,8 @@ export const toolRegistry: readonly ToolDefinition[] = Object.freeze([
     description: '打开软件已有页面。歌单必须通过 playlist_open 指定客户端引用。',
     parameters: object({page: choice('home', 'space', 'search', 'queue', 'settings', 'tasks', 'stats', 'connections', 'karaoke')}, ['page']), resultDescription: '页面确已接收跳转，或当前页面无法接收。'}),
   entry({name: 'roaming.configure', module: 'roaming', batch: 'C', effect: 'write', confirmation: 'always', retry: 'reconcile_before_retry', conditions: ['roaming'],
-    description: '设置已有漫游能力，开始、暂停、继续、临时岔路、回原路线或减少指定歌曲。临时岔路不打断当前播放；减少偏好针对歌曲，不推断整类曲风。',
-    parameters: object({action: choice('start', 'pause', 'resume', 'temporary_branch', 'return', 'reduce_track'), keyword: text(100), count: integer(1, 5), trackRef: reference}, ['action']),
+    description: '设置已有漫游能力，开始、停止、暂停、继续、临时岔路、回原路线或减少指定歌曲。临时岔路不打断当前播放；减少偏好针对歌曲，不推断整类曲风。',
+    parameters: object({action: choice('start', 'stop', 'pause', 'resume', 'temporary_branch', 'return', 'reduce_track'), keyword: text(100), count: integer(1, 5), trackRef: reference}, ['action']),
     resultDescription: '实际漫游状态或偏好保存状态。'}),
   entry({name: 'stats.query', module: 'stats', batch: 'C', effect: 'read', confirmation: 'never', retry: 'query', conditions: ['stats'],
     description: '查询本周、本月或本年听歌统计，只返回汇总和有限排行。',
@@ -103,11 +104,34 @@ export const toolRegistry: readonly ToolDefinition[] = Object.freeze([
     parameters: object({}), resultDescription: '真实更新检查状态或网络错误。'}),
 ]);
 
+// Keep the original catalogue for callers without capability negotiation.
+export const agentToolRegistry: readonly ToolDefinition[] = Object.freeze([
+  ...toolRegistry,
+  entry({name: 'playback.ab_loop', module: 'playback', batch: 'A', effect: 'playback', confirmation: 'never', retry: 'set_target', conditions: ['playback'],
+    description: '启停当前歌曲的 A–B 片段循环。开启需起止秒数，至少半秒，关闭只传 enabled=false。',
+    parameters: object({enabled: flag, start: decimal(0, 86400), end: decimal(0, 86400)}, ['enabled']), resultDescription: '片段循环范围与速度。'}),
+  entry({name: 'queue.manage', module: 'playback', batch: 'A', effect: 'playback', confirmation: 'clear', retry: 'reconcile_before_retry', conditions: ['playback'],
+    description: '打开队列、下一首播放或追加（trackRef 用搜索候选或歌曲引用）、移除（from）、移动（from 到 to）、确认清空。位置从 0 开始，以队列绝对顺序为准。',
+    parameters: object({action: choice('open','play_next','enqueue','remove','move','clear'), trackRef: reference, from: integer(0, 9999), to: integer(0, 9999)}, ['action']),
+    resultDescription: '队列操作结果或清空确认。'}),
+  entry({name: 'player.view_mode', module: 'navigation', batch: 'A', effect: 'write', confirmation: 'never', retry: 'reconcile_before_retry',
+    description: '切换贴纸或列表、全屏播放、封面或纯净歌词页。左右滑动对应 page=toggle。设置动效自动打开纯净歌词。手机封面歌词可内嵌或滑动。backgroundCrop=true 打开背景构图。',
+    parameters: object({spaceMode: choice('sticker','list'), immersive: flag, page: choice('cover','pure_lyrics','toggle'),
+      pureFx: choice(...PURE_LYRICS_FX_LIST.map(([id])=>id)), mobileLyricsLayout: choice('inline','swipe'), backgroundCrop: flag}),
+    resultDescription: '已应用的视图或所需的前置操作。'}),
+  entry({name: 'pet.control', module: 'companion', batch: 'A', effect: 'write', confirmation: 'never', retry: 'reconcile_before_retry',
+    description: '让桌宠做动作、变表情、换皮肤、缩放、探头或漫步。scale 和 scaleDelta 二选一。漫步只移动桌宠。',
+    parameters: object({action: choice('stand','jump','hop','look','turn','nod','shake','spin','sit','walk','run','wave','bow','shiver','flap','peek','dance'),
+      expression: choice('neutral','happy','wink','love','shy','surprised','angry','sad','sleepy','thinking','smug','pout','worried','determined','flustered','scared','excited','cry','confused'),
+      skin: choice('aurora','crimson','claude','qwen','minimax','harness','chatgpt'), scale: decimal(.4,1.4), scaleDelta: decimal(-1,1), peek: choice('left','right','exit'), roaming: flag}),
+    resultDescription: '桌宠控制指令派发结果。'}),
+]);
+
 export function getToolDefinition(name: string): ToolDefinition | undefined {
-  return toolRegistry.find(tool => tool.name === name || tool.wireName === name);
+  return agentToolRegistry.find(tool => tool.name === name || tool.wireName === name);
 }
 
 export function toolsForPlatform(platform: RemotePlatform, available?: ReadonlySet<ToolName>): ModelToolDefinition[] {
-  return toolRegistry.filter(tool => tool.platforms.includes(platform) && (!available || available.has(tool.name)))
+  return (available ? agentToolRegistry : toolRegistry).filter(tool => tool.platforms.includes(platform) && (!available || available.has(tool.name)))
     .map(tool => ({type: 'function', function: {name: tool.wireName, description: tool.description, parameters: structuredClone(tool.parameters)}}));
 }

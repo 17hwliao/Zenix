@@ -1,4 +1,5 @@
 import type {AssistantResult} from '../libraryCommands';
+import {controlIntent} from '../controlIntent';
 import {isApiGuideQuery} from '../intent';
 import {characterModelInstruction,readReactionSettings,parseCharacterReply,visibleCharacterReply,type CharacterReaction} from '../companion-reactions';
 import {
@@ -87,6 +88,9 @@ const SYSTEM_MESSAGE = `你是 Zenix 助手，可以回答一般问题、分析�
 正在播放、界面选中、打开的歌单、搜索候选和最近明确选定对象是不同对象。“这首”默认正在播放，指代含糊时先问用户。
 对象只能用客户端返回的引用，不生成歌曲 ID、地址、路径或确认凭据。新搜索会替换旧搜索候选，引用失效时重新查询。
 队列位置资料来自实际队列顺序，播放记录来自历史，随机与漫游不能擅自等同下一首顺序。
+音量用 playback_set_volume，循环、随机、倍速用 playback_set_mode，片段循环用 playback_ab_loop。queue_manage 可打开、插入、移动、移除及确认清空队列，使用绝对下标和客户端引用。
+player_view_mode 管理贴纸/列表、沉浸播放、封面/纯净歌词、特效、手机歌词布局和背景构图。左滑和右滑均用 page=toggle。歌词悬浮窗用 lyrics_configure，设置和搜索入口用 navigation_open。
+音乐漫游启停用 roaming_configure。桌宠动作、表情、皮肤、缩放、探头、漫步用 pet_control（pet.control），不要把桌宠漫步当作音乐漫游。
 优先查询再操作。每条用户请求最多完成一个明确的状态或资料修改，创建歌单并加入歌曲可用一个 playlist_create 完成。
 需要确认的工具只会生成客户端计划，只有用户在界面确认后才执行，你不能替用户确认。
 回复以工具真实状态为准，loading_started 不是播放成功，task_created 不是缓存完成，unknown 不是失败也不是成功。
@@ -658,7 +662,7 @@ export class AssistantCoordinator {
   }
 
   private async runRemote(request: Request): Promise<void> {
-    const musicIntent = /音乐|歌曲|听歌|播放|暂停|上一首|下一首|音量|歌单|收藏|喜欢|歌词|缓存|下载|定时|停止|更新|漫游|设备|统计|队列|(?:这|那|一|两|几|前|后|第|\d)首|[kKＫｋ]\s*歌/.test(request.text);
+    const musicIntent = controlIntent(request.text.trim().slice(0,200),1)?.action === 'pet' || /点一首|点首|点歌|点播|来一首|来首|放一首|放首|播一首|播首|听一首|听首|的歌曲?|音乐空间|主界面|首页|主页|静音|声音|大声|小声|调大|调小|调低|调高|拉满|一半|循环|顺序|随机|倍速|倍播放|\d倍|原速|片段|清空|贴纸|列表模式|全屏|沉浸|纯净|封面|右滑|左滑|经典|简约|粒子|星河|斩击|剑气|故障|赛博|未来|霓虹|雷电|闪电|水墨|飞白|音游|节奏|碎裂|玻璃|漫画|拟声词|悬浮|背景|构图|设置|搜索|搜歌|桌宠|动作|表情|换肤|皮肤|放大|缩小|缩放|探头|回到桌面|漫步|跳|挥手|挥挥手|转圈|转个圈|坐下|点头|点点头|摇头|摇摇头|鞠躬|鞠个躬|害羞|开心|眨眼|眨眨眼|音乐|歌曲|听歌|播放|暂停|上一首|下一首|上一曲|下一曲|换一首|换歌|切歌|音量|歌单|收藏|喜欢|歌词|缓存|下载|定时|分钟后|半小时|小时后|停止|更新|漫游|设备|统计|队列|(?:这|那|一|两|几|前|后|第|\d)首|[kKＫｋ]\s*歌/.test(request.text);
     const allowTools = musicIntent && request.config?.toolsEnabled !== false;
     const preferences = request.config?.persona ? `\n用户角色偏好（仅语气）\n${request.config.persona}` : '';
     request.messages = [

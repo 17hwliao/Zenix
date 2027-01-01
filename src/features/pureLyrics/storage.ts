@@ -32,6 +32,7 @@ export function medalForScore(score: number, fullCombo = false): MedalTier | nul
     ? 'bronze'
     : null;
 }
+const MOBILE_LYRICS_LAYOUT_VERSION = 2;
 const RECORDS = 'zenix.rhythmRecords.v1',
   PREFS = 'zenix.pureLyrics.v1',
   EVENT = 'zenix-rhythm-change';
@@ -102,6 +103,11 @@ function preferences(raw: string | null): PureLyricsPrefs {
       keys[d] = values;
   }
   return {
+    // Older saves included the swipe default even when only the effect was changed.
+    mobileFullLyricsLayout:
+      p?.mobileLyricsLayoutVersion === MOBILE_LYRICS_LAYOUT_VERSION && p.mobileFullLyricsLayout === 'swipe'
+        ? 'swipe'
+        : 'inline',
     fxMode: PURE_LYRICS_FX_LIST.some(([id]) => id === p?.fxMode) ? p.fxMode : 'classic',
     difficulty: Object.hasOwn(keys, p?.difficulty) ? p.difficulty : 'normal',
     keys,
@@ -111,7 +117,7 @@ function preferences(raw: string | null): PureLyricsPrefs {
 }
 export const readPrefs = () => preferences(read(PREFS));
 export function savePrefs(change: Partial<PureLyricsPrefs>) {
-  write(PREFS, {...readPrefs(), ...change});
+  write(PREFS, {...readPrefs(), ...change, mobileLyricsLayoutVersion: MOBILE_LYRICS_LAYOUT_VERSION});
 }
 export function usePureLyricsPrefs() {
   const raw = useRaw(PREFS);

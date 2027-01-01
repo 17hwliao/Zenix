@@ -17,7 +17,7 @@ class Assistant {
   async loadFigure() {
     try {
       const value = JSON.parse(await fs.readFile(path.join(this.folder, 'assistant-figure.v1.json'), 'utf8'));
-      if (!['xingyin', 'zenbot', 'whale'].includes(value.id) || !Number.isFinite(value.scale) || value.scale < 0.45 || value.scale > 1.25) throw Error('invalid');
+      if (!['xingyin', 'zenbot', 'whale'].includes(value.id) || !Number.isFinite(value.scale) || value.scale < 0.40 || value.scale > 1.40) throw Error('invalid');
       this.figure = {
         schemaVersion: 2,
         id: 'zenbot',
@@ -77,7 +77,7 @@ class Assistant {
   async perform(args) {
     switch (args?.action) {
       case 'figure': {
-        if (!['zenbot', 'xingyin'].includes(args.figure) || !Number.isFinite(args.scale) || args.scale < 0.45 || args.scale > 1.25) {
+        if (!['zenbot', 'xingyin'].includes(args.figure) || !Number.isFinite(args.scale) || args.scale < 0.40 || args.scale > 1.40) {
           throw Error('形象参数无效');
         }
         const previous = this.figure;

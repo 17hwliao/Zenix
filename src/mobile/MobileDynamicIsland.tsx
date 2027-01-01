@@ -49,6 +49,7 @@ export type MobileIslandProps = {
   onToggleSaved(song: Track, kind: 'liked' | 'favorites', selected: boolean): void;
   onTripleLike(song: Track): void;
   onOpenTool(tab: string, karaokeMode?: 'solo' | 'lan'): void;
+  onEditBackgroundCrop?: () => void;
   onPickBackground(): void;
   onClearBackground(): void;
   onToggleOverlay(): void;
@@ -446,6 +447,9 @@ function CanvasTab(props: MobileIslandProps) {
             <ImagePlus size={15} />
             <span>{hasBg ? '更换壁纸' : '选择壁纸'}</span>
           </button>
+          {hasBg && props.onEditBackgroundCrop && <button type="button" onClick={()=>{
+            props.onExpand(false); props.onEditBackgroundCrop?.();
+          }}>调整画面构图</button>}
           <button type="button" disabled={!hasBg} onClick={props.onClearBackground}>
             <RotateCcw size={15} />
             <span>恢复默认</span>

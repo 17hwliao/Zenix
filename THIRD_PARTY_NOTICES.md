@@ -194,3 +194,15 @@ The Android application uses its platform audio decoder.
 License texts, model identities and source/build references are in
 `licenses/karaoke-analysis/`. Recognition runs locally; the expected lyric text
 is compared after recognition and is not supplied as an ASR prompt.
+
+## 内置开源字体（SIL OFL 1.1）
+
+为在 PC 与移动端同时提供离线可用的中文与等宽排版预设，应用在 `public/fonts/` 内置以下五款 SIL Open Font License 1.1 开源字体（均按需懒加载，默认仍跟随系统字体）：
+
+| 字体 | 版本 / 来源 | 许可证 | 保留的原文 |
+| --- | --- | --- | --- |
+| 霞鹜文楷轻便版 (LXGW WenKai Lite) | v1.530 (`lxgw/LxgwWenKai-Lite`) | SIL OFL 1.1 | [OFL.txt](licenses/lxgw-wenkai-lite/OFL.txt) |
+| 得意黑 (Smiley Sans) | v2.0.1 (`atelier-anchor/smiley-sans`) | SIL OFL 1.1 | [LICENSE](licenses/smiley-sans/LICENSE) |
+| 站酷小薇体 (ZCOOL XiaoWei) | Google Fonts (`ofl/zcoolxiaowei`) | SIL OFL 1.1 | [OFL.txt](licenses/zcool-xiaowei/OFL.txt) |
+| 站酷快乐体 (ZCOOL KuaiLe) | Google Fonts (`ofl/zcoolkuaile`) | SIL OFL 1.1 | [OFL.txt](licenses/zcool-kuaile/OFL.txt) |
+| JetBrains Mono | v5.2.5 (`@fontsource/jetbrains-mono`) | SIL OFL 1.1 | [LICENSE](licenses/jetbrains-mono/LICENSE) |

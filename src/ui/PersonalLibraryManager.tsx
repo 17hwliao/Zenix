@@ -9,6 +9,7 @@ import type { PersonalState } from '../core/types';
 import type { TrackView } from './types';
 import CoverArt from './CoverArt';
 import { trackCoverUrl } from '../core/trackCover';
+import TrackQuickActions from './TrackQuickActions';
 import './PersonalLibraryManager.css';
 import { MusicToolsButton } from './MusicTools';
 
@@ -16,7 +17,8 @@ type Props = {
   embedded?: boolean; onSectionChange?: (section: string) => void;
   startCreating?: boolean; initialSection: string; personal: PersonalState; tracks: TrackView[]; queue: TrackView[];
   onClose: () => void; onPlayTrack: (track: TrackView, queue: TrackView[]) => void;
-  onCreatePlaylist: (name: string) => Promise<string | null>;
+  onToggleSaved?: (kind: 'liked' | 'favorites', track: TrackView) => void;
+  onCreatePlaylist: (name: string, track?: TrackView) => Promise<string | null>;
   onRenamePlaylist: (id: string, name: string) => Promise<boolean>;
   onDeletePlaylist: (id: string) => Promise<boolean>;
   onRemoveSaved: (kind: 'liked' | 'favorites' | 'history', id: string) => void;
@@ -31,7 +33,7 @@ const sections = [
   { id: 'playlists', label: '自定义歌单', icon: ListMusic },
 ];
 
-export default function PersonalLibraryManager({ startCreating, initialSection, personal, tracks, queue, onClose, onPlayTrack, onCreatePlaylist, onRenamePlaylist, onDeletePlaylist, onRemoveSaved, onRemovePersonalTrack, onAddToPlaylist, embedded=false, onSectionChange }: Props) {
+export default function PersonalLibraryManager({ startCreating, initialSection, personal, tracks, queue, onClose, onPlayTrack, onToggleSaved, onCreatePlaylist, onRenamePlaylist, onDeletePlaylist, onRemoveSaved, onRemovePersonalTrack, onAddToPlaylist, embedded=false, onSectionChange }: Props) {
   const [section, setSection] = useState(initialSection);
   const [query, setQuery] = useState('');
   const [pickerQuery, setPickerQuery] = useState('');
@@ -122,7 +124,7 @@ export default function PersonalLibraryManager({ startCreating, initialSection, 
         {confirmDelete && playlist && <div className="zenix-manager-confirm" role="alertdialog" aria-label="确认删除歌单"><span>删除「{playlist.name}」？歌单中的歌曲不会从其他位置删除。</span><button onClick={() => void deletePlaylist()} disabled={busy}>确认删除</button><button onClick={() => setConfirmDelete(false)}>取消</button></div>}
         {playlist && pickerOpen && <section className="zenix-manager-picker"><div><strong>添加歌曲</strong><button onClick={() => setPickerOpen(false)} aria-label="收起添加歌曲"><X size={16} /></button></div><label className="zenix-manager-search"><Search size={15} /><input value={pickerQuery} onChange={event => setPickerQuery(event.target.value)} placeholder="搜索近期播放、收藏与本地歌曲" aria-label="搜索可添加的歌曲" /></label><div className="zenix-manager-picker-list">{addableTracks.map(track => <button key={track.id} onClick={() => onAddToPlaylist(playlist.id, track)}><CoverArt title={track.title} coverUrl={trackCoverUrl(track)} /><span><strong>{track.title}</strong><small>{track.artist || '未知艺术家'}</small></span><Plus size={16} /></button>)}{!addableTracks.length && <p>没有可添加的歌曲。先去搜索音乐或导入本地文件。</p>}</div></section>}
         {playlist&&<PlatformReplacement key={playlist.id} list={playlist} apply={replacementMutation} policyChanged={()=>{const value=player.snapshot;if(value.track?.playlistId===playlist.id&&(value.sourceActivity||value.error)){player.setQueue(value.queue,value.queueIndex);void player.play();}}}/>}
-        {playlist&&<PlaylistBatchTools id={playlist.id} tracks={playlist.tracks} lists={personal.playlists} apply={async args=>{if(!window.yzqxy?.personal.batch)throw Error('请在桌面应用中使用');return window.yzqxy.personal.batch(args);}}/>}<div className="zenix-manager-tracks">{filtered.map((item, index) => <div key={`${item.id}-${index}`} className="zenix-manager-track"><button onClick={() => playList(item.track, entries.map(entry => entry.track))}><span>{String(index + 1).padStart(2, '0')}</span><CoverArt title={item.track.title} coverUrl={trackCoverUrl(item.track)} /><span><strong>{item.track.title}</strong><small>{item.track.artist || '未知艺术家'}</small></span></button><button className="zenix-manager-delete" onClick={() => playlist ? onRemovePersonalTrack(playlist.id, item.track.id) : onRemoveSaved(section as 'liked' | 'favorites' | 'history', item.id)} title={playlist ? '从歌单移除' : '从当前分类移除'} aria-label={`移除 ${item.track.title}`}><Trash2 size={17} /></button></div>)}{!filtered.length && <div className="zenix-manager-empty"><Music2 size={28} /><p>{query ? '没有匹配的歌曲' : playlist ? '歌单里还没有歌曲' : '这里暂时没有歌曲'}</p>{playlist && !query && <button onClick={() => setPickerOpen(true)}><Plus size={16} />添加歌曲</button>}</div>}</div>
+        {playlist&&<PlaylistBatchTools id={playlist.id} tracks={playlist.tracks} lists={personal.playlists} apply={async args=>{if(!window.yzqxy?.personal.batch)throw Error('请在桌面应用中使用');return window.yzqxy.personal.batch(args);}}/>}<div className="zenix-manager-tracks">{filtered.map((item, index) => <div key={`${item.id}-${index}`} className="zenix-manager-track"><button onClick={() => playList(item.track, entries.map(entry => entry.track))}><span>{String(index + 1).padStart(2, '0')}</span><CoverArt title={item.track.title} coverUrl={trackCoverUrl(item.track)} /><span><strong>{item.track.title}</strong><small>{item.track.artist || '未知艺术家'}</small></span></button><div className="zenix-manager-track-actions"><TrackQuickActions track={item.track} personal={personal} onToggleSaved={onToggleSaved} onAddToPlaylist={onAddToPlaylist} onCreatePlaylist={(name, song) => { void onCreatePlaylist(name, song); }} /><button className="zenix-manager-delete" onClick={() => playlist ? onRemovePersonalTrack(playlist.id, item.track.id) : onRemoveSaved(section as 'liked' | 'favorites' | 'history', item.id)} title={playlist ? '从歌单移除' : '从当前分类移除'} aria-label={`移除 ${item.track.title}`}><Trash2 size={17} /></button></div></div>)}{!filtered.length && <div className="zenix-manager-empty"><Music2 size={28} /><p>{query ? '没有匹配的歌曲' : playlist ? '歌单里还没有歌曲' : '这里暂时没有歌曲'}</p>{playlist && !query && <button onClick={() => setPickerOpen(true)}><Plus size={16} />添加歌曲</button>}</div>}</div>
       </>}
     </main>
   </div>;

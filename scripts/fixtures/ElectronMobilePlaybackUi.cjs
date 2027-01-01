@@ -360,7 +360,8 @@ app.whenReady().then(async()=>{
   assert(Math.abs(singleFrames.at(-1).x-pinch.camera.x+60)<2&&Math.abs(singleFrames.at(-1).y-pinch.camera.y+40)<2,'single-finger movement follows the complete drag, not only its first step');
   await touch('touchEnd',[]);await sleep(50);
   assert.equal(await evaluate('document.querySelector(".is-focused").dataset.songId'),pinch.focus,'drag release does not refocus a sticker');
-  await click('.space-caption button');await sleep(700);
+  assert.equal(await evaluate('!!document.querySelector(".space-caption")'),false);
+  await click('.space-sticker.is-focused .space-poster');await sleep(700);
   await touch('touchStart',[[1,pinch.x-25,pinch.y]]);await touch('touchStart',[[1,pinch.x-25,pinch.y],[2,pinch.x+25,pinch.y]]);await sleep(520);
   assert.equal(await evaluate('!!document.querySelector(".song-quick-actions")'),false,'second finger cancels the poster long-press');
   for(let step=1;step<=4;step++){const half=25+step*4;await touch('touchMove',[[1,pinch.x-half,pinch.y],[2,pinch.x+half,pinch.y]]);await sleep(25);}
@@ -418,6 +419,14 @@ app.whenReady().then(async()=>{
   const opening=await evaluate(`new Promise((resolve,reject)=>{const start=performance.now(),samples=[];document.querySelector('.is-focused [aria-label="打开完整播放器"]').click();const frame=()=>{const el=document.querySelector('.mobile-full-player'),top=el?.getBoundingClientRect().top;samples.push({ms:performance.now()-start,top});if(el&&top<=1&&el.querySelector('.full-player-art .mobile-art'))return resolve({ms:performance.now()-start,samples});if(performance.now()-start>1000)return reject(Error('Player entrance did not settle'));requestAnimationFrame(frame);};requestAnimationFrame(frame);})`);
   assert.ok(opening.ms<400,'player entrance settles promptly: '+opening.ms);
   assert.ok(opening.samples.some(s=>s.top>20&&s.top<700),'entrance still slides upwards');
+  assert(await evaluate('!!document.querySelector(".mobile-full-player[data-layout=inline] .mobile-lyrics")'));
+  await click('.mobile-full-player [aria-label="歌词设置与校正"]');
+  await click('.listening-lyric-controls [data-layout=swipe]');
+  await click('.lyric-close');
+  assert.equal(await evaluate('!!document.querySelector(".mobile-full-player .mobile-lyrics")'),false);
+  await click('.mobile-full-player [aria-label="歌词设置与校正"]');
+  await click('.listening-lyric-controls [data-layout=inline]');
+  await click('.lyric-close');
   await wait('document.querySelectorAll(".mobile-full-player [data-line]").length===240');
   const lyricReads=await evaluate('window.fixture.lyricReads');
   assert.ok(lyricReads.length>0&&lyricReads.every(row=>row.panelTop<=1),'full lyrics are fetched after the slide, not during it: '+JSON.stringify(lyricReads));
@@ -429,8 +438,9 @@ app.whenReady().then(async()=>{
   assert.equal(await evaluate('getComputedStyle(document.querySelector(".mobile-full-player .full-song")).maxHeight'),'0px');
   assert.equal(await evaluate('getComputedStyle(document.querySelector(".mobile-full-player .full-controls")).display'),'none');
   assert(await evaluate('document.querySelector(".mobile-lyrics").clientHeight>innerHeight*.65'),'pure mobile dedicates space to lyrics');
-  assert.equal(await evaluate('document.querySelectorAll(".mobile-lyrics button").length'),5,'pure mobile keeps the current line and two neighbors');
-  assert.deepEqual(await evaluate('[...document.querySelectorAll(".mobile-lyrics button")].map(button=>Number(button.dataset.distance))'),[2,1,0,1,2]);
+  assert.equal(await evaluate('document.querySelectorAll(".mobile-lyrics button").length'),240,'pure mobile renders all lyric lines for vertical scrolling');
+  assert.ok(await evaluate('(()=>{const el=document.querySelector(".mobile-lyrics");return el.scrollHeight>el.clientHeight+100;})()'),'pure mobile lyrics container scrolls vertically');
+  assert.deepEqual(await evaluate('(()=>{const buttons=[...document.querySelectorAll(".mobile-lyrics button")];const at=buttons.findIndex(b=>b.dataset.distance==="0");return at>=2?buttons.slice(at-2,at+3).map(b=>Number(b.dataset.distance)):[];})()'),[2,1,0,1,2]);
   await wait(`(()=>{const area=document.querySelector(".mobile-lyrics").getBoundingClientRect(),line=document.querySelector('.mobile-lyrics button[data-distance="0"]').getBoundingClientRect();return Math.abs((area.top+area.height/2)-(line.top+line.height/2))<12;})()`);
   assert(await evaluate(`(()=>{const current=getComputedStyle(document.querySelector('.mobile-lyrics button[data-distance="0"]')),near=getComputedStyle(document.querySelector('.mobile-lyrics button[data-distance="1"]')),far=getComputedStyle(document.querySelector('.mobile-lyrics button[data-distance="2"]'));return Number(current.opacity)>Number(near.opacity)&&Number(near.opacity)>Number(far.opacity);})()`),'distance tiers lower opacity');
   assert.equal(await evaluate('document.querySelector(".mobile-full-player").dataset.lyricTheme'),'cinema-curtain','selected lyric theme reaches the mobile player');
@@ -513,6 +523,13 @@ app.whenReady().then(async()=>{
   assert.equal(await evaluate('!!document.querySelector(".space-more")'),false,'pagination waits for pending source cursors');
   await evaluate(`window.fixture.pending[1].resolve({items:[],nextCursor:'slow-2'})`);await wait('!!document.querySelector(".space-more")');
   await click('[aria-label="搜索歌曲"]');await evaluate(`(()=>{const el=document.querySelector('.mobile-search input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'Edited but not submitted');el.dispatchEvent(new Event('input',{bubbles:true}));})()`);await click('[aria-label="关闭搜索"]');
+  assert(await evaluate(`(() => {
+    const more = document.querySelector('.space-plane .space-more');
+    if (!more || getComputedStyle(more).position !== 'absolute') return false;
+    const top = more.getBoundingClientRect().top;
+    return [...document.querySelectorAll('.space-sticker,.space-sticker.is-expanded :is(.sticker-play-fab,.track-versions-trigger)')]
+      .every(el => el.getBoundingClientRect().bottom < top);
+  })()`), 'pagination stays below posters and focused controls');
   // Two activations in one event turn are coalesced while the first request is active.
   assert.equal(await evaluate(`(()=>{const button=document.querySelector('.space-more');if(!button)return false;button.click();button.click();return true;})()`),true);
   await wait('window.fixture.pending.length===4');
@@ -532,7 +549,20 @@ app.whenReady().then(async()=>{
   await submit('Initial retry');await wait('window.fixture.pending.length===2');
   await evaluate(`(()=>{const pending=window.fixture.pending,ok=pending.find(item=>item.payload.id==='initial-ok'),failed=pending.find(item=>item.payload.id==='initial-fail');ok.resolve({items:[],nextCursor:''});failed.reject(Error('Synthetic initial failure'));})()`);
   await wait('!!document.querySelector(".space-more")');
+  const setPresentation = mode => evaluate(`(() => {
+    const key='zenix.space.presentation.v2';
+    localStorage.setItem(key, JSON.stringify({schema:2,mode:${JSON.stringify(mode)},cardScale:1}));
+    window.dispatchEvent(new StorageEvent('storage',{key}));
+  })()`);
+  await wait(`(() => {
+    const button=document.querySelector('.space-plane .space-more'),r=button?.getBoundingClientRect();
+    return r && button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+  })()`);
+  await setPresentation('list');
+  await wait('!!document.querySelector(".mobile-space-presentation-stage .space-more")');
+  assert.equal(await evaluate('getComputedStyle(document.querySelector(".space-more")).position'),'static');
   await click('.space-more');await wait('window.fixture.pending.length===3');
+  await setPresentation('sticker');
   const failedInitialRetry=await evaluate(`(()=>{const item=window.fixture.pending[2];return{id:item.payload.id,cursor:item.payload.cursor};})()`);
   assert.deepEqual(failedInitialRetry,{id:'initial-fail',cursor:''},'an initial provider failure is retried with an empty cursor owner');
   await evaluate(`window.fixture.pending[2].resolve({items:[],nextCursor:''})`);

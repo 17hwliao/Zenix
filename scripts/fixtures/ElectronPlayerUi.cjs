@@ -1,3 +1,4 @@
+const captureOffscreen = require('./captureOffscreen.cjs');
 const { app, BrowserWindow } = require('electron');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -29,6 +30,7 @@ app.whenReady().then(async () => {
     await evaluate('window.fixture.renderVersionStress('+Boolean(current)+')');
     await wait(`!!document.querySelector('.yz-sticker.is-expanded .track-versions-trigger')&&document.querySelector('.yz-sticker.is-expanded').classList.contains('is-current')===${Boolean(current)}`);
     await sleep(800);
+    await require('./checkStickerControls.cjs')(evaluate, current);
     const layout=await evaluate(`(()=>{
       const sticker=document.querySelector('.yz-sticker.is-expanded');
       const version=sticker.querySelector('.track-versions-trigger');
@@ -54,7 +56,7 @@ app.whenReady().then(async () => {
     for(const key of ['textClipped','overlapsOther','overlapsMeta'])if(layout[key])failed.push(key);
     for(const key of ['insideSticker','insideViewport','centerReachable'])if(!layout[key])failed.push(key);
     assert.deepEqual(failed,[],`version controls remain readable and isolated at ${width}x${height} (${current?'current':'not-current'}): ${JSON.stringify(layout)}`);
-    await fs.writeFile(path.join(app.getPath('userData'),shotName),(await window.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG());
+    await fs.writeFile(path.join(app.getPath('userData'),shotName),await captureOffscreen(window.webContents));
   };
   await window.loadURL(process.env.ZENIX_TEST_UI_URL);
   checkpoint('fixture loaded');
@@ -142,7 +144,7 @@ app.whenReady().then(async () => {
     const categories=await evaluate('(()=>{const nav=document.querySelector(".yz-settings-category-tabs"),tabs=[...nav.querySelectorAll("button")],area=nav.getBoundingClientRect();return {count:tabs.length,height:area.height,visible:tabs.every(tab=>{const rect=tab.getBoundingClientRect();return rect.top>=area.top&&rect.bottom<=area.bottom&&rect.width>100;} )};})()');
     assert.equal(categories.count,6,'desktop category count at '+width);assert(categories.height>300,'desktop categories are not collapsed at '+width+': '+JSON.stringify(categories));assert(categories.visible,'every desktop category is visible at '+width+': '+JSON.stringify(categories));
   }
-  await fs.writeFile(path.join(app.getPath('userData'),'desktop-settings.png'),(await window.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG());
+  await fs.writeFile(path.join(app.getPath('userData'),'desktop-settings.png'),await captureOffscreen(window.webContents));
   await evaluate(`(()=>{const input=document.querySelector(".yz-settings-search input");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"\u4e3b\u9898");input.dispatchEvent(new Event("input",{bubbles:true}));})()`);
   await wait(`document.querySelector(".yz-settings-result-list")?.textContent.includes("\u6b4c\u8bcd\u4e3b\u9898")`);
   await evaluate(`[...document.querySelectorAll(".yz-settings-result-list>button")].find(button=>button.textContent.includes("\u6b4c\u8bcd\u4e3b\u9898")).click()`);
@@ -174,7 +176,7 @@ app.whenReady().then(async () => {
     homeSizes.push(layout);
   }
   await fs.writeFile(path.join(app.getPath('userData'),'home-layout.json'),JSON.stringify(homeSizes,null,2));
-  await fs.writeFile(path.join(app.getPath('userData'),'home-maximized.png'),(await window.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG());
+  await fs.writeFile(path.join(app.getPath('userData'),'home-maximized.png'),await captureOffscreen(window.webContents));
   checkpoint('product home responsive layout');
   await evaluate('document.querySelector(".yz-playerbar [aria-label=\u64ad\u653e]").click()'); await sleep(400);
   assert.equal(await evaluate('window.fixture.toggles'), 1); assert.equal(await evaluate('!!document.querySelector(".yz-shell--home")'), true);
@@ -196,7 +198,7 @@ app.whenReady().then(async () => {
   await evaluate('document.querySelector(".zenix-queue-head button").click()'); await sleep(300);
   // Capture the offscreen fixture without presenting it on the user desktop.
   await sleep(800);
-  await fs.writeFile(path.join(app.getPath('userData'), 'expanded-song.png'), (await window.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG());
+  await fs.writeFile(path.join(app.getPath('userData'), 'expanded-song.png'), await captureOffscreen(window.webContents));
   checkpoint('queue and capture');
   // Going home and singly entering must not replay an old expansion request.
   await evaluate('document.querySelector("[aria-label=\u4e2a\u4eba\u4e3b\u9875]").click()'); await wait('!!document.querySelector(".yz-page.yz-home")&&!document.querySelector(".yz-page.yz-player")');
@@ -221,8 +223,8 @@ app.whenReady().then(async () => {
     await assertVersionControls(width,height,true,`version-controls-${width}x${height}-current.png`);
   }
   await evaluate('window.fixture.renderLyrics()');
-  await wait('!!document.querySelector(".yz-pure-lyrics-toggle")');
-  await evaluate('document.querySelector(".yz-pure-lyrics-toggle").click()');
+  await wait('!!document.querySelector(".yz-pure-pages")');
+  await evaluate('document.querySelector(".yz-pure-pages button:last-child").click()');
   await wait('!!document.querySelector(".yz-lattice.is-immersive .yz-lattice-lyrics.is-theme-window")');
   await evaluate('window.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape"}))');
   await wait('!!document.querySelector(".yz-lattice:not(.is-immersive) .yz-lattice-lyrics:not(.is-theme-window)")');

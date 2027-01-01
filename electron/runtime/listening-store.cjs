@@ -25,7 +25,27 @@ function summary(data, from, to) {
     const song = songs.get(id) || { ...meta, seconds: 0, plays: 0 }; song.seconds += value.seconds; song.plays += value.plays; songs.set(id, song);
     const artist = artists.get(meta.artist || '未知歌手') || { name: meta.artist || '未知歌手', seconds: 0, plays: 0 }; artist.seconds += value.seconds; artist.plays += value.plays; artists.set(artist.name, artist);
   } }
-  return { startedAt: data.startedAt, from, to, seconds, plays, uniqueTracks: songs.size, activeDays: days.filter(day=>day.seconds>0).length, topTracks: [...songs.values()].sort((a,b)=>b.seconds-a.seconds).slice(0,10), topArtists: [...artists.values()].sort((a,b)=>b.seconds-a.seconds).slice(0,10), days: days.map(day=>({date:day.date,seconds:day.seconds,plays:day.plays})) };
+  const hours = Array(24).fill(0);
+  let longestStreak = 0, currentStreak = 0, peakDay = null, peakHour = null;
+  let previous = NaN, weekdaySeconds = 0, weekendSeconds = 0;
+  for (const {date, seconds, plays, hours: buckets} of days) {
+    if (!(seconds > 0)) continue;
+    // Date keys already represent local days. UTC arithmetic avoids DST gaps.
+    const stamp = Date.parse(date);
+    currentStreak = stamp - previous === 86400000 ? currentStreak + 1 : 1;
+    longestStreak = Math.max(currentStreak, longestStreak);
+    previous = stamp;
+    if (!peakDay || seconds > peakDay.seconds) peakDay = {date, seconds, plays};
+    if ([0,6].includes(new Date(stamp).getUTCDay())) weekendSeconds += seconds;
+    else weekdaySeconds += seconds;
+    for (let h = 0; h < 24; h++) {
+      const value = buckets?.[h];
+      if (Number.isFinite(value) && value > 0) hours[h] += value;
+    }
+  }
+  const maximum = Math.max(...hours);
+  if (maximum > 0) peakHour = hours.indexOf(maximum);
+  return { hours, longestStreak, currentStreak, peakDay, peakHour, weekdaySeconds, weekendSeconds, startedAt: data.startedAt, from, to, seconds, plays, uniqueTracks: songs.size, activeDays: days.filter(day=>day.seconds>0).length, topTracks: [...songs.values()].sort((a,b)=>b.seconds-a.seconds).slice(0,10), topArtists: [...artists.values()].sort((a,b)=>b.seconds-a.seconds).slice(0,10), days: days.map(day=>({date:day.date,seconds:day.seconds,plays:day.plays})) };
 }
 class ListeningStore {
   constructor(folder) { this.file = path.join(folder, 'listening-stats.json'); this.data = { startedAt: Date.now(), days: {}, tracks: {} }; this.pending = Promise.resolve(); this.failure = ''; }
@@ -40,6 +60,11 @@ class ListeningStore {
       if (!data.tracks[id] && Object.keys(data.tracks).length >= 5000) throw Error('统计歌曲达到上限，请导出回忆后清理旧统计');
       data.tracks[id] = { title: track.title.slice(0,300), artist: track.artist.slice(0,300) };
       const item = day.tracks[id] ||= { seconds: 0, plays: 0 }; item.seconds += seconds; item.plays += plays; day.seconds += seconds; day.plays += plays;
+      const hour = new Date(now).getHours();
+      day.hours ||= {};
+      day.hourPlays ||= {};
+      day.hourPlays[hour] = (day.hourPlays[hour] || 0) + plays;
+      day.hours[hour] = (day.hours[hour] || 0) + seconds;
       const cutoffDate=new Date(now);cutoffDate.setDate(cutoffDate.getDate()-365);const cutoff = dateKey(cutoffDate); for (const key of Object.keys(data.days)) if (key < cutoff) delete data.days[key];
       const active = new Set(Object.values(data.days).flatMap(day=>Object.keys(day.tracks))); for (const key of Object.keys(data.tracks)) if (!active.has(key)) delete data.tracks[key];
       const encoded=JSON.stringify(data);if(Buffer.byteLength(encoded)>20*1024*1024)throw Error('统计存储已满，已保留原记录');

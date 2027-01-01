@@ -89,7 +89,7 @@ export function PureLyricsFxBar({
       }
     };
     const strip = ref.current!,
-      host = strip.closest<HTMLElement>('.mobile-full-player') || strip.parentElement!;
+      host = strip.closest<HTMLElement>('.mobile-full-player, .yz-sticker.is-expanded') || strip.parentElement!;
     const scene = () => host.querySelector<HTMLElement>('.fx-stage,.is-theme-window');
     const previous = scene();
     const grid = document.createElement('canvas'),
@@ -112,7 +112,7 @@ export function PureLyricsFxBar({
     const bounds = host.getBoundingClientRect(),
       top = layout === 'rail' ? 0 : strip.getBoundingClientRect().bottom - bounds.top;
     grid.width = host.clientWidth;
-    grid.height = Math.max(1, host.clientHeight - top - (host.classList.contains('mobile-full-player') ? 0 : 90));
+    grid.height = Math.max(1, host.clientHeight - top - (layout === 'rail' || host.classList.contains('mobile-full-player') ? 0 : 90));
     grid.style.top = top + 'px';
     host.appendChild(grid);
     onSelect?.(fxMode);
@@ -260,7 +260,7 @@ function Visual({
       c = canvas.getContext('2d');
     if (!c) return;
     let frame = 0;
-    const resize = new ResizeObserver(() => {
+    const startCanvas = () => {
       cancelAnimationFrame(frame);
       const w = canvas.clientWidth,
         h = canvas.clientHeight,
@@ -276,10 +276,11 @@ function Visual({
         turn = Math.PI * 2;
       const rand = Math.random;
       const seeds = Array.from({length: 160}, () => [rand(), rand(), rand(), rand()]);
-      const strike = bolt([w * (0.2 + rand() * 0.6), 0], [x, h], 7);
-      const branches = strike
+      let strike = bolt([w * (0.2 + rand() * 0.6), 0], [x, h], 7);
+      let branches = strike
         .filter((_, i) => i % 15 === 4)
         .map((p) => bolt(p, [p[0] + (rand() - 0.5) * w * 0.72, p[1] + h * 0.29], 5));
+      let boltStep = -1;
       const path = (points: Point[], color: string, width = 1, fill = false) => {
         c.beginPath();
         for (const p of points) c.lineTo(...p);
@@ -322,8 +323,11 @@ function Visual({
         last = start;
       function draw(now: number) {
         if (!c) return;
-        if (active.current || elapsed < 1150) elapsed += Math.max(0, Math.min(80, now - last));
+        const dt = Math.max(0, Math.min(80, now - last));
         last = now;
+        if (!document.hidden) {
+          elapsed += active.current || elapsed < 1150 ? dt : dt * 0.38;
+        }
         const t = reduced ? 1.3 : elapsed / 1000,
           p = Math.min(t * 1.3, 1),
           burst = (1 - p) ** 2;
@@ -332,40 +336,97 @@ function Visual({
         if (mode === 'particle') {
           const k = p * p * (3 - 2 * p);
           c.globalCompositeOperation = 'lighter';
-          c.globalAlpha = Math.min(1, Math.max(0, (1.03 - t) * 4));
-          for (let i = 0; i < dots.length; i++) {
-            const [a, b] = old[i % old.length] || dots[i],
-              [u, v] = dots[i],
-              [s, d] = seeds[i % 160];
-            const angle = Math.atan2(b - y, a - x) + s * 3 - 1.5;
-            const spread = Math.sin(p * Math.PI) * r * (0.18 + d * 0.6);
-            c.fillStyle = i % 3 ? '#79dcff' : '#ffe6b8';
-            c.fillRect(a + (u - a) * k + Math.cos(angle) * spread, b + (v - b) * k + Math.sin(angle) * spread, 2, 2);
+          // Continuous drifting stardust & twinkling nebula motes
+          for (let i = 0; i < seeds.length; i++) {
+            const [a, b, d, e] = seeds[i];
+            const driftX = (a * w + t * (10 + d * 24) * (e > 0.5 ? 1 : -1) + Math.sin(t * 0.9 + b * turn) * 28 + w * 4) % w;
+            const driftY = (b * h - t * (16 + e * 38) + h * 4) % h;
+            const twinkle = 0.28 + 0.72 * (0.5 + 0.5 * Math.sin(t * (2.2 + d * 4.5) + e * turn));
+            const size = 1.2 + d * 2.8;
+            c.globalAlpha = twinkle * (0.48 + 0.35 * burst);
+            c.fillStyle = i % 5 === 0 ? '#ffe7b3' : i % 3 === 0 ? '#b7d4ff' : '#7ae3ff';
+            c.beginPath();
+            c.arc(driftX, driftY, size, 0, turn);
+            c.fill();
+            if (d > 0.84) {
+              c.globalAlpha = twinkle * 0.35;
+              path(
+                [
+                  [driftX - size * 3.2, driftY],
+                  [driftX + size * 3.2, driftY],
+                ],
+                '#c7f4ff',
+                1
+              );
+              path(
+                [
+                  [driftX, driftY - size * 3.2],
+                  [driftX, driftY + size * 3.2],
+                ],
+                '#c7f4ff',
+                1
+              );
+            }
           }
-          c.globalAlpha = burst;
-          ring(p * length * 0.55, '#b5edff', 2 + 9 * burst);
+          // Subtle living cosmic orbital rings around the lyric
+          const orbitBreath = 1 + Math.sin(t * 1.4) * 0.035;
+          c.globalAlpha = 0.24 + 0.25 * burst;
+          ring(r * 0.36 * orbitBreath, '#72d8ff', 1.6, t * 0.35, 1.85);
+          ring(r * 0.42 / orbitBreath, '#ffe2b0', 1.2, -t * 0.25 + 1.2, 1.35);
+          // Morphing burst particles on line arrival + gentle lingering halo shimmer
+          const morphAlpha = Math.min(1, Math.max(0, (1.15 - t) * 3.2));
+          if (morphAlpha > 0.01) {
+            c.globalAlpha = morphAlpha;
+            for (let i = 0; i < dots.length; i++) {
+              const [a, b] = old[i % old.length] || dots[i],
+                [u, v] = dots[i],
+                [s, d] = seeds[i % 160];
+              const angle = Math.atan2(b - y, a - x) + s * 3 - 1.5;
+              const spread = Math.sin(p * Math.PI) * r * (0.18 + d * 0.6);
+              c.fillStyle = i % 3 ? '#79dcff' : '#ffe6b8';
+              c.fillRect(a + (u - a) * k + Math.cos(angle) * spread, b + (v - b) * k + Math.sin(angle) * spread, 2, 2);
+            }
+          } else if (dots.length) {
+            const stride = Math.max(1, Math.floor(dots.length / 90));
+            for (let i = 0; i < dots.length; i += stride) {
+              const [u, v] = dots[i],
+                [s, d, e] = seeds[i % 160];
+              const phase = (t * (0.35 + d * 0.55) + s) % 1;
+              c.globalAlpha = Math.sin(phase * Math.PI) * 0.58;
+              c.fillStyle = i % 3 ? '#8be6ff' : '#ffe6b8';
+              c.fillRect(u + Math.sin(t * 2 + e * 6) * 14, v - phase * r * 0.14, 2.2, 2.2);
+            }
+          }
+          if (burst > 0.005) {
+            c.globalAlpha = burst;
+            ring(p * length * 0.55, '#b5edff', 2 + 9 * burst);
+          }
         } else if (mode === 'slash') {
           const move = Math.max(index, 0) % 5;
+          const pulse = 0.5 + 0.5 * Math.sin(t * 4.6);
           c.translate(x, y);
-          c.rotate(-0.18);
+          c.save();
+          c.rotate(-0.18 + Math.sin(t * 0.9) * 0.015);
+          const kanjiScale = 1 + burst * 0.08 + Math.sin(t * 1.8) * 0.018;
+          c.scale(kanjiScale, kanjiScale);
           c.font = 'italic 1000 ' + r * 0.91 + 'px serif';
           c.textAlign = 'center';
-          c.fillStyle = '#ffceb619';
+          c.fillStyle = `rgba(255,206,182,${(0.08 + 0.04 * pulse + 0.08 * burst).toFixed(3)})`;
           c.fillText(['斩', '破', '闪', '裂', '逆'][move], 0, r * 0.32);
-          c.rotate(0.18);
+          c.restore();
           const angles = [[0.52], [Math.PI - 0.52], [0], [0.57, -0.57], [-0.95]][move];
-          angles.forEach((angle) => {
+          angles.forEach((angle, idx) => {
             c.save();
             c.rotate(angle);
             const tip = length * (Math.min(1, t * 6) - 0.5);
-            c.shadowBlur = 20;
+            c.shadowBlur = 16 + 10 * pulse + 12 * burst;
             c.shadowColor = '#ff4934';
-            c.globalAlpha = 0.18 + 0.82 * burst;
+            c.globalAlpha = 0.24 + 0.14 * pulse + 0.62 * burst;
             path(
               [
-                [tip - length, -2],
-                [tip, -8 - burst * 22],
-                [tip - length * 0.4, 6],
+                [tip - length, -2 - pulse * 1.5],
+                [tip, -8 - burst * 22 - pulse * 3],
+                [tip - length * 0.4, 6 + pulse * 1.5],
               ],
               '#ff482e',
               1,
@@ -377,20 +438,35 @@ function Visual({
                 [tip, 0],
               ],
               '#fff4d5',
-              2 + burst * 6
+              1.8 + pulse * 1.6 + burst * 6
+            );
+            // Traveling blade glint sweeping continuously along the cut
+            const glintX = (((t * 0.72 + idx * 0.43) % 1) - 0.5) * length;
+            c.globalAlpha = 0.55 + 0.35 * pulse;
+            path(
+              [
+                [glintX - length * 0.12, 0],
+                [glintX + length * 0.12, 0],
+              ],
+              '#fff9e6',
+              2.6 + burst * 4
             );
             c.shadowBlur = 0;
-            c.globalAlpha = 0.14 + burst * 0.86;
-            for (const [a, b, d] of seeds) {
-              const u = (a - 0.5) * w + Math.min(t, 1) * w * 0.28,
-                v = (b - 0.5) * r * (0.15 + p);
+            // Continuously flowing sparks & embers (never clamped at t = 1)
+            for (const [a, b, d, e] of seeds) {
+              const flow = (a + t * (0.28 + d * 0.62)) % 1;
+              const u = (flow - 0.5) * length * 1.05;
+              const spread = (b - 0.5) * r * (0.22 + 0.78 * p) + Math.sin(t * (2.6 + e * 3) + a * turn) * 18;
+              const flicker = 0.35 + 0.65 * Math.sin(t * (6 + d * 9) + e * turn) ** 2;
+              c.globalAlpha = (0.24 + 0.58 * burst + 0.28 * flicker) * Math.sin(flow * Math.PI);
+              const streak = 14 + d * 28 + burst * 16;
               path(
                 [
-                  [u, v],
-                  [u - 24 * d, v - (b - 0.5) * 12],
+                  [u, spread],
+                  [u - streak, spread - (b - 0.5) * 10],
                 ],
-                '#ffc37b',
-                1 + d * 2
+                e > 0.72 ? '#fff0c4' : '#ff9f5a',
+                1 + d * 2.1
               );
             }
             c.restore();
@@ -417,11 +493,12 @@ function Visual({
                 1 + v
               );
             }
+          const pulse = 0.5 + 0.5 * Math.sin(t * 7);
           for (let i = 0; i < 8; i++) {
             const a = seeds[(i + Math.floor(t * 12)) % 160],
               v = a[1] * h;
             c.fillStyle = i % 2 ? '#ff117d77' : '#14faff66';
-            c.fillRect(a[0] * w, v, w * 0.4, a[2] * (3 + burst * 22));
+            c.fillRect(a[0] * w, v, w * 0.4, a[2] * (4 + pulse * 6 + burst * 22));
             path(bolt([a[0] * w, v], [a[0] * w + w * 0.18, v], 4), '#cefaff88');
           }
         } else if (mode === 'mirai') {
@@ -460,37 +537,101 @@ function Visual({
             c.restore();
           }
         } else if (mode === 'thunder') {
-          const flash = burst * (0.5 + 0.5 * Math.cos(t * 24));
-          c.fillStyle = 'rgba(202,220,255,' + flash * 0.36 + ')';
+          // Periodically re-crack the lightning bolt so high-voltage arcs stay alive continuously
+          const nextStep = reduced ? 0 : Math.floor(t * 11);
+          if (nextStep !== boltStep) {
+            boltStep = nextStep;
+            const anchorX = w * (0.26 + 0.48 * (0.5 + 0.5 * Math.sin(nextStep * 1.7 + index)));
+            const targetX = x + Math.cos(nextStep * 2.3) * w * 0.16;
+            strike = bolt([anchorX, 0], [targetX, h], 7);
+            branches = strike
+              .filter((_, i) => i % 15 === 4)
+              .map((pt, bi) => bolt(pt, [pt[0] + Math.sin(nextStep * 3.1 + bi * 2.2) * w * 0.36, pt[1] + h * 0.28], 5));
+          }
+          const surge = Math.pow(Math.max(0, Math.sin(t * 2.4 + Math.sin(t * 5.7))), 6);
+          const crackle = 0.5 + 0.5 * Math.cos(t * 24);
+          const flash = Math.max(burst * crackle, surge * 0.62);
+          // Storm cloud electric aura pulsing at top
+          const storm = c.createRadialGradient(x, 0, 0, x, 0, Math.max(w, h) * 0.85);
+          storm.addColorStop(0, `rgba(116,174,255,${(0.18 + flash * 0.34).toFixed(3)})`);
+          storm.addColorStop(0.5, `rgba(42,76,168,${(0.08 + flash * 0.12).toFixed(3)})`);
+          storm.addColorStop(1, 'rgba(8,14,34,0)');
+          c.fillStyle = storm;
           c.fillRect(0, 0, w, h);
+          if (flash > 0.05) {
+            c.fillStyle = 'rgba(202,224,255,' + (flash * 0.28).toFixed(3) + ')';
+            c.fillRect(0, 0, w, h);
+          }
           c.shadowColor = '#508cff';
-          c.shadowBlur = 18;
-          c.globalAlpha = 0.35 + flash * 0.65;
-          for (const branch of branches) path(branch, '#89b7ff', 1.6);
-          path(strike, '#396dee', 6 + flash * 14);
-          path(strike, 'white', 2 + flash * 5);
+          c.shadowBlur = 16 + flash * 16;
+          c.globalAlpha = 0.28 + 0.22 * crackle + flash * 0.5;
+          for (const branch of branches) path(branch, '#89b7ff', 1.4 + flash * 1.4);
+          path(strike, '#396dee', 5 + flash * 14);
+          path(strike, '#f4f9ff', 1.8 + flash * 5.2);
+          // Continuously rising & zig-zagging charged plasma sparks
+          c.shadowBlur = 0;
+          for (let i = 0; i < 90; i++) {
+            const [a, b, d, e] = seeds[i];
+            const rise = (b - t * (0.22 + d * 0.42) + 8) % 1;
+            const px = a * w + Math.sin(t * (7 + e * 8) + i) * 18;
+            const py = rise * h;
+            const sparkA = (0.28 + 0.55 * flash + 0.35 * Math.sin(t * 15 + i * 2) ** 2) * Math.sin(rise * Math.PI);
+            c.globalAlpha = Math.max(0, Math.min(1, sparkA));
+            path(
+              [
+                [px, py],
+                [px + (e - 0.5) * 14, py - 8 - d * 14],
+              ],
+              i % 3 === 0 ? '#ffffff' : '#85beff',
+              1 + d * 1.6
+            );
+          }
         } else if (mode === 'ink') {
           c.translate(x, y);
-          c.rotate(-0.32);
+          c.rotate(-0.32 + Math.sin(t * 0.35) * 0.025);
           const wash = 1 - (1 - p) ** 4;
-          for (const [a, b, d, e] of seeds) {
+          // Soft breathing ink-wash mist clouds drifting across xuan paper
+          for (let i = 0; i < 5; i++) {
+            const [a, b, d] = seeds[i * 7];
+            const mx = (a - 0.5) * w * 0.75 + Math.sin(t * (0.28 + d * 0.25) + i * 1.9) * w * 0.14;
+            const my = (b - 0.5) * h * 0.65 + Math.cos(t * (0.22 + d * 0.2) + i * 2.4) * h * 0.1;
+            const rad = r * (0.24 + d * 0.26) * (0.94 + 0.08 * Math.sin(t * 0.8 + i));
+            const cloud = c.createRadialGradient(mx, my, 0, mx, my, rad);
+            cloud.addColorStop(0, i === 4 ? 'rgba(177,49,33,0.09)' : 'rgba(34,29,25,0.12)');
+            cloud.addColorStop(1, 'rgba(34,29,25,0)');
+            c.fillStyle = cloud;
             c.beginPath();
-            c.fillStyle = d > 0.92 ? '#b13121a8' : '#211e1b45';
+            c.arc(mx, my, rad, 0, turn);
+            c.fill();
+          }
+          // Living calligraphic strokes & drifting sumi-e droplets / vermilion flecks
+          for (let i = 0; i < seeds.length; i++) {
+            const [a, b, d, e] = seeds[i];
+            const swayX = Math.sin(t * (0.45 + d * 0.65) + e * turn) * r * (0.04 + 0.05 * e);
+            const swayY = Math.cos(t * (0.38 + e * 0.55) + a * turn) * r * (0.03 + 0.04 * d);
+            const flowX = ((((a + t * (0.03 + d * 0.05) * (e > 0.35 ? 1 : -1)) % 1) + 1) % 1) - 0.5;
+            const flowY = ((((b + t * (0.02 + e * 0.035)) % 1) + 1) % 1) - 0.5;
+            const breathe = 0.86 + 0.22 * Math.sin(t * (1.2 + d * 1.5) + i);
+            c.beginPath();
+            c.fillStyle = d > 0.9 ? 'rgba(177,49,33,0.62)' : 'rgba(33,30,27,0.28)';
             c.ellipse(
-              (a - 0.5) * w * wash,
-              (b - 0.5) * h * 0.87 * wash,
-              r * (0.002 + 0.04 * e ** 6),
-              r * 0.014 * d,
-              0,
+              flowX * w * wash + swayX,
+              flowY * h * 0.88 * wash + swayY,
+              r * (0.003 + 0.038 * e ** 5) * breathe,
+              r * (0.009 + 0.012 * d) * breathe,
+              Math.sin(t * 0.6 + e * 6) * 0.4,
               0,
               turn
             );
             c.fill();
-            c.fillStyle = '#31282209';
-            c.fillRect(-x * a, (b - 0.5) * r * 0.25, w * 0.8 * wash, d * 4);
+            if (i % 3 === 0) {
+              const strokeShift = Math.sin(t * 0.42 + b * turn) * w * 0.08;
+              c.fillStyle = 'rgba(49,40,34,0.045)';
+              c.fillRect(-x * a + strokeShift, (b - 0.5) * r * 0.38 + swayY * 0.4, w * 0.78 * wash, 1.5 + d * 3.5);
+            }
           }
           c.rotate(0.42);
-          c.globalAlpha = wash;
+          c.globalAlpha = wash * (0.9 + 0.1 * Math.sin(t * 1.6));
           c.fillStyle = '#b53526';
           c.fillRect(w * 0.27, r * 0.21, 36, 38);
           c.fillStyle = '#fff2d7';
@@ -498,48 +639,81 @@ function Visual({
           c.fillText('音', w * 0.27 + 6, r * 0.21 + 27);
         } else if (mode === 'shatter') {
           c.translate(x, y);
-          for (const [a, b, d, e] of seeds) {
-            const angle = a * turn,
-              dist = r * (0.1 + b) * Math.min(1.5, t * 1.6);
+          // Zero-gravity floating crystal shards with continuous orbital drift & shimmering facets
+          const explode = 1 - Math.exp(-t * 3.2);
+          for (let i = 0; i < seeds.length; i++) {
+            const [a, b, d, e] = seeds[i];
+            const angle = a * turn + t * (0.08 + d * 0.18) * (e > 0.5 ? 1 : -1);
+            const driftCycle = ((b + t * (0.06 + e * 0.09)) % 1.15);
+            const dist = r * (0.12 + driftCycle * 0.92) * (0.35 + 0.85 * explode) + Math.sin(t * 1.7 + a * turn) * 14;
             c.save();
             c.rotate(angle);
-            c.translate(dist, 0);
-            c.transform(Math.cos(t * 4 + d * 6), Math.sin(t + e), 0.35, Math.sin(t * 3 + b * 6), 0, 0);
-            const size = r * (0.03 + d * 0.16);
+            c.translate(dist, Math.cos(t * 1.3 + b * turn) * 12);
+            c.transform(
+              Math.cos(t * (1.8 + d * 2.2) + d * 6),
+              Math.sin(t * (1.1 + e) + e * 4) * 0.7,
+              0.35,
+              Math.sin(t * (1.5 + b * 2) + b * 6),
+              0,
+              0
+            );
+            const size = r * (0.028 + d * 0.14);
             const points: Point[] = [
               [0, 0],
               [size, -size * 0.45],
               [size * 0.7, size * 0.3],
               [0, 0],
             ];
+            const glint = 0.55 + 0.45 * Math.sin(t * (3.5 + d * 4) + i);
+            c.globalAlpha = (0.45 + 0.5 * glint) * Math.min(1, driftCycle * 3.5);
             const gradient = c.createLinearGradient(0, 0, size, size * 0.3);
             gradient.addColorStop(0, '#eeffffcc');
-            gradient.addColorStop(0.48, '#78beff23');
-            gradient.addColorStop(1, '#e9abff91');
+            gradient.addColorStop(0.48, '#78beff28');
+            gradient.addColorStop(1, '#e9abff99');
             c.fillStyle = gradient;
             c.beginPath();
             for (const point of points) c.lineTo(...point);
             c.fill();
-            path(points, '#bff3ffaa');
+            path(points, '#d0f6ffbb');
             c.restore();
           }
         } else if (mode === 'manga') {
           c.translate(x, y);
-          c.rotate(t * 0.12);
-          for (const [a, b, d] of seeds) {
+          // Kinetic manga speedlines with anime-style frame jitter & rushing energy streaks
+          const stepJitter = reduced ? 0 : Math.floor(t * 12);
+          c.save();
+          c.rotate(t * 0.16);
+          for (let i = 0; i < seeds.length; i++) {
+            const [a, b, d, e] = seeds[i];
+            const pulseLen = r * (0.14 + b * 0.32 + 0.08 * Math.sin(stepJitter * 1.7 + i));
             c.rotate(a * turn);
             path(
               [
                 [length, 0],
-                [r * (0.14 + b * 0.35), 0],
-                [length, 4 + d * 36],
+                [pulseLen, 0],
+                [length, 3 + d * 34 + (stepJitter + i) % 3 * 2.5],
               ],
-              b > 0.83 ? '#fff' : '#090810',
+              b > 0.82 ? '#fff' : '#090810',
               1,
               true
             );
+            if (e > 0.68) {
+              const rush = ((e + t * (0.85 + d * 0.9)) % 1);
+              const startR = r * 0.16 + rush * length * 0.65;
+              c.globalAlpha = Math.sin(rush * Math.PI) * 0.85;
+              path(
+                [
+                  [startR, 0],
+                  [startR + 22 + d * 36, 0],
+                ],
+                '#fff',
+                2 + d * 2
+              );
+              c.globalAlpha = 1;
+            }
           }
-          c.rotate(-t * 0.12 - 0.14);
+          c.restore();
+          c.rotate(-0.14 + Math.sin(t * 2.4) * 0.008);
           c.translate((index % 2 ? 1 : -1) * w * burst, 0);
           for (const side of [-1, 1])
             path(
@@ -557,18 +731,36 @@ function Visual({
           c.fillRect(-w, -r * 0.18, w * 2, r * 0.36);
         }
         c.restore();
-        if (!reduced && (active.current || elapsed < 1150)) frame = requestAnimationFrame(draw);
+        if (!reduced && !document.hidden) frame = requestAnimationFrame(draw);
       }
+      const onVisibility = () => {
+        cancelAnimationFrame(frame);
+        if (!reduced && !document.hidden) {
+          last = performance.now();
+          frame = requestAnimationFrame(draw);
+        }
+      };
+      document.addEventListener('visibilitychange', onVisibility);
       draw(start);
       resume.current = () => {
         cancelAnimationFrame(frame);
         last = performance.now();
-        frame = requestAnimationFrame(draw);
+        if (!reduced && !document.hidden) frame = requestAnimationFrame(draw);
       };
+      return onVisibility;
+    };
+    let cleanupVisibility: (() => void) | undefined;
+    const resize = new ResizeObserver(() => {
+      if (cleanupVisibility) {
+        document.removeEventListener('visibilitychange', cleanupVisibility);
+        cleanupVisibility = undefined;
+      }
+      cleanupVisibility = startCanvas();
     });
     resize.observe(canvas);
     return () => {
       resize.disconnect();
+      if (cleanupVisibility) document.removeEventListener('visibilitychange', cleanupVisibility);
       cancelAnimationFrame(frame);
       resume.current = null;
     };

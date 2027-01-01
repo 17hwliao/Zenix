@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, protocol, screen, shell, Tray, Menu, globalShortcut } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, protocol, screen, shell, Tray, Menu, globalShortcut } = require('electron');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
@@ -222,6 +222,10 @@ const lyricsHover = new LyricsHoverTracker({
 });
 
 function broadcast(channel, payload) {
+  if (channel === 'personal:changed' && Array.isArray(payload?.liked)) {
+    desktopTray?.update({ liked: payload.liked.some(song => song.id === desktopTray.state.trackId) });
+  }
+  if (channel === 'lyrics:visible') desktopTray?.update({ desktopLyricsVisible: !!payload });
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
 }
 
@@ -831,9 +835,19 @@ function registerHandlers() {
     }
     return companion.invoke(args || {});
   });
+  ipcMain.handle('tray-popover:action', (event, action) => desktopTray?.trayPopover.action(event, action) ?? false);
   handleApp('desktop:invoke', (event, args) => {
     if (event.sender !== mainWindow?.webContents) throw Error('无权调用桌面设置');
     return desktopControls.invoke(args || {});
+  });
+  handleApp('clipboard:read', (event) => {
+    if (event.sender !== mainWindow?.webContents) throw Error('无权读取剪贴板');
+    return String(clipboard.readText() || '').slice(0, 8192);
+  });
+  handleApp('clipboard:write', (event, text) => {
+    if (event.sender !== mainWindow?.webContents) throw Error('无权写入剪贴板');
+    clipboard.writeText(String(text ?? '').slice(0, 8192));
+    return true;
   });
   handleApp('updates:invoke', (event, args) => {
     if (event.sender !== mainWindow?.webContents) throw Error('无权调用更新服务');
@@ -855,9 +869,9 @@ function prepareApplicationServices() {
   karaokeSeparation = new KaraokeSeparation({ folder: path.join(userData, 'karaoke-backing') });
   sourceManager.audioCache = audioCache;
   musicWidget = new MusicWidget({ BrowserWindow, folder: userData, screen, command: action => broadcast('media:command', action), showApp: showMainWindow });
-  desktopControls = new DesktopControls({ folder: userData, globalShortcut, show: showMainWindow, command: (action, value) => broadcast('desktop:command', { action, value }) });
+  desktopControls = new DesktopControls({ folder: userData, globalShortcut, show: showMainWindow, appearance, onAppearanceChanged: state => broadcast('appearance:changed', state), command: (action, value) => broadcast('desktop:command', { action, value }) });
   try {
-    desktopTray = new DesktopTray({ app, Tray, Menu, show: showMainWindow, chat: openAssistantChat, command: action => broadcast('media:command', action) });
+    desktopTray = new DesktopTray({ app, Tray, Menu, BrowserWindow, screen, broadcast, show: showMainWindow, chat: openAssistantChat, command: action => broadcast('media:command', action) });
   } catch (error) {
     console.error('System tray unavailable; window remains the app exit fallback');
   }

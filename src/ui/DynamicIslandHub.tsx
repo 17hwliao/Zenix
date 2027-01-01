@@ -11,7 +11,7 @@ import {recordFeatureUsage, useFeatureUsageOrder} from '../core/usageFrequency';
 import {usePlaybackPosition} from '../core/usePlaybackClock';
 import {TONE_PRESETS, useBackgroundTone} from '../features/themes/backgroundTone';
 import CoverArt from './CoverArt';
-import {writeDesktopLayoutMode} from './desktopLayoutMode';
+import {useDesktopLayoutMode, writeDesktopLayoutMode} from './desktopLayoutMode';
 import {formatTime} from './formatTime';
 import type {ZenixShellProps} from './types';
 import {useDialogFocus} from './useDialogFocus';
@@ -24,6 +24,13 @@ type HubProps = {
   expanded: boolean;
   reduced: boolean;
   hasWorkspace: boolean;
+  proximity?: boolean;
+  revealed?: boolean;
+  overlayOnly?: boolean;
+  activeDestination?: string;
+  karaokeMode?: 'solo' | 'lan';
+  contextLabel?: string;
+  onHoverChange?: (hovered: boolean) => void;
   onExpand(value: boolean): void;
   onHome(): void;
   onSearch(): void;
@@ -37,11 +44,11 @@ type HubProps = {
   onTool(id: string, mode?: 'solo' | 'lan'): void;
 };
 
-function Action({label, icon: Icon, onClick, pressed, primary, disabled, expanded}: {
-  label: string; icon: LucideIcon; onClick?: () => void; pressed?: boolean; primary?: boolean; disabled?: boolean; expanded?: boolean;
+function Action({label, title, icon: Icon, onClick, pressed, primary, disabled, expanded}: {
+  label: string; title?: string; icon: LucideIcon; onClick?: () => void; pressed?: boolean; primary?: boolean; disabled?: boolean; expanded?: boolean;
 }) {
   return <button type="button" className={primary ? 'island-icon island-primary' : Icon === LoaderCircle ? 'island-icon island-recall' : 'island-icon'}
-    title={label} aria-label={label} aria-expanded={expanded} aria-pressed={pressed} disabled={disabled || !onClick}
+    title={title ?? label} aria-label={label} aria-expanded={expanded} aria-pressed={pressed} disabled={disabled || !onClick}
     onClick={event => { event.stopPropagation(); onClick?.(); }}>
     <Icon size={primary ? 21 : 17} fill={primary || pressed ? 'currentColor' : 'none'}/>
   </button>;
@@ -112,24 +119,24 @@ function PlaybackPanel({shell, loadingHidden, onRecallLoading, onSearch, onSetti
   </>;
 }
 
-function LibraryPanel({shell, onSpace, onRoaming, onLibrary, onCollection}: HubProps) {
-  const playlists = shell.personal?.playlists.slice(0, 4);
+function LibraryPanel({shell, activeDestination, onSpace, onRoaming, onLibrary, onCollection}: HubProps) {
+  const playlists = shell.personal?.playlists.slice(0, 6);
   return <>
     <div className="island-grid">
-      <button onClick={onSpace}><Disc3/>音乐空间</button>
-      <button onClick={onRoaming}><Compass/>音乐漫游</button>
-      <button onClick={() => onCollection('liked')}><Heart/>喜欢与收藏</button>
-      <button onClick={() => onCollection('playlists')}><ListMusic/>我的歌单</button>
-      <button onClick={() => onCollection('history')}><History/>听歌历史</button>
-      <button onClick={onLibrary}><FolderOpen/>本地曲库</button>
+      <button data-current={activeDestination === 'space' || undefined} onClick={onSpace}><Disc3/>音乐空间</button>
+      <button data-current={activeDestination === 'roaming' || undefined} onClick={onRoaming}><Compass/>音乐漫游</button>
+      <button data-current={activeDestination === 'liked' || undefined} onClick={() => onCollection('liked')}><Heart/>喜欢与收藏</button>
+      <button data-current={activeDestination === 'playlists' || undefined} onClick={() => onCollection('playlists')}><ListMusic/>我的歌单</button>
+      <button data-current={activeDestination === 'history' || undefined} onClick={() => onCollection('history')}><History/>听歌历史</button>
+      <button data-current={activeDestination === 'library' || undefined} onClick={onLibrary}><FolderOpen/>本地曲库</button>
     </div>
     <div className="island-actions island-lists">
       <h3>歌单</h3><span className="island-spacer"/>
       <button onClick={() => onCollection('playlists', true)}><ListPlus size={16}/>新建歌单</button>
       <button disabled={!shell.onImportPlaylist} onClick={shell.onImportPlaylist}><Upload size={16}/>导入歌单</button>
     </div>
-    {!!playlists?.length && <div className="island-row">
-      {playlists.map(list => <button key={list.id} onClick={() => onCollection(list.id)} title={list.name}>
+    {!!playlists?.length && <div className="island-row island-playlists">
+      {playlists.map(list => <button key={list.id} data-current={activeDestination === list.id || undefined} onClick={() => onCollection(list.id)} title={list.name}>
         <CoverArt title={list.name} coverUrl={trackCoverUrl(list.tracks[0])}/><span>{list.name}</span>
       </button>)}
     </div>}
@@ -143,10 +150,11 @@ const tools = [
   {id:'settings', label:'系统设置', icon:Settings},
 ] as const;
 
-function ToolsPanel({onTool, onSettings}: HubProps) {
+function ToolsPanel({onTool, onSettings, activeDestination, karaokeMode}: HubProps) {
   const ordered = useFeatureUsageOrder(tools);
+  const currentTool = activeDestination === 'karaoke' ? karaokeMode ?? 'solo' : activeDestination;
   return <div className="island-grid island-tools">
-    {ordered.map(({id, label, icon: Icon}) => <button key={id} onClick={() => {
+    {ordered.map(({id, label, icon: Icon}) => <button key={id} data-current={currentTool === id || undefined} onClick={() => {
       recordFeatureUsage(id);
       if (id === 'sources' || id === 'settings') onSettings(id === 'sources');
       else if (id === 'solo' || id === 'lan') onTool('karaoke', id);
@@ -156,12 +164,15 @@ function ToolsPanel({onTool, onSettings}: HubProps) {
 }
 
 function CanvasPanel({shell}: HubProps) {
+  const layout = useDesktopLayoutMode();
   const {settings, update} = useBackgroundTone();
   const {appearanceBusy, onChooseBackground, onClearBackground} = shell;
   return <div className="island-canvas">
     <strong>画布背景</strong>
     <div>
       <button disabled={appearanceBusy || !onChooseBackground} onClick={onChooseBackground}><ImagePlus size={16}/>更换图片或视频</button>
+      {shell.appearanceBackground && shell.onEditBackgroundCrop &&
+        <button disabled={appearanceBusy} onClick={shell.onEditBackgroundCrop}>调整画面构图</button>}
       <button disabled={appearanceBusy || !shell.appearanceBackground || !onClearBackground} onClick={onClearBackground}><RotateCcw size={16}/>恢复默认背景</button>
     </div>
     <strong>通透度</strong>
@@ -175,8 +186,8 @@ function CanvasPanel({shell}: HubProps) {
         style={{backgroundColor:color}} onClick={() => update({customColor:color})}>{settings.customColor === color && <Check size={17}/>}</button>)}</div>}
     <strong>桌面首页</strong>
     <div>
-      <button aria-pressed="true" onClick={() => writeDesktopLayoutMode('island')}><Check size={16}/>灵动岛画布（推荐）</button>
-      <button aria-pressed="false" onClick={() => writeDesktopLayoutMode('classic')}>经典侧边栏</button>
+      <button aria-pressed={layout === 'island'} onClick={() => writeDesktopLayoutMode('island')}>{layout === 'island' && <Check size={16}/>}灵动岛画布（推荐）</button>
+      <button aria-pressed={layout === 'classic'} onClick={() => writeDesktopLayoutMode('classic')}>{layout === 'classic' && <Check size={16}/>}经典侧边栏</button>
     </div>
   </div>;
 }
@@ -187,7 +198,7 @@ const tabs = [
 ];
 
 function Expanded(props: HubProps) {
-  const [tab, select] = useState(0);
+  const [tab, select] = useState(props.proximity || props.overlayOnly ? 1 : 0);
   const close = () => props.onExpand(false);
   const panel = useDialogFocus<HTMLDivElement>(true, close);
   const {Panel} = tabs[tab];
@@ -206,7 +217,7 @@ function Expanded(props: HubProps) {
           onClick={() => select(i)}><Icon size={16}/>{name}</button>)}
       </div>
       <div className="island-actions">
-        {props.hasWorkspace && <Action label="返回画布" icon={House} onClick={props.onHome}/>}
+        {(props.hasWorkspace || props.proximity || props.overlayOnly) && <Action label="返回画布" icon={House} onClick={props.onHome}/>}
         <Action label="搜索 (Ctrl K)" icon={Search} onClick={props.onSearch}/>
         <Action label="新手教程" icon={CircleHelp} onClick={props.onTour}/>
         <Action label="系统设置" icon={Settings} onClick={() => props.onSettings()}/>
@@ -224,17 +235,43 @@ export default function DynamicIslandHub(props: HubProps) {
   const trigger = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
   useLayoutEffect(() => {
-    if (!expanded && wasOpen.current) trigger.current?.focus({preventScroll:true});
+    if (!expanded && wasOpen.current && !props.proximity) trigger.current?.focus({preventScroll:true});
     wasOpen.current = expanded;
   }, [expanded]);
+  if (props.overlayOnly && !expanded) return null;
+  const hidden = props.proximity && !props.revealed && !expanded;
   const noMotion = reduced || document.documentElement.matches('[data-appearance-motion=reduced],[data-ui-motion=reduced]');
   return <>
+    {hidden && <div className="zenix-island-proximity-hint" aria-hidden="true"/>}
     {expanded && <div className="zenix-island-backdrop" aria-hidden="true" onClick={() => onExpand(false)}/>}
-    <div className="zenix-dynamic-island-anchor" data-expanded={expanded} data-reduced={noMotion}>
-      <motion.div id="island-hub" className="zenix-dynamic-island" layout={noMotion ? false : 'size'}
+    <div className="zenix-dynamic-island-anchor" data-expanded={expanded} data-reduced={noMotion}
+      data-proximity={props.proximity} data-revealed={!hidden} data-overlay-only={props.overlayOnly}
+      onPointerEnter={event => { if (!event.buttons) props.onHoverChange?.(true); }}
+      onPointerLeave={event => {
+        if (!event.currentTarget.querySelector(':focus-visible')) props.onHoverChange?.(false);
+      }}
+      onFocusCapture={() => props.onHoverChange?.(true)}
+      onBlurCapture={event => {
+        if (!event.currentTarget.contains(event.relatedTarget) && !event.currentTarget.matches(':hover')) props.onHoverChange?.(false);
+      }}>
+      <motion.div id="island-hub" className="zenix-dynamic-island" inert={hidden || undefined} aria-hidden={hidden || undefined}
+        data-proximity={props.proximity} data-revealed={!hidden} layout={noMotion || props.proximity ? false : 'size'}
         style={{borderRadius:expanded ? 26 : 21}}
         transition={noMotion ? {duration:0} : {type:'spring', stiffness:380, damping:32}}>
-        {expanded ? <Expanded {...props}/> : <div className="island-pill" data-playing={playing}>
+        {expanded ? <Expanded {...props}/> : props.proximity ?
+          <div className="island-pill island-pill--proximity" data-playing={playing}>
+            <Action label="返回画布" title="返回桌面画布" icon={House} onClick={onHome}/>
+            <button type="button" className="island-search-trigger" aria-label="搜索音乐" title="搜索音乐 (Ctrl K)" onClick={onSearch}>
+              <Search size={15}/><span>搜索音乐</span><kbd>Ctrl K</kbd>
+            </button>
+            <button type="button" className="island-title island-jump-trigger" ref={trigger}
+              aria-label="展开模式与歌单切换" aria-expanded={expanded} onClick={() => onExpand(true)}>
+              {currentTrack ? <CoverArt title={currentTrack.title} coverUrl={trackCoverUrl(currentTrack)}/> : <i/>}
+              <span>{props.contextLabel || '切换模式'}</span><ChevronDown size={15}/>
+            </button>
+            {loadingHidden && <Action label="召回加载进度并回归当前歌曲" icon={LoaderCircle} onClick={onRecallLoading}/>}
+            <Action label={playing ? '暂停' : '播放'} icon={playing ? Pause : Play} onClick={toggle ?? (() => onExpand(true))}/>
+          </div> : <div className="island-pill" data-playing={playing}>
           {hasWorkspace && <Action label="返回画布" icon={House} onClick={onHome}/>}
           <button className="island-title" ref={trigger} onClick={() => onExpand(true)}
             aria-label="展开灵动岛" aria-expanded={expanded} title={currentTrack?.title || '展开灵动岛'}>

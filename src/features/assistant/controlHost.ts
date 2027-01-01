@@ -7,6 +7,8 @@ import {updatePreferences,invokeUpdate} from '../../core/updates';
 import {requestAssistantUi} from './controlUi';
 import {followHandoff} from '../connections/handoffCoordinator';
 import {pauseHost} from '../featureHost';
+// Android exposes a gain only. Keep the last audible gain across host instances.
+let previousGain:number|undefined;
 export function controlHost(mobile:boolean):ControlHost{
  const library=libraryHost(mobile);
  const invoke=async<T,>(args:Record<string,unknown>):Promise<T>=>{
@@ -14,13 +16,74 @@ export function controlHost(mobile:boolean):ControlHost{
   if(args.operation==='spaceFeatures'&&!mobile)return (await import('../space/desktop')).desktopSpaceFeature<T>(args);
   return mobile?command<T>('features',args):window.yzqxy!.companion!.invoke(args) as Promise<T>;
  };
- return {library,invoke,ui:requestAssistantUi,capture:captureSpace,
+ const playback:ControlHost['playback']=async(kind,args)=>{
+  const player=mobile?undefined:(await import('../../core/player')).player;
+  if(kind==='volume'){
+   const current=player?.snapshot??(await library.snapshot()).playback;
+   const mute=args.toggleMute?!(mobile?current.volume===0:current.muted):args.muted;
+   if(mobile&&current.volume>0)previousGain=current.volume;
+   const value=typeof mute==='boolean'
+    ?mute?0:current.volume||previousGain||.5
+    :Math.min(1,Math.max(0,Number(args.value??current.volume+Number(args.delta))));
+   if(player){
+    if(typeof mute==='boolean')player.setMuted(mute);
+    else{player.setVolume(value);if(value>0&&player.snapshot.muted)player.setMuted(false);}
+   }else await command('volume',{value});
+   return;
+  }
+  const {rate,repeat,shuffle}=args;
+  if(kind==='practice'||rate!==undefined){
+   const practice=kind==='practice'?args:{rate:Number(rate)};
+   if(player)player.configurePractice(practice);
+   else await command('playbackFeature',{operation:'practice',...practice});
+  }
+  if(kind==='mode'&&(repeat!==undefined||shuffle!==undefined)){
+   if(player){
+    if(repeat!==undefined)player.setRepeat(repeat as 'one'|'all'|'off');
+    if(typeof shuffle==='boolean'&&player.snapshot.shuffle!==shuffle)player.setShuffle(shuffle);
+   }else await command('mode',{...(repeat!==undefined?{repeat}:{}),...(shuffle!==undefined?{shuffle}:{})});
+  }
+ };
+ const overlay=async(enabled:boolean)=>{
+  if(mobile){
+   const state=await command<{permitted:boolean;enabled:boolean}>('overlayEnable',{enabled});
+   if(enabled&&!state.permitted)throw Error('请先授予悬浮歌词权限。');
+   if(state.enabled!==enabled)throw Error('未能确认悬浮歌词已切换。');
+  }else{
+   const lyrics=window.yzqxy!.desktopLyrics;
+   if(await lyrics.isVisible()!==enabled)await lyrics.toggle();
+   if(await lyrics.isVisible()!==enabled)throw Error('未能确认桌面歌词已切换。');
+  }
+ };
+ return {mobile,playback,library,invoke,ui:requestAssistantUi,capture:captureSpace,
   space:()=>mobile?command('features',{operation:'spaceFeatures',action:'read'}):Promise.resolve(readSpace()),
   saveSpace:async(value:SpaceState)=>{if(!mobile)return commitSpace(value);const saved=await invoke<SpaceState>({operation:'spaceFeatures',action:'save',value});writeSpace(saved);return saved;},
-  mode:async()=>{if(mobile)await command('mode',{repeat:'one',shuffle:false});else{const {player}=await import('../../core/player');player.setRepeat('one');if(player.snapshot.shuffle)player.setShuffle(false);}},
-  volume:async value=>{if(mobile)await command('volume',{value});else(await import('../../core/player')).player.setVolume(value);},
+  mode:()=>playback('mode',{repeat:'one',shuffle:false}),
+  volume:value=>playback('volume',{value}),
+  queue:async(action,edit)=>{
+   const operation=action==='play_next'?'next':action;
+   if(mobile){
+    await command('queueEdit',action==='clear'?{operation:'restore',tracks:[],expected:edit.expected}:{operation,...edit});
+    return;
+   }
+   const [{player},{roaming}]=await Promise.all([import('../../core/player'),import('../../core/roaming')]);
+   if(roaming.snapshot.active)throw Error('请先结束音乐漫游，再整理普通队列。');
+   if(action==='clear'){
+    if(JSON.stringify(player.snapshot.queue.map(track=>track.id))!==JSON.stringify(edit.expected))throw Error('队列已变化，请重新确认。');
+    player.clearQueue();
+   }else player.editQueue(operation,edit);
+  },
+  roaming:async start=>{
+   if(mobile)await command(start?'roamingStart':'roamingStop');
+   else{
+    const {roaming}=await import('../../core/roaming');
+    if(!start)roaming.stop();
+    else if(!roaming.snapshot.active||roaming.snapshot.phase!=='playing')await roaming.start();
+   }
+   requestAssistantUi(start?'roaming-start':'roaming-stop');
+  },
   offset:async(id,delta)=>{const key=`zenix.lyric.${id}`,raw=readLocal<Record<string,unknown>>(key,{}),offset=Math.max(-30,Math.min(30,(typeof raw.offset==='number'&&Number.isFinite(raw.offset)?raw.offset:0)+delta));writeLocal(key,{...raw,offset});if(localStorage.getItem(key)!==JSON.stringify({...raw,offset}))throw Error('歌词设置未能保存。');if(mobile)await command('lyricsConfigure',{id,offset});return offset;},
-  overlayOff:async()=>{if(mobile)await command('overlayEnable',{enabled:false});else{const overlay=window.yzqxy!.desktopLyrics;if(await overlay.isVisible())await overlay.toggle();}},
+  overlayOn:()=>overlay(true),overlayOff:()=>overlay(false),
   updates:()=>invokeUpdate({operation:'check',channel:updatePreferences().channel}),
   transfer:async(kind,signal)=>{
    if(!mobile)throw Error('当前已经在电脑上，请从已配对手机发起这条指令。');

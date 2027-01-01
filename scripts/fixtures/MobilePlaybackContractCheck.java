@@ -196,7 +196,52 @@ public final class MobilePlaybackContractCheck {
         check(!OfflineTaskIdentity.matches(task,"high","通勤",false,items),"pin intent stays independent");
         Json.put(task,"status","cancelled");check(!OfflineTaskIdentity.matches(task,"high","通勤",true,items),"cancelled task can be replaced");
     }
-    public static void main(String[] args)throws Exception{offlineIdentity();networkPreferences(new File(args[0]));queueAndBatch();lanes();sources(new File(args[0]));patientSongs(new File(args[0]));cacheAndCollections();matchingAndBackgrounds(new File(args[0]));System.out.println("MOBILE_PLAYBACK_CONTRACT_PASS");}
+    static void catalogAggregation(File folder) throws Exception {
+        PrivateStore store = new PrivateStore();
+        for (int i=0;i<15;i++) {
+            JSONObject source = source("fixture"+i);
+            source.put("kind","lx").put("settings",Json.obj("lxCatalog","alpha"));
+            source.getJSONObject("manifest").put("lxPlatforms",Json.obj("alpha",Json.obj(),"beta",Json.obj(),"gamma",Json.obj()));
+            store.sources.put(source);
+        }
+        ScriptEngine.catalogGate = new CountDownLatch(2);
+        ExecutorService pool = Executors.newFixedThreadPool(15);
+        try (MusicSources manager = new MusicSources(new android.content.Context(folder),store)) {
+            JSONObject first = manager.list().getJSONObject(0);
+            check(first.getJSONObject("settings").getString("lxCatalog").equals("all"),"old implicit choice upgraded");
+            check(first.getJSONObject("manifest").getJSONArray("settings").getJSONObject(0).getJSONArray("options").getString(0).equals("all"),"aggregate first");
+            List<Future<JSONObject>> work = new ArrayList<>();
+            for (int i=0;i<15;i++) {
+                String id = "fixture"+i;
+                work.add(pool.submit(() -> manager.searchForUi(id,"danic","")));
+            }
+            String cursor = null;
+            for (int i=0;i<work.size();i++) {
+                JSONObject result = work.get(i).get(5,TimeUnit.SECONDS);
+                JSONArray items = result.getJSONArray("items");
+                check(items.length()==2 && items.getJSONObject(0).getString("providerId").equals("fixture"+i),"source attribution");
+                check(items.getJSONObject(1).getString("title").equals("beta1"),"interleaved results");
+                cursor = result.getString("nextCursor");
+            }
+            check(ScriptEngine.catalogCalls.size()==2,"shared platform requests and runtime intersection");
+            check(new JSONObject(cursor).getJSONObject("pages").length()==1,"one directory remains");
+            check(manager.searchForUi("fixture0","danic",cursor).getJSONArray("items").length()==1,"independent continuation");
+            check(manager.searchForUi("fixture1","partial","").getJSONArray("items").length()==1,"partial failure");
+            check(manager.searchForUi("fixture2","partial","").getJSONArray("items").length()==1,"queued partial result");
+            check(Collections.frequency(ScriptEngine.catalogCalls,"beta:partial")==1,"queued readers share failures");
+            boolean failed=false;
+            try { manager.searchForUi("fixture2","failed",""); } catch (IOException expected) { failed=true; }
+            check(failed,"all directories failed");
+            manager.update("fixture0","configure",Json.obj("values",Json.obj("lxCatalog","beta")));
+            check(manager.list().getJSONObject(0).getJSONObject("settings").getBoolean("lxCatalogExplicit"),"explicit choice");
+            check(manager.searchForUi("fixture0","locked","").getJSONArray("items").length()==1,"single lock");
+            check(!ScriptEngine.catalogCalls.contains("alpha:locked"),"lock prevents other calls");
+        } finally {
+            pool.shutdownNow();
+            ScriptEngine.catalogGate=null;
+        }
+    }
+    public static void main(String[] args)throws Exception{catalogAggregation(new File(args[0]));offlineIdentity();networkPreferences(new File(args[0]));queueAndBatch();lanes();sources(new File(args[0]));patientSongs(new File(args[0]));cacheAndCollections();matchingAndBackgrounds(new File(args[0]));System.out.println("MOBILE_PLAYBACK_CONTRACT_PASS");}
 }
 
 final class PrivateStore {
@@ -238,7 +283,9 @@ final class ScriptEngine implements AutoCloseable {
     ScriptEngine(android.content.Context context,String script,JSONObject info,JSONArray hosts,boolean catalog,boolean allowHttp){this.script=script;}
     ScriptEngine(android.content.Context context,String script,JSONObject info,JSONArray hosts,boolean catalog,boolean allowHttp,boolean stateDriven){this.script=script;}
     static void checkStateWait(long timeout){if(timeout!=0)throw new AssertionError("pending playback cannot have an absolute expiry");}
-    JSONObject ready(){return new JSONObject();}
+    static CountDownLatch catalogGate;
+    static final List<String> catalogCalls = new CopyOnWriteArrayList<>();
+    JSONObject ready(){return catalogGate==null ? new JSONObject() : Json.obj("platforms",Json.array("alpha","beta","unused"));}
     Object call(String method,Object payload,JSONObject settings)throws Exception{return call(method,payload,settings,20000);}
     Object call(String method,Object payload,JSONObject settings,long timeout)throws Exception {
         String remote=payload instanceof JSONObject?((JSONObject)payload).optString("remoteId"):"";
@@ -250,6 +297,17 @@ final class ScriptEngine implements AutoCloseable {
         if(remote.equals("new-B")&&nextEntered!=null){nextEngine=this;nextEntered.countDown();releaseNext.await();if(closed)throw new CancellationException("new engine closed");}
         String quality=payload instanceof JSONObject?((JSONObject)payload).optString("quality"):"";calls.add(script+":"+method+":"+quality);if(timeout!=0&&(method.equals("resolvePlayback")||method.equals("lx")))throw new AssertionError("playback must await explicit completion");
         if((method.equals("catalog:search")||method.equals("search"))&&failSearch)throw new IOException("HTTP 503");
+        if(method.equals("catalog:search") && catalogGate!=null) {
+            JSONArray params=(JSONArray)payload;
+            String platform=params.getString(0), keyword=params.getString(1);
+            int page=params.getInt(2);
+            catalogCalls.add(platform+":"+keyword);
+            catalogGate.countDown();
+            if(!catalogGate.await(2,TimeUnit.SECONDS))throw new IOException("catalog requests ran serially");
+            if("failed".equals(keyword) || ("partial".equals(keyword) && "beta".equals(platform)))throw new IOException("fixture unavailable");
+            String key=platform+page;
+            return Json.obj("items",Json.array(Json.obj("remoteId",key,"title",key)), "nextCursor",key.equals("alpha1")?"2":null);
+        }
         if(method.equals("catalog:search"))return Json.obj("items",catalogRows);
         if(method.equals("search")){searchKeywords.add(((JSONObject)payload).optString("keyword"));return Json.obj("items",Json.array(Json.obj("remoteId","match-"+script,"title","Fixture","artist","Artist","duration",90)));}
         if(method.equals("resolvePlayback")&&failReplacement)throw new Exception("HTTP 503");

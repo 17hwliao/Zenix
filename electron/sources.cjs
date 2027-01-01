@@ -22,9 +22,57 @@ const VERSION = /^[a-z0-9][a-z0-9._-]{0,39}$/i;
 const MAX_PACKAGE = 512 * 1024;
 const MAX_CATALOG = 2 * 1024 * 1024;
 function lxPlatformKeys() { return Object.keys(lxCatalog.PLATFORMS || {}); }
+function catalogFields(platforms) {
+  const options = Object.keys(platforms);
+  if (options.length > 1) options.unshift('all');
+  return [{ key: 'lxCatalog', label: '搜索平台', type: 'select', options, default: options[0] }];
+}
+function availableCatalogs(manifest) {
+  return lxPlatformKeys().filter(key => Object.hasOwn(manifest.lxPlatforms, key));
+}
 function catalogSelection(manifest, preferred) {
-  const available = lxPlatformKeys().filter(key => Object.hasOwn(manifest.lxPlatforms, key));
-  return available.includes(preferred) ? preferred : available[0];
+  if (!manifest.lxPlatforms) return preferred || manifest.settings?.[0]?.default;
+  const available = availableCatalogs(manifest);
+  return available.includes(preferred) ? preferred : available.length > 1 ? 'all' : available[0];
+}
+
+function catalogRequests(platforms, cursor) {
+  if (!cursor || Number(cursor)) {
+    const page = Math.max(1, Math.min(100, Number(cursor) || 1));
+    return platforms.map(platform => ({ platform, page, offset: 0 }));
+  }
+  const state = JSON.parse(cursor);
+  if (state?.v !== 1 || !state.pages) throw new Error('目录分页无效');
+  return platforms.filter(key => Object.hasOwn(state.pages, key)).map(platform => {
+    const page = state.pages[platform], offset = state.offsets?.[platform] ?? 0;
+    if (!Number.isInteger(page) || page < 1 || page > 100 || !Number.isInteger(offset) || offset < 0) throw new Error('目录分页无效');
+    return { platform, page, offset };
+  });
+}
+
+// Round-robin before the UI cap. Resume unconsumed rows on the same cached page.
+function combineCatalogs(results) {
+  const ready = results.filter(result => result.status === 'fulfilled').map(result => result.value);
+  if (!ready.length && results.length) throw results[0].reason;
+  const items = [], pages = Object.create(null), offsets = Object.create(null);
+  let before;
+  do {
+    before = items.length;
+    for (const row of ready) {
+      if (items.length === 50) break;
+      if (row.offset < row.value.items.length) items.push(row.value.items[row.offset++]);
+    }
+  } while (items.length > before && items.length < 50);
+  for (const { platform, page, offset, value } of ready) {
+    const next = Number(value.nextCursor);
+    if (offset < value.items.length) {
+      pages[platform] = page;
+      offsets[platform] = offset;
+    } else if (Number.isInteger(next) && next > page && next <= 100) pages[platform] = next;
+  }
+  const state = { v: 1, pages };
+  if (Object.keys(offsets).length) state.offsets = offsets;
+  return { items, nextCursor: Object.keys(pages).length ? JSON.stringify(state) : null };
 }
 const SOURCE_PREPARE_STAGES = {
   search: ROAMING_RACE_POLICY.searchDeadlineMs,
@@ -39,7 +87,7 @@ function lxManifest(origin, script, initialized) {
   const platforms = Object.fromEntries(Object.entries(initialized?.sources || {}).filter(([key, value]) => lxPlatformKeys().includes(key) && value?.type === 'music' && Array.isArray(value.actions) && value.actions.includes('musicUrl')).map(([key, value]) => [key, { name: boundedText(value.name, 40) || lxCatalog.PLATFORMS[key], qualitys: (value.qualitys || []).filter(type => ['128k', '320k', 'flac', 'flac24bit'].includes(type)) }]));
   if (!Object.keys(platforms).length) throw new Error('音乐源脚本没有声明 Zenix 可搜索的音乐平台');
   const id = `lx.${createHash('sha256').update(origin.label.toLowerCase()).digest('hex').slice(0, 24)}`;
-  return { schemaVersion: 1, id, name: boundedText(info.name, 60), version, entry: 'index.js', capabilities: ['search', 'resolvePlayback', 'lyrics'], qualities: ['standard', 'high', 'lossless'], network: { apiHosts: [], mediaHosts: [], artworkHosts: [] }, settings: [{ key: 'lxCatalog', label: '搜索平台', type: 'select', options: Object.keys(platforms), default: Object.keys(platforms)[0] }], lxPlatforms: platforms };
+  return { schemaVersion: 1, id, name: boundedText(info.name, 60), version, entry: 'index.js', capabilities: ['search', 'resolvePlayback', 'lyrics'], qualities: ['standard', 'high', 'lossless'], network: { apiHosts: [], mediaHosts: [], artworkHosts: [] }, settings: catalogFields(platforms), lxPlatforms: platforms };
 }
 function validateLxManifest(raw) {
   if (!raw || !SOURCE_ID.test(raw.id) || !raw.id.startsWith('lx.') || !VERSION.test(raw.version) || !raw.lxPlatforms || typeof raw.lxPlatforms !== 'object') throw new Error('音乐源记录无效');
@@ -48,7 +96,7 @@ function validateLxManifest(raw) {
   // Dropping these entries would also break unrelated sources on the next index save.
   const declared = Object.fromEntries(Object.entries(raw.lxPlatforms).filter(([, value]) => Array.isArray(value?.qualitys)));
   if (!Object.keys(declared).length) throw new Error('音乐源缺少可用搜索目录');
-  const settings = [{ key: 'lxCatalog', label: '搜索平台', type: 'select', options: Object.keys(platforms), default: Object.keys(platforms)[0] }];
+  const settings = catalogFields(platforms);
   return { ...raw, capabilities: [...new Set([...(Array.isArray(raw.capabilities) ? raw.capabilities : []).filter(value => value !== 'resolveDownload'), 'lyrics'])], settings, lxPlatforms: declared };
 }
 
@@ -275,7 +323,7 @@ class SourceManager {
     try { await runner.start(script); manifest = lxManifest(origin, script, runner.lxInfo); }
     finally { runner.destroy(); }
     const index = this.records.findIndex(item => item.id === id);
-    const previousCatalog = this.settings[id]?.lxCatalog || this.records[index]?.manifest.settings.find(field => field.key === 'lxCatalog')?.default;
+    const previousCatalog = this.settings[id]?.lxCatalog;
     const next = { kind: 'lx', id, manifest, enabled: true, networkPolicy: policy, origin, sha256: createHash('sha256').update(script).digest('hex'), manualOrder: this.records[index]?.manualOrder, installedAt: this.records[index]?.installedAt || Date.now() };
     const target = path.join(this.folder, id, manifest.version);
     await fs.mkdir(target, { recursive: true });
@@ -283,7 +331,7 @@ class SourceManager {
     await fs.writeFile(path.join(target, 'index.js'), script, 'utf8');
     this.retireSource(id);
     if (index >= 0) this.records[index] = next; else this.records.push(next);
-    if (manifest.lxPlatforms[previousCatalog]) this.settings[id] = { ...this.settings[id], lxCatalog: previousCatalog };
+    if (manifest.settings[0].options.includes(previousCatalog)) this.settings[id] = { ...this.settings[id], lxCatalog: previousCatalog };
     else if (this.settings[id]) delete this.settings[id].lxCatalog;
     await this.save();
     return this.list();
@@ -326,6 +374,7 @@ class SourceManager {
       next[field.key] = value;
     }
     if (values?.__allowHttp !== undefined || values?.__allowedHosts !== undefined) record.networkPolicy = sourcePolicy({ allowHttp: values.__allowHttp === 'true', hosts: String(values.__allowedHosts || '').trim() ? String(values.__allowedHosts).split(/[\s,]+/).filter(Boolean) : null });
+    if (record.kind === 'lx' && values?.lxCatalog !== undefined) next.lxCatalogExplicit = true;
     this.settings[id] = next; this.retireSource(id);
     await this.save(); return next;
   }
@@ -531,33 +580,67 @@ class SourceManager {
   makeCoverUrl(sourceId, remoteId) {
     return `yzqxy://source-cover/${encodeURIComponent(sourceId)}/${encodeURIComponent(remoteId)}`;
   }
+  async searchCatalogPlatform(platform, query, page, size, signal) {
+    signal?.throwIfAborted();
+    const key = JSON.stringify([platform, query.normalize('NFKC'), page, size]);
+    const cached = this.catalogCache.get(key);
+    if (cached) return cached;
+    let flight = this.catalogPending.get(key);
+    if (!flight) {
+      const revision = this.catalogRevision;
+      const controller = new AbortController();
+      flight = { controller, consumers: 0 };
+      this.catalogPending.set(key, flight);
+      flight.promise = runWithDeadline(controller.signal, 15000, '目录搜索',
+        abortable => lxCatalog.search(platform, query, page, size, abortable)
+      ).then(value => {
+        controller.signal.throwIfAborted();
+        if (!Array.isArray(value?.items)) throw new Error('目录搜索返回的数据格式错误');
+        if (revision === this.catalogRevision) this.catalogCache.set(key, value);
+        return value;
+      }).finally(() => {
+        if (this.catalogPending.get(key) === flight) this.catalogPending.delete(key);
+      });
+    }
+    // Each source can stop waiting independently. Only the final reader cancels I/O.
+    flight.consumers++;
+    let abort;
+    try {
+      if (!signal) return await flight.promise;
+      const stopped = new Promise((_, reject) => {
+        abort = () => reject(signal.reason);
+        signal.addEventListener('abort', abort, { once: true });
+        if (signal.aborted) abort();
+      });
+      return await Promise.race([flight.promise, stopped]);
+    } finally {
+      if (abort) signal.removeEventListener('abort', abort);
+      if (--flight.consumers === 0 && this.catalogPending.get(key) === flight) {
+        this.catalogPending.delete(key);
+        flight.controller.abort();
+      }
+    }
+  }
   async search(id, keyword, cursor = null, pageSize = 25, signal) {
     const record = this.record(id);
     const size = Math.max(1, Math.min(50, Number(pageSize) || 25));
     const platform = record.kind === 'lx' ? catalogSelection(record.manifest, this.settings[id]?.lxCatalog) : undefined;
     const revision = this.catalogRevision;
-    const page = Math.max(1, Math.min(100, Number(cursor) || 1));
     const query = boundedText(keyword, 150);
-    const catalogKey = JSON.stringify([platform, query, page, size]);
     let result;
     if (record.kind === 'lx') {
+      signal?.throwIfAborted();
       if (!platform) throw new Error('请先安装匹配的本地目录适配器');
-      result = this.catalogCache.get(catalogKey);
-      if (!result && signal) {
-        result = await lxCatalog.search(platform, query, page, size, signal);
-        signal.throwIfAborted();
-        if (revision === this.catalogRevision && result && Array.isArray(result.items)) this.catalogCache.set(catalogKey, result);
-      }
-      if (!result) {
-        let pending = this.catalogPending.get(catalogKey);
-        if (!pending) {
-          pending = lxCatalog.search(platform, query, page, size).then(value => {
-            if (revision === this.catalogRevision) this.catalogCache.set(catalogKey, value);
-            return value;
-          }).finally(() => { if (this.catalogPending.get(catalogKey) === pending) this.catalogPending.delete(catalogKey); });
-          this.catalogPending.set(catalogKey, pending);
-        }
-        result = await pending;
+      if (platform === 'all') {
+        const requests = catalogRequests(availableCatalogs(record.manifest), cursor);
+        const results = await Promise.allSettled(requests.map(async row => ({
+          ...row, value: await this.searchCatalogPlatform(row.platform, query, row.page, size, signal),
+        })));
+        signal?.throwIfAborted();
+        result = combineCatalogs(results);
+      } else {
+        const page = Math.max(1, Math.min(100, Number(cursor) || 1));
+        result = await this.searchCatalogPlatform(platform, query, page, size, signal);
       }
     } else result = await this.call(id, 'search', { keyword: query, cursor: cursor == null ? null : boundedText(cursor, 300), pageSize: size }, signal);
     signal?.throwIfAborted();
@@ -580,7 +663,7 @@ class SourceManager {
       const coverUrl = canLoadArtwork ? this.makeCoverUrl(id, remoteId) : undefined;
       return { id: `source:${encodeURIComponent(id)}:${encodeURIComponent(remoteId)}`, source: 'custom', providerId: id, remoteId, path: '', audioUrl: '', title, artist: boundedText(item.artist, 150), album: boundedText(item.album, 150), duration: Math.max(0, Number(item.duration) || 0), coverUrl };
     }).filter(Boolean);
-    return { items, nextCursor: result.nextCursor == null ? null : boundedText(result.nextCursor, 300) };
+    return { items, nextCursor: result.nextCursor == null ? null : platform === 'all' ? result.nextCursor : boundedText(result.nextCursor, 300) };
   }
   async cached(track, quality = 'high', cacheAsId = '') {
     const id = track?.providerId, remoteId = track?.remoteId;

@@ -17,7 +17,7 @@ function section(start, end) {
 }
 
 test('one window owns the controls, lyric rows and fixed-height badge bar', () => {
-  assert.doesNotMatch(java, /lockZone|lockFrame|lockBackdrop|FLAG_NOT_TOUCHABLE/);
+  assert.doesNotMatch(java, /lockZone|lockFrame|lockBackdrop/);
   for (const method of ['addView', 'updateViewLayout', 'removeView']) {
     assert.equal(java.split('windows.' + method + '(').length - 1, 1);
     assert.ok(java.includes('windows.' + method + '(root'));
@@ -31,7 +31,7 @@ test('one window owns the controls, lyric rows and fixed-height badge bar', () =
   assert.match(section('public void onDestroy()', 'private static final class Icon'), /lockedBadge\.animate\(\)\.cancel\(\)/);
 });
 
-test('locked mode is transparent, touchable and draws only the white lock with a thin halo', () => {
+test('locked mode is transparent, passes touches through and draws only the white lock with a thin halo', () => {
   assert.match(java, /FLAG_NOT_FOCUSABLE\s*\|\s*WindowManager\.LayoutParams\.FLAG_NOT_TOUCH_MODAL/);
   assert.match(java, /frame\.alpha = 1f;/);
   const resize = section('private void resize()', 'private String formatLine');
@@ -47,19 +47,32 @@ test('locked mode is transparent, touchable and draws only the white lock with a
   assert.doesNotMatch(java, /drawCircle|GradientDrawable\.OVAL/);
 });
 
-test('the first touch reveals the badge without changing layout or unlocking', () => {
-  assert.match(java, /rows\.setOnTouchListener\(this::onDragTouch\)/);
-  assert.match(java, /lockBar\.setOnTouchListener\(this::onLockedTouch\)/);
-  assert.match(java, /private boolean onDragTouch\([^{]+\{\s*if \(locked\) return onLockedTouch\(view, event\);/);
-  assert.match(java, /lockedBadge\.setOnClickListener\(v -> \{\s*if \(shouldShowLockedBadge\(\)\) setLockedState\(false, true\);\s*else peekLock\(\);/);
-  const badge = section('private final Runnable hideLock', 'private void reveal()');
-  assert.match(badge, /lockedBadge\.setClickable\(visible\)/);
-  assert.doesNotMatch(badge, /resize\(|setVisibility\(|expanded\s*=|updateWindow\(/);
+test('the whole card accepts taps and drags, with no hidden touch target when locked', () => {
+  for (const name of ['contentBox','rows','grip','controls','footer'])
+    assert.ok(java.includes(name + '.setOnTouchListener(this::onDragTouch)'));
+  assert.ok(java.indexOf('footer=column()') < java.indexOf('footer.setOnTouchListener('), 'footer must be initialized before attaching touch listener');
+  assert.match(java, /row\.setClickable\(false\);\s*row\.setFocusable\(false\)/);
+  assert.match(java, /ViewConfiguration\.get\(this\)\.getScaledTouchSlop\(\)/);
+  const create = section('public void onCreate()', 'private Notification buildNotification');
+  assert.match(create, /Json.put\(settings, "locked", false\)[\s\S]*store.enqueue[\s\S]*locked = false;\s*expanded = true;/);
+  const resize = section('private void resize()', 'private String formatLine');
+  assert.match(resize, /if \(locked\)[\s\S]*frame.flags \|= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;[\s\S]*getMaximumObscuringOpacityForTouch\(\)[\s\S]*else \{\s*frame.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;\s*frame.alpha = 1f;[\s\S]*updateWindow\(\)/);
+  assert.doesNotMatch(java,/peekLock|onLockedTouch|lockedBadge\.setOnClickListener/);
+  assert.match(settings, /data-mobile-setting="overlay"[\s\S]*背景完全透明，触摸穿透[\s\S]*通知栏或在此解锁、关闭歌词/);
+  assert.match(java, /背景透明，触摸穿透[\s\S]*"解锁歌词" : "锁定歌词"[\s\S]*"关闭歌词", close/);
 });
 
-test('settings and notification describe the same unlock gesture', () => {
-  assert.match(settings, /data-mobile-setting="overlay"[\s\S]*?<p>锁图标会随悬浮歌词一起移动；锁定后背景完全透明无黑底，白锁 2\.5 秒后自动隐藏，轻触歌词可唤出白锁并点击解锁（也可在通知栏或此处解锁）。<\/p>/);
-  assert.ok(java.includes('已锁定（透明无黑底）· 轻触歌词唤出白锁点击解锁，或点下方「解锁歌词」'));
+test('media controls, loading notification and system tile share the overlay lifecycle', () => {
+  const source = name => read('android/app/src/main/java/com/zenix/musicplayer/' + name + '.java');
+  const playback = source('PlaybackService'), tile = source('LyricOverlayTileService');
+  assert.match(playback,/setCallback\(new OverlayCallback\(\)\)/);
+  assert.match(playback,/TOGGLE_LYRIC_OVERLAY[\s\S]*onConnect[\s\S]*add\(TOGGLE_LYRIC_OVERLAY\)[\s\S]*onCustomCommand[\s\S]*runtime.toggleOverlayFromShade\(\)/);
+  assert.match(playback,/setSessionCommand\(TOGGLE_LYRIC_OVERLAY\)[\s\S]*session.setCustomLayout[\s\S]*session.setMediaButtonPreferences/);
+  assert.match(playback,/notificationAction\("notification-toggle-overlay",\s*27\)[\s\S]*"notification-toggle-overlay"\).contains[\s\S]*notificationNonce.equals[\s\S]*"notification-toggle-overlay".equals\(action\)[\s\S]*runtime.toggleOverlayFromShade\(\)/);
+  assert.match(tile,/extends TileService[\s\S]*requestListeningState[\s\S]*onStartListening[\s\S]*onClick[\s\S]*startActivityAndCollapse\(PendingIntent[\s\S]*toggleOverlayFromShade/);
+  assert.match(read('android/app/src/main/AndroidManifest.xml'),/LyricOverlayTileService[\s\S]*BIND_QUICK_SETTINGS_TILE[\s\S]*quicksettings.action.QS_TILE/);
+  assert.match(source('ZenixRuntime'), /stopService[\s\S]*LyricOverlayService.start\(context, true\)[\s\S]*refreshOverlayAction[\s\S]*LyricOverlayTileService.requestSync[\s\S]*emit\(\)/);
+  assert.equal(java.match(/runtime.syncOverlayControls\(\)/g).length,3);
 });
 
 test('exercise service timers, locked gestures and clamping on a JDK without Android', t => {
@@ -69,10 +82,16 @@ test('exercise service timers, locked gestures and clamping on a JDK without And
   const file = path.join(dir, 'OverlayCheck.java');
   fs.writeFileSync(file, `
 class OverlayCheck {
-    ${section('private static final long LOCK_AUTO_HIDE_MS', 'private boolean locked')}
+    ${section('private static final long LOCK_AUTO_HIDE_MS', 'private int touchSlop')}
     boolean locked, expanded, lockHidden, screenActive = true;
     int shown, x, y, width, height, widthPixels, heightPixels;
-    OverlayCheck main = this, root = this, frame = this;
+    OverlayCheck main = this, root = this, frame = this, runtime = this, rows = this;
+    int saves, clicks, touchSlop = 10, startX, startY;
+    float dragX, dragY;
+    boolean dragging;
+    void syncOverlayControls() {}
+    void performClick() { clicks++; toggleControls(); }
+    void updateWindow() {}
     Runnable pending, collapse = () -> {};
     long delay;
     int updates;
@@ -82,18 +101,18 @@ class OverlayCheck {
     void resize() {}
     void render() {}
     void updateNotification() {}
-    void save() {}
+    void save() { saves++; }
     static class View {}
-    record MotionEvent(int getActionMasked) { static final int ACTION_DOWN = 0; }
+    record MotionEvent(int getActionMasked, float getRawX, float getRawY) { static final int ACTION_DOWN = 0, ACTION_UP = 1, ACTION_MOVE = 2, ACTION_CANCEL = 3; }
     OverlayCheck getResources() { return this; }
     OverlayCheck getDisplayMetrics() { return this; }
     int getHeight() { return height; }
     int statusBarInset() { return dp(26); }
     int dp(int units) { return Math.round(units * 2.75f); }
     ${section('private void setLockedState', '@Override public int onStartCommand')}
-    ${section('private boolean onLockedTouch', 'private boolean onDragTouch')}
+    ${section('private void toggleControls', 'private final Runnable collapse')}
     ${section('private final Runnable hideLock', 'private void updateBadge')}
-    ${section('private void peekLock()', 'private void reveal()')}
+    ${section('private void reveal()', 'private int statusBarInset()')}
     ${section('private int maxWindowHeight()', 'private void updateWindow()')}
 
     public static void main(String[] args) { new OverlayCheck().check(); }
@@ -103,16 +122,24 @@ class OverlayCheck {
         pending.run();
         assert !shouldShowLockedBadge();
         x = 81; y = 212;
-        for (int gesture = 0; gesture < 2; gesture++) {
-            int before = updates;
-            assert onLockedTouch(null, new MotionEvent(0));
-            assert shouldShowLockedBadge() && pending == hideLock && delay == 3500;
-            assert onLockedTouch(null, new MotionEvent(2));
-            assert onLockedTouch(null, new MotionEvent(1));
-            assert updates == before + 1 && locked && !expanded && x == 81 && y == 212;
-        }
+        assert !onDragTouch(null, new MotionEvent(0, 12, 12));
+        assert !shouldShowLockedBadge() && locked && !expanded;
         setLockedState(false, true);
         assert !shouldShowLockedBadge() && pending == collapse && expanded;
+        widthPixels = 1080; heightPixels = 2376;
+        int before = saves;
+        onDragTouch(null, new MotionEvent(0, 12, 12));
+        assert pending == null;
+        onDragTouch(null, new MotionEvent(2, 18, 20));
+        assert x == 87 && y == 220;
+        onDragTouch(null, new MotionEvent(1, 22, 32));
+        assert clicks == 0 && x == 91 && y == 232 && saves == before+1 && pending == collapse;
+        onDragTouch(null, new MotionEvent(0, 12, 12));
+        onDragTouch(null, new MotionEvent(1, 18, 19));
+        assert clicks == 1 && !expanded && pending == null && x == 91 && y == 232;
+        onDragTouch(null, new MotionEvent(0, 12, 12));
+        onDragTouch(null, new MotionEvent(1, 12, 12));
+        assert clicks == 2 && expanded && pending == collapse;
         for (int w : new int[]{320,360,390,430,800}) {
             widthPixels = dp(w);
             heightPixels = dp(w == 800 ? 320 : 800);

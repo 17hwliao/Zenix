@@ -1,9 +1,11 @@
+import {useGlassConfirm} from '../../ui/useGlassConfirm';
 import {Check, FileArchive, Trash2, Upload} from 'lucide-react';
 import {useRef, useState} from 'react';
 import {useThemeLibrary} from './storage';
 import './themes.css';
 
 export default function ThemeSettings() {
+  const {confirm,dialog} = useGlassConfirm();
   const library = useThemeLibrary();
   const file = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState('');
@@ -38,7 +40,7 @@ export default function ThemeSettings() {
   };
 
   const remove = async (id: string) => {
-    if (busy || !window.confirm('删除这个本地主题包？内置主题和当前播放不会受影响。')) return;
+    if (busy || !await confirm({title:'删除主题包',message:'删除这个本地主题包？内置主题和当前播放不会受影响。',confirmLabel:'删除',danger:true})) return;
     setBusy(true);
     setError('');
     setMessage('');
@@ -53,6 +55,7 @@ export default function ThemeSettings() {
   };
 
   return <section className="zenix-theme-settings" data-setting="themes" data-mobile-setting="themes" aria-labelledby="zenix-theme-heading">
+    {dialog}
     <header className="zenix-theme-settings-head">
       <div>
         <h3 id="zenix-theme-heading">歌词主题</h3>

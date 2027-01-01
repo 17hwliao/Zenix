@@ -1,3 +1,5 @@
+import MobileLyricsLayout from './MobileLyricsLayout';
+import type {AssistantView} from '../features/assistant/controlUi';
 import {PureLyricsFxBar,PureLyricsStage} from '../features/pureLyrics/PureLyricsStage';
 import {usePureLyricsPrefs} from '../features/pureLyrics/storage';
 import BrowseLinks from '../ui/BrowseLinks';
@@ -12,7 +14,7 @@ import type { LyricLine, PlayerState, Track } from '../core/types';
 import { isNativeMobile, isAndroid, command, supportsOverlay, readLyrics, type MobileSnapshot } from './native';
 import { useSongGesture } from './useSongGesture';
 import {useSpaceSettings} from '../features/space/state';
-import {lyricWindow, themeVariables} from '../features/themes/model';
+import {themeVariables} from '../features/themes/model';
 import {useActiveTheme} from '../features/themes/storage';
 import {useSmoothedPlaybackPosition} from './useSmoothedPlaybackPosition';
 import {mobileSeekExpected,useMobilePlaybackProgress,type MobileSeekExpected} from './playbackProgress';
@@ -32,7 +34,7 @@ function artwork(track: Track) {
   }
   return task;
 }
-export const Art = memo(function Art({ track, defer = false }: { track?: Track; defer?: boolean }) {
+export const Art = memo(function Art({ track, defer = false, eager = false }: { track?: Track; defer?: boolean; eager?: boolean }) {
   const [failed, setFailed] = useState(false);
   const [resolved, setResolved] = useState<string>();
   const element = useRef<HTMLDivElement | HTMLImageElement | null>(null);
@@ -46,15 +48,28 @@ export const Art = memo(function Art({ track, defer = false }: { track?: Track; 
     setFailed(false); setResolved(undefined); localRetry.current=undefined;
   }, [needsNative, track?.id, track?.coverUrl, track?.coverHint]);
   useEffect(() => {
-    if (!needsNative || !track || defer || localCover && !failed) return;
+    if (!needsNative || !track || defer || (localCover ? !failed : failed)) return;
     let cancelled = false, requested = false, settled = false;
     const load = () => { if (requested || localCover && localRetry.current===identity) return; requested = true;if(localCover)localRetry.current=identity;void artwork(track).then(value => { settled=true;if (!cancelled && value.url?.startsWith('/')) { setResolved(value.url); setFailed(false); } }).catch(() => {settled=true;}); };
-    const observer = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) { observer.disconnect(); load(); } }, { rootMargin: '120px' });
-    if (element.current) observer.observe(element.current);
-    return () => { cancelled = true; observer.disconnect();if(requested&&!settled&&localRetry.current===identity)localRetry.current=undefined; };
-  }, [needsNative, track?.id, track?.coverUrl, track?.coverHint, defer, failed]);
-  return url && !failed ? <img ref={node => { element.current = node; }} className="mobile-art" src={fileUrl(url)} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} draggable={false} /> : <div ref={node => { element.current = node; }} className="mobile-art art-fallback"><Disc3 /><span>{track?.title?.slice(0, 1) || 'Z'}</span></div>;
-}, (previous, next) => previous.defer === next.defer && previous.track?.source === next.track?.source && previous.track?.id === next.track?.id && previous.track?.coverUrl === next.track?.coverUrl && previous.track?.coverHint === next.track?.coverHint && previous.track?.title === next.track?.title);
+    let observer: IntersectionObserver | undefined;
+    if (eager) load();
+    else {
+      observer = new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) {
+          observer?.disconnect();
+          load();
+        }
+      }, { rootMargin: '120px' });
+      if (element.current) observer.observe(element.current);
+    }
+    return () => {
+      cancelled = true;
+      observer?.disconnect();
+      if (requested && !settled && localRetry.current === identity) localRetry.current = undefined;
+    };
+  }, [needsNative, track?.id, track?.coverUrl, track?.coverHint, defer, eager, failed]);
+  return url && !failed ? <img ref={node => { element.current = node; }} className="mobile-art" src={fileUrl(url)} alt="" loading={eager ? 'eager' : 'lazy'} decoding="async" onError={() => setFailed(true)} draggable={false} /> : <div ref={node => { element.current = node; }} className="mobile-art art-fallback"><Disc3 /><span>{track?.title?.slice(0, 1) || 'Z'}</span></div>;
+}, (previous, next) => previous.eager === next.eager && previous.defer === next.defer && previous.track?.source === next.track?.source && previous.track?.id === next.track?.id && previous.track?.coverUrl === next.track?.coverUrl && previous.track?.coverHint === next.track?.coverHint && previous.track?.title === next.track?.title);
 export function Seek({ position, duration, onSeek, compact = false, playing, track, selectionRevision }: { position?: number; duration?: number; onSeek: (seconds: number, expected?: MobileSeekExpected) => void; compact?: boolean; playing?: boolean; track?: Track; selectionRevision?: number }) {
   const progress = useMobilePlaybackProgress();
   const ownsProgress = Boolean(
@@ -111,12 +126,85 @@ function MobileStage({revision,...props}:Parameters<typeof PureLyricsStage>[0]&{
     duration={current?live.duration:props.duration} playing={current?live.playing&&!live.buffering:props.playing}/>;
 }
 
-export function FullPlayer({ assistantView, state, act, actions, close, queue, longPress, dialogRef, modalInert = false, playbackStatus }: { assistantView?:{pure?:boolean;revision:number}; state: MobileSnapshot; act: (action: string, payload?: Record<string, unknown>) => Promise<unknown>; actions: ReactNode; close: () => void; queue: () => void; longPress?: (song:Track)=>void; dialogRef?: RefObject<HTMLElement | null>; modalInert?: boolean; playbackStatus?: ReactNode }) {
+function usePlayerSwipe(pure: boolean, blocked: boolean, reduced: boolean, change: (value: boolean) => void) {
+  const gesture = useRef<{ id: number; x: number; y: number; t: number; horizontal: boolean } | null>(null);
+  const suppressClickUntil = useRef(0);
+  function reset(host: HTMLElement) {
+    gesture.current = null;
+    host.style.removeProperty('--page-drag');
+  }
+  return {
+    onPointerDownCapture(event: React.PointerEvent<HTMLElement>) {
+      reset(event.currentTarget);
+      suppressClickUntil.current = 0;
+      if (blocked || event.button !== 0 || !event.isPrimary || (event.target as Element).closest(
+        'input,[role="slider"],.mobile-seek,.fx-pad,.fx-pads,.pure-side-dock,.listening-lyric-controls,.full-action-row,.transport'
+      )) return;
+      gesture.current = {id: event.pointerId, x: event.clientX, y: event.clientY, t: performance.now(), horizontal: false};
+    },
+    onPointerMoveCapture(event: React.PointerEvent<HTMLElement>) {
+      const start = gesture.current;
+      if (!start || start.id !== event.pointerId) return;
+      const dx = event.clientX - start.x, dy = event.clientY - start.y;
+      if (!start.horizontal) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) {
+          reset(event.currentTarget);
+          return;
+        }
+        if (Math.abs(dx) <= 10 || Math.abs(dx) <= Math.abs(dy) * 1.15) return;
+        start.horizontal = true;
+        if (event.pointerType === 'touch' || event.buttons > 0) {
+          try {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          } catch {
+            // Some WebViews release implicit capture before the move reaches React.
+          }
+        }
+      }
+      if (!reduced) {
+        const offset = (pure ? 1 : -1) * Math.min(110, Math.max(0, pure ? dx : -dx) * .65);
+        event.currentTarget.style.setProperty('--page-drag', offset + 'px');
+      }
+    },
+    onPointerUpCapture(event: React.PointerEvent<HTMLElement>) {
+      const start = gesture.current;
+      if (!start || start.id !== event.pointerId) return;
+      reset(event.currentTarget);
+      if (!start.horizontal) return;
+      suppressClickUntil.current = Date.now() + 350;
+      const directionalDelta = (event.clientX - start.x) * (pure ? 1 : -1);
+      if (!blocked && (directionalDelta >= 44 || (directionalDelta >= 26 && performance.now() - start.t <= 260))) {
+        change(!pure);
+      }
+    },
+    onPointerCancelCapture(event: React.PointerEvent<HTMLElement>) {
+      if (gesture.current?.id === event.pointerId) reset(event.currentTarget);
+    },
+    onKeyDownCapture() { suppressClickUntil.current = 0; },
+    onClickCapture(event: React.MouseEvent<HTMLElement>) {
+      if (Date.now() < suppressClickUntil.current) {
+        event.stopPropagation();
+        event.preventDefault();
+        suppressClickUntil.current = 0;
+      }
+    },
+    onDragStartCapture(event: React.DragEvent<HTMLElement>) { event.preventDefault(); },
+  };
+}
+
+export function FullPlayer({ assistantView, state, act, actions, close, queue, longPress, dialogRef, modalInert = false, playbackStatus }: { assistantView?:AssistantView; state: MobileSnapshot; act: (action: string, payload?: Record<string, unknown>) => Promise<unknown>; actions: ReactNode; close: () => void; queue: () => void; longPress?: (song:Track)=>void; dialogRef?: RefObject<HTMLElement | null>; modalInert?: boolean; playbackStatus?: ReactNode }) {
   const [pureLyrics,setPureLyrics]=useState(Boolean(assistantView?.pure));
   const [pureSideOpen,setPureSideOpen]=useState(false);
   const [lyricControlsOpen,setLyricControlsOpen]=useState(false);
   const prefs=usePureLyricsPrefs();
-  useEffect(()=>{if(assistantView)setPureLyrics(Boolean(assistantView.pure));},[assistantView]);
+  const appliedRevision=useRef<number|undefined>(undefined);
+  useEffect(()=>{
+    if(!assistantView||appliedRevision.current===assistantView.revision)return;
+    appliedRevision.current=assistantView.revision;
+    setPureSideOpen(false);setLyricControlsOpen(false);
+    if(assistantView.togglePage)setPureLyrics(value=>!value);
+    else if(assistantView.pure!==undefined)setPureLyrics(assistantView.pure);
+  },[assistantView]);
   useEffect(()=>{if(!pureLyrics)setPureSideOpen(false);},[pureLyrics]);
   useEffect(()=>{
     if(!pureSideOpen)return;
@@ -142,6 +230,13 @@ export function FullPlayer({ assistantView, state, act, actions, close, queue, l
   const seek=useCallback((seconds:number,expected=mobileSeekExpected(track,player.selectionRevision))=>{
     void actRef.current('seek',{seconds,...(expected?{expected}:{} )});
   },[track,player.selectionRevision]);
+  const swipe = usePlayerSwipe(pureLyrics, pureSideOpen || lyricControlsOpen || modalInert, !!reducedMotion, setPureLyrics);
+  const inline = prefs.mobileFullLyricsLayout === 'inline';
+  const overlayLabel = state.overlay?.enabled ? '关闭悬浮歌词' : '悬浮歌词';
+  const pages = <div className="full-pages" role="group" aria-label="播放页">
+    <button type="button" aria-label="封面" aria-pressed={!pureLyrics} onClick={() => setPureLyrics(false)}/>
+    <button type="button" aria-label="歌词纯净模式" aria-pressed={pureLyrics} onClick={() => setPureLyrics(true)}/>
+  </div>;
   const songGesture=useSongGesture(track&&longPress?()=>longPress(track):undefined);
   const [lines, setLines] = useState<LyricLine[]>([]), [loading, setLoading] = useState(false);
   const shownLines=useMemo(()=>lines.map(line=>({...line,time:Math.max(0,line.time+lyricDisplay.offset),translation:lyricDisplay.translation?line.translation:undefined})),[lines,lyricDisplay.offset,lyricDisplay.translation]);
@@ -160,12 +255,13 @@ export function FullPlayer({ assistantView, state, act, actions, close, queue, l
     return()=>{cancelled=true;};
   },[track?.id,entered,present]);
   if (!track) return null;
-return <motion.section ref={dialogRef} tabIndex={-1} className={`mobile-full-player${pureLyrics?' is-pure-lyrics':''}`} role="dialog" aria-modal="true" aria-label={`正在播放 ${track.title}`} inert={modalInert || undefined} data-lyric-theme={theme.id} style={{willChange:'transform',...themeVariables(theme)}} initial="closed" animate="open" exit="closed" variants={panelVariants} onAnimationComplete={name=>{if(name==='open'&&present)setEntered(true);}}>{entered && <div className="full-player-art"><Art track={track} /></div>}{!pureLyrics && <header><button aria-label="收起" onClick={close}><ChevronDown /></button><span>ZENIX · NOW PLAYING</span><div className="full-player-tools"><button aria-label="歌词设置与校正" aria-pressed={lyricControlsOpen} title="歌词设置与校正" onClick={()=>setLyricControlsOpen(value=>!value)}><SlidersHorizontal/></button><button aria-label="歌词纯净模式" aria-pressed={false} onClick={()=>{setPureSideOpen(false);setPureLyrics(true);}}><Captions/></button><button aria-label="播放列表" onClick={queue}><ListMusic /></button></div></header>}<div className="full-song" aria-hidden={pureLyrics} inert={pureLyrics || undefined} {...songGesture.handlers}><Art track={track} defer={!entered} /><h1>{track.title}</h1><BrowseLinks track={track}/><PlaybackCacheBadge trackId={track.id} fallback={player.cacheStatus}/></div><LyricControls value={lyricDisplay} change={changeLyricDisplay} controlledOpen={lyricControlsOpen} onClose={()=>setLyricControlsOpen(false)}/>
+return <motion.section {...swipe} data-layout={prefs.mobileFullLyricsLayout} ref={dialogRef} tabIndex={-1} className={`mobile-full-player${pureLyrics?' is-pure-lyrics':''}${pureLyrics && prefs.fxMode==='classic'?' is-classic-pure':''}`} role="dialog" aria-modal="true" aria-label={`正在播放 ${track.title}`} inert={modalInert || undefined} data-lyric-theme={theme.id} style={{willChange:'transform',...themeVariables(theme)}} initial="closed" animate="open" exit="closed" variants={panelVariants} onAnimationComplete={name=>{if(name==='open'&&present)setEntered(true);}}>{entered && <div className="full-player-art"><Art key={artworkKey(track)} track={track} eager /></div>}{!pureLyrics && <header><button aria-label="收起" onClick={close}><ChevronDown /></button>{pages}<div className="full-player-tools"><button aria-label="歌词设置与校正" aria-pressed={lyricControlsOpen} title="歌词设置与校正" onClick={()=>setLyricControlsOpen(value=>!value)}><SlidersHorizontal/></button><button aria-label="播放列表" onClick={queue}><ListMusic /></button></div></header>}<div className="full-song" aria-hidden={pureLyrics} inert={pureLyrics || undefined} {...songGesture.handlers}><Art track={track} defer={!entered} /><h1>{track.title}</h1><BrowseLinks track={track}/></div><LyricControls extra={<MobileLyricsLayout/>} value={lyricDisplay} change={changeLyricDisplay} controlledOpen={lyricControlsOpen} onClose={()=>setLyricControlsOpen(false)}/>
     {pureLyrics && prefs.fxMode!=='classic'
       ? <MobileStage platform="mobile" prefs={prefs} track={track} duration={player.duration} position={player.position}
-          playing={player.playing} revision={player.selectionRevision} reduced={!!reducedMotion} lines={shownLines}/>
-      : <Lyrics lines={shownLines} active={activeLyricIndex(shownLines,player.position)} loading={!entered || loading} size={lyricDisplay.fontSize} display={lyricDisplay} color={state.profile?.lyricColor || '#c5e9ff'} pure={pureLyrics} reducedMotion={reducedMotion} onSeek={seek} />}
+          playing={playbackWanted} revision={player.selectionRevision} reduced={!!reducedMotion} lines={shownLines}/>
+      : (pureLyrics || inline) && <Lyrics key={pureLyrics ? "pure" : "inline"} lines={shownLines} active={activeLyricIndex(shownLines,player.position)} loading={!entered || loading} size={lyricDisplay.fontSize} display={lyricDisplay} color={state.profile?.lyricColor || '#c5e9ff'} pure={pureLyrics} reducedMotion={reducedMotion} onSeek={seek} />}
     {pureLyrics && <>
+      {prefs.fxMode !== 'rhythm' && pages}
       {pureSideOpen && <div className="pure-side-scrim" aria-hidden="true" onClick={()=>setPureSideOpen(false)}/>}
       <div className={`pure-side-dock${pureSideOpen?' is-open':''}`}>
         <button type="button" className="pure-side-handle" aria-label={pureSideOpen?'收起纯净歌词侧边栏':'展开纯净歌词侧边栏'} aria-expanded={pureSideOpen} onClick={()=>setPureSideOpen(value=>!value)}>
@@ -201,20 +297,49 @@ return <motion.section ref={dialogRef} tabIndex={-1} className={`mobile-full-pla
         </aside>
       </div>
     </>}
-    <div className="full-controls">{playbackStatus}{supportsOverlay && <button className="floating-lyric-toggle glass" aria-pressed={state.overlay?.enabled || false} onClick={async () => { if (!state.overlay?.enabled) await act('notifications'); await act('overlayEnable', { enabled: !state.overlay?.enabled }); }}><Captions />{state.overlay?.enabled ? '关闭悬浮歌词' : '悬浮歌词'}</button>}{actions}<Seek position={player.position} duration={player.duration} playing={player.playing} track={track} selectionRevision={player.selectionRevision} onSeek={seek} /><div className="transport"><button className={player.shuffle ? 'selected' : ''} aria-label="随机播放" onClick={() => void act('mode', { shuffle: !player.shuffle })}><Shuffle /></button><button aria-label="上一首" onClick={() => void act('previous')}><SkipBack fill="currentColor" /></button><button className="primary-play" aria-label={playbackWanted ? '暂停' : '播放'} onClick={() => void act('toggle')}>{playbackWanted ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}</button><button aria-label="下一首" onClick={() => void act('next')}><SkipForward fill="currentColor" /></button><button className={player.repeat !== 'off' ? 'selected' : ''} aria-label="循环模式" onClick={() => void act('mode', { repeat: player.repeat === 'all' ? 'one' : player.repeat === 'one' ? 'off' : 'all' })}><Repeat />{player.repeat === 'one' && <small>1</small>}</button></div><button className="queue-open" onClick={queue}><ListMusic />当前队列 · {player.queue.length} 首</button></div></motion.section>;
+    <div className="full-controls">{playbackStatus}
+      <div className="full-action-row">
+        {actions}
+        {supportsOverlay && <button type="button" className="floating-lyric-icon-btn" aria-label={overlayLabel}
+          title={overlayLabel} aria-pressed={state.overlay?.enabled || false} onClick={async () => {
+            if (!state.overlay?.enabled) await act('notifications');
+            await act('overlayEnable', { enabled: !state.overlay?.enabled });
+          }}><Captions size={18}/></button>}
+      </div>
+      <Seek position={player.position} duration={player.duration} playing={player.playing} track={track} selectionRevision={player.selectionRevision} onSeek={seek} /><div className="transport"><button className={player.shuffle ? 'selected' : ''} aria-label="随机播放" onClick={() => void act('mode', { shuffle: !player.shuffle })}><Shuffle /></button><button aria-label="上一首" onClick={() => void act('previous')}><SkipBack fill="currentColor" /></button><button className="primary-play" aria-label={playbackWanted ? '暂停' : '播放'} onClick={() => void act('toggle')}>{playbackWanted ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}</button><button aria-label="下一首" onClick={() => void act('next')}><SkipForward fill="currentColor" /></button><button className={player.repeat !== 'off' ? 'selected' : ''} aria-label="循环模式" onClick={() => void act('mode', { repeat: player.repeat === 'all' ? 'one' : player.repeat === 'one' ? 'off' : 'all' })}><Repeat />{player.repeat === 'one' && <small>1</small>}</button></div></div></motion.section>;
 }
 const Lyrics = memo(function Lyrics({ lines, active: fallbackActive, loading, onSeek, size, color, display, pure, reducedMotion }: { display?: {lineHeight:number;weight:number;focus:boolean;customLineHeight?:boolean;customWeight?:boolean}; lines: LyricLine[]; active: number; loading: boolean; onSeek: (seconds: number) => void; size: number; color: string; pure: boolean; reducedMotion: boolean }) {
   const progress = useMobilePlaybackProgress();
   const active = progress.trackId ? activeLyricIndex(lines, progress.position) : fallbackActive;
   const ref = useRef<HTMLDivElement>(null), manual = useRef(0), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const touchStart = useRef<React.Touch | null>(null);
   const activeRef = useRef(active); activeRef.current = active;
-  const visible = useMemo(() => pure
-    ? lyricWindow(lines,active,2)
-    : lines.map((line,sourceIndex)=>({line,sourceIndex,distance:Math.abs(sourceIndex-active)})),
-  [lines,active,pure]);
-  const follow = useCallback(() => { const area = ref.current, row = area?.querySelector<HTMLButtonElement>(`[data-line="${activeRef.current}"]`); if (area && row) area.scrollTo({ top: row.offsetTop - area.clientHeight / 2 + row.clientHeight / 2, behavior: reducedMotion ? 'auto' : 'smooth' }); }, [reducedMotion]);
-  useEffect(() => { if (Date.now() >= manual.current) follow(); }, [active, lines, follow]);
+  const visible = useMemo(
+    () => lines.map((line, sourceIndex) => ({ line, sourceIndex, distance: Math.abs(sourceIndex - active) })),
+    [lines, active],
+  );
+  const mounted = useRef(false);
+  const follow = useCallback((instant = false) => {
+    const area = ref.current, row = area?.querySelector<HTMLButtonElement>(`[data-line="${activeRef.current}"]`);
+    if (area && row) area.scrollTo({
+      top: Math.max(0, row.offsetTop - area.clientHeight / 2 + row.clientHeight / 2),
+      behavior: instant || reducedMotion ? 'auto' : 'smooth',
+    });
+  }, [reducedMotion]);
+  useEffect(() => {
+    const instant = !mounted.current;
+    mounted.current = true;
+    if (instant || Date.now() >= manual.current) follow(instant);
+  }, [active, lines, follow]);
   useEffect(() => () => clearTimeout(timer.current), []);
   const preview = () => { manual.current = Date.now() + 3000; clearTimeout(timer.current); timer.current = setTimeout(() => { manual.current = 0; follow(); }, 3000); };
-  return <div ref={ref} className={`mobile-lyrics${display?.focus?' listening-lyric-focus':''}${pure?' is-theme-window':''}`} data-custom-height={display?.customLineHeight} data-custom-weight={display?.customWeight} style={{ '--lyric-size': `${size}px`, '--lyric-color': color, lineHeight:display?.customLineHeight&&!pure?display.lineHeight:undefined,fontWeight:display?.customWeight&&!pure?display.weight:undefined } as CSSProperties} onTouchStart={preview} onTouchMove={preview} onWheel={preview}>{!lines.length ? <div className="lyrics-empty">{loading ? <><LoaderCircle className="spin" />正在获取歌词</> : '暂未找到歌词'}</div> : visible.map(({line,sourceIndex,distance}) => <button data-line={sourceIndex} data-distance={pure?Math.min(2,distance):undefined} aria-current={sourceIndex===active?true:undefined} className={sourceIndex === active ? 'active-line' : ''} key={`${line.time}-${sourceIndex}`} onClick={() => { onSeek(line.time); manual.current = 0; clearTimeout(timer.current); }}><span>{line.text}</span>{line.translation && <small>{line.translation}</small>}</button>)}</div>;
+  return <div ref={ref} className={`mobile-lyrics${display?.focus?' listening-lyric-focus':''}${pure?' is-theme-window':''}`} data-custom-height={display?.customLineHeight} data-custom-weight={display?.customWeight} style={{ '--lyric-size': `${size}px`, '--lyric-color': color, lineHeight:display?.customLineHeight&&!pure?display.lineHeight:undefined,fontWeight:display?.customWeight&&!pure?display.weight:undefined } as CSSProperties} onTouchStart={event => {
+    touchStart.current = event.touches.length === 1 ? event.touches[0] : null;
+  }} onTouchMove={event => {
+    const start = touchStart.current, touch = event.touches[0];
+    if (!start || !touch) return;
+    const dx = Math.abs(touch.clientX - start.clientX), dy = Math.abs(touch.clientY - start.clientY);
+    if (dx > 10 && dx > dy * 1.15) touchStart.current = null;
+    else if (dy > 8 && dy >= dx) preview();
+  }} onWheel={preview}>{!lines.length ? <div className="lyrics-empty">{loading ? <><LoaderCircle className="spin" />正在获取歌词</> : '暂未找到歌词'}</div> : visible.map(({line,sourceIndex,distance}) => <button data-line={sourceIndex} data-distance={pure?Math.min(2,distance):undefined} aria-current={sourceIndex===active?true:undefined} className={sourceIndex === active ? 'active-line' : ''} key={`${line.time}-${sourceIndex}`} onClick={() => { onSeek(line.time); manual.current = 0; clearTimeout(timer.current); }}><span>{line.text}</span>{line.translation && <small>{line.translation}</small>}</button>)}</div>;
 });

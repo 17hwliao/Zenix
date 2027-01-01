@@ -4,6 +4,7 @@ import { SlidersHorizontal, X } from 'lucide-react';
 import {
   appearanceKey,
   defaults,
+  fontStacks,
   readAppearance,
   saveAppearance,
   styles,
@@ -11,6 +12,10 @@ import {
 } from '../../../public/ui/appearance.js';
 import UiSoundSettings from '../../ui/UiSoundSettings';
 import { saveBackgroundTone } from './backgroundTone';
+import { registerBundledFonts } from './bundledFonts';
+import {
+  customFontEvent, customFontLoaded, restoreCustomFont, importCustomFont, readCustomFontMeta, removeCustomFont, type CustomFontMeta,
+} from './customFont';
 import './application-style-settings.css';
 
 export const styleNames = {
@@ -56,7 +61,7 @@ export function useApplicationStyle() {
 
   const change = (patch: Partial<Appearance>, reset = false) => {
     try {
-      saveAppearance({ ...snapshot.value, ...patch }, { reset });
+      saveAppearance({ ...readAppearance().value, ...patch }, { reset });
       setSnapshot(readAppearance());
     } catch {
       setSnapshot(previous => ({
@@ -193,6 +198,124 @@ export function StyleDialog({ onClose }: { onClose(): void }) {
   );
 }
 
+const fontChoices = [
+  ['system', '跟随系统', '自然适配手机/系统字体', false],
+  ['wenkai', '霞鹜文楷', '温润手写 · 歌词极佳', true],
+  ['smiley', '得意黑', '潮流斜切 · 唱片质感', true],
+  ['xiaowei', '站酷小薇体', '雅致微衬 · 文艺清透', true],
+  ['rounded', '站酷快乐体', '圆润轻快 · 柔和易读', true],
+  ['sans', '思源黑体', '现代无衬线 · 简洁清晰', false],
+  ['serif', '思源宋体', '人文衬线 · 书页质感', false],
+  ['kaiti', '经典楷体', '传统笔锋 · 诗词古风', false],
+  ['fangsong', '书卷仿宋', '清瘦典雅 · 纸质书感', false],
+  ['mono', '等宽代码', '规整对齐 · 极客质感', true],
+] as const;
+
+const fontDisplayNames: Record<Appearance['font'], string> = {
+  system: '跟随系统',
+  wenkai: '霞鹜文楷',
+  smiley: '得意黑',
+  xiaowei: '站酷小薇体',
+  rounded: '站酷快乐体',
+  sans: '思源黑体',
+  serif: '思源宋体',
+  kaiti: '经典楷体',
+  fangsong: '书卷仿宋',
+  mono: '等宽代码',
+  custom: '本地字体',
+};
+
+function FontSettings({ font, select }: { font: Appearance['font']; select(font: Appearance['font']): void }) {
+  const picker = useRef<HTMLInputElement>(null);
+  const [meta, setMeta] = useState(readCustomFontMeta);
+  const [loaded, setLoaded] = useState(customFontLoaded);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    registerBundledFonts();
+    const update = (event: Event) => {
+      setMeta((event as CustomEvent<CustomFontMeta | null>).detail);
+      setLoaded(customFontLoaded());
+    };
+    setMeta(readCustomFontMeta());
+    setLoaded(customFontLoaded());
+    window.addEventListener(customFontEvent, update);
+    return () => window.removeEventListener(customFontEvent, update);
+  }, []);
+
+  const updateFile = async (file?: File) => {
+    setBusy(true);
+    setError('');
+    try {
+      if (file) {
+        await importCustomFont(file);
+        if (readAppearance().value.font === font) select('custom');
+      } else {
+        await removeCustomFont();
+        if (readAppearance().value.font === 'custom') select('system');
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '字体操作失败，请稍后重试。');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const usingCustom = font === 'custom' && loaded && !!meta;
+  const activeName = usingCustom ? meta.name : fontDisplayNames[font === 'custom' ? 'system' : font];
+  async function retryFont() {
+    setBusy(true);
+    setError('');
+    try {
+      if (await restoreCustomFont()) select('custom');
+      else setError('字体加载失败，请重试或重新导入。');
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <fieldset className="zx-font-settings" disabled={busy} aria-busy={busy}>
+      <legend>字体风格</legend>
+      <div className="zx-font-sample" style={{ fontFamily: fontStacks[font] }}>
+        <div className="zx-font-sample-head">
+          <strong>当前字体：{activeName}</strong>
+          <span>03:42</span>
+        </div>
+        <p>愿与愁 · Zenix Music — 听见每一句歌词的温度与留白</p>
+      </div>
+      <div className="zx-font-presets">
+        {fontChoices.map(([id, label, description, bundled]) => (
+          <button type="button" key={id} data-font-option={id} aria-pressed={font === id}
+            onClick={() => { setError(''); select(id); }}>
+            <span className="zx-font-preset-top">
+              <strong style={{ fontFamily: fontStacks[id] }}>{label}</strong>
+              {bundled && <em className="zx-font-badge">内置</em>}
+            </span>
+            <small>{description}</small>
+          </button>
+        ))}
+      </div>
+      <div className="zx-font-file">
+        <input ref={picker} type="file" hidden accept=".ttf,.otf,.woff2,.ttc" onChange={event => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = '';
+          if (file) void updateFile(file);
+        }} />
+        <button type="button" onClick={() => picker.current?.click()}>{busy ? '处理中…' : '导入本地字体'}</button>
+        <small>支持 TTF、OTF、WOFF2、TTC，最大 30 MB。仅保存在此设备，导入后替换原文件。</small>
+      </div>
+      {meta && <div className="zx-font-file zx-font-saved">
+        <span>{meta.name}</span>
+        <button type="button" aria-pressed={usingCustom} disabled={usingCustom}
+          onClick={() => loaded ? select('custom') : void retryFont()}>{usingCustom ? '正在使用' : loaded ? '使用此字体' : '重试加载'}</button>
+        <button type="button" onClick={() => void updateFile()}>移除</button>
+      </div>}
+      {!usingCustom && font === 'custom' && <p role="status">本地字体不可用，当前使用系统字体。</p>}
+      {error && <p role="alert">{error}</p>}
+    </fieldset>
+  );
+}
+
 export default function ApplicationStyleSettings() {
   const { value, change, error } = useApplicationStyle();
 
@@ -204,7 +327,7 @@ export default function ApplicationStyleSettings() {
     >
       <header>
         <div>
-          <h3>界面外观</h3>
+          <h3 tabIndex={-1}>界面外观</h3>
           <p>选择适合你的配色与整体风格，并应用到首页、内页和浮层。</p>
         </div>
         <span>{styleNames[value.style]}</span>
@@ -243,6 +366,7 @@ export default function ApplicationStyleSettings() {
           ))}
         </div>
       </fieldset>
+      <FontSettings font={value.font} select={font => change({ font })} />
       <fieldset>
         <legend>强调色</legend>
         <div className="zx-swatches">
@@ -277,9 +401,14 @@ export default function ApplicationStyleSettings() {
       <button
         type="button"
         className="zx-style-reset"
-        onClick={() => {
+        onClick={event => {
           change({ ...defaults }, true);
           saveBackgroundTone({ mode: 'auto', clarity: 'clear' });
+          const pane = event.currentTarget.closest('.zx-style-scroll');
+          if (pane) {
+            pane.scrollTop = 0;
+            pane.querySelector<HTMLElement>('h3')?.focus({ preventScroll: true });
+          }
         }}
       >
         恢复默认外观

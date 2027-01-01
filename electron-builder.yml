@@ -24,6 +24,7 @@ files:
   - electron/lyrics-lock.html
   - electron/ui-surfaces.css
   - electron/music-widget.html
+  - electron/tray-popover.html
   - electron/remote-control.html
   - assets/zenix-icon.ico
   - assets/zenix-icon.png

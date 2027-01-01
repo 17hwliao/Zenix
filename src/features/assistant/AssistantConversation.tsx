@@ -365,6 +365,16 @@ export default function AssistantConversation({mobile = false, invoke: provided,
     setOpen(false);
   }, [stopRecording]);
   useEffect(() => {
+    if (!open) return;
+    const outside = (event:PointerEvent) => {
+      if (active.current?.held || !(event.target instanceof Element)) return;
+      if (event.target.closest('.assistant-conversation,.zenix-glass-dialog,.zenix-glass-dialog-backdrop,.zenix-glass-dialog-card,[role="alertdialog"],[role="dialog"],dialog[open]')) return;
+      closePanel();
+    };
+    document.addEventListener('pointerdown',outside,true);
+    return () => document.removeEventListener('pointerdown',outside,true);
+  }, [open,closePanel]);
+  useEffect(() => {
     if (!open || !backHandler) return;
     backHandler.current = () => {
       if (mobile && (topDockOpen || bottomDockOpen)) {

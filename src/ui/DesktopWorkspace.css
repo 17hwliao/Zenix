@@ -69,6 +69,9 @@
 .zenix-desktop-workspace .zenix-manager-tracks { flex: none; overflow: visible; }
 .zenix-desktop-workspace .zenix-manager-track { min-height: 66px; border-color: var(--workspace-line); }
 .zenix-desktop-workspace .zenix-manager-track > button:first-child { justify-content: flex-start; padding: 10px 4px; border: 0; border-radius: 4px; }
+.zenix-desktop-workspace :is(.yz-track-actions > button, .zenix-manager-track-actions .zenix-manager-delete) { width: 32px; height: 32px; min-width: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 50%; background: transparent; box-shadow: none; }
+.zenix-desktop-workspace .yz-track-actions > button:hover:not(:disabled) { border: 0; background: rgba(255, 255, 255, .13); }
+html[data-theme="light"] .zenix-desktop-workspace .yz-track-actions > button:hover:not(:disabled) { background: rgba(15, 23, 42, .08); }
 .zenix-desktop-workspace .zenix-manager-track strong { font-size: 13px; font-weight: 550; }
 .zenix-desktop-workspace .zenix-manager-track small { color: var(--workspace-muted); font-size: 11px; }
 .zenix-desktop-workspace .zenix-manager-toolbar { margin: 14px 0; }
@@ -102,10 +105,14 @@
 .zenix-desktop-workspace .zenix-library-search input { flex: 1; border: 0; background: none; }
 .zenix-library-error { padding: 12px; color: #f0b9b3; border: 1px solid #f0b9b344; border-radius: 8px; font-size: 13px; }
 .zenix-library-status { color: var(--workspace-muted); font-size: 12px; }
-.zenix-local-track-head, .zenix-desktop-workspace .zenix-local-track { display: grid; grid-template-columns: 32px minmax(140px, 1fr) minmax(80px, .55fr) 48px; align-items: center; gap: 12px; }
+.zenix-local-track-head, .zenix-desktop-workspace .zenix-local-track-main { display: grid; grid-template-columns: 32px minmax(140px, 1fr) minmax(80px, .55fr) 48px; align-items: center; gap: 12px; }
+.zenix-local-tracks.has-actions .zenix-local-track-head { grid-template-columns: 32px minmax(140px, 1fr) minmax(80px, .55fr) 48px 104px; }
+.zenix-local-track-head-actions { text-align: center; }
 .zenix-local-track-head { padding: 12px 10px; color: #92929c; border-bottom: 1px solid var(--workspace-line); font-size: 11px; }
-.zenix-desktop-workspace .zenix-local-track { width: 100%; padding: 10px; min-height: 70px; border: 0; border-bottom: 1px solid var(--workspace-line); border-radius: 0; background: none; text-align: left; }
-.zenix-desktop-workspace .zenix-local-track:hover { background: #ffffff04; border-color: var(--workspace-line); }
+.zenix-desktop-workspace .zenix-local-track { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 70px; padding: 0 8px 0 0; border-bottom: 1px solid var(--workspace-line); border-radius: 6px; transition: background .15s; }
+.zenix-desktop-workspace .zenix-local-track:hover { background: #ffffff06; }
+.zenix-desktop-workspace .zenix-local-track-main { flex: 1; min-width: 0; width: 100%; padding: 10px; min-height: 70px; border: 0; border-radius: 0; background: none; text-align: left; }
+.zenix-desktop-workspace .zenix-local-track-main:hover { background: transparent; border-color: transparent; }
 .zenix-local-track-number { color: #8c8c96; font-size: 11px; }
 .zenix-local-track-number svg { display: none; }
 .zenix-local-track:hover .zenix-local-track-number > span { display: none; }
@@ -143,7 +150,8 @@
   .zenix-workspace-heading, .zenix-workspace-body { padding-inline: 18px; }
   .zenix-workspace-breadcrumb { margin-bottom: 18px; }
   .zenix-desktop-workspace .zenix-feature-content:not(.is-karaoke) section { padding: 16px; }
-  .zenix-local-track-head, .zenix-desktop-workspace .zenix-local-track { grid-template-columns: 24px minmax(0,1fr) 42px; gap: 8px; }
+  .zenix-local-track-head, .zenix-desktop-workspace .zenix-local-track-main { grid-template-columns: 24px minmax(0,1fr) 42px; gap: 8px; }
+  .zenix-local-tracks.has-actions .zenix-local-track-head { grid-template-columns: 24px minmax(0,1fr) 42px 104px; }
   .zenix-local-track-head > span:nth-child(3), .zenix-local-track-album { display: none; }
   .zenix-desktop-workspace .yz-pl-dialog { display: flex; flex-direction: column; }
   .zenix-desktop-workspace .yz-pl-sidebar { max-height: 250px; border-right: 0; border-bottom: 1px solid var(--workspace-line); }

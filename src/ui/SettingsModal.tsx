@@ -1,3 +1,4 @@
+import {useFramedMedia} from '../features/themes/useFramedMedia';
 import {useDesktopLayoutMode, writeDesktopLayoutMode} from './desktopLayoutMode';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Captions,Database,FolderOpen,ImagePlus,Keyboard,Radio,RefreshCw,RotateCcw,Search,Sparkles,Volume2,X} from 'lucide-react';
@@ -30,6 +31,7 @@ type SettingsModalProps = {
   appearanceBusy?: boolean;
   desktopLyricsVisible?: boolean;
   onToggleDesktopLyrics?: () => void;
+  onEditBackgroundCrop?: () => void;
   onChooseBackground?: () => void | Promise<void>;
   onClearBackground?: () => void | Promise<void>;
   onReduceMotionChange: (value: boolean) => void;
@@ -82,6 +84,7 @@ export default function SettingsModal({
   appearanceBusy,
   desktopLyricsVisible,
   onToggleDesktopLyrics,
+  onEditBackgroundCrop,
   onChooseBackground,
   onClearBackground,
   onReduceMotionChange,
@@ -97,6 +100,7 @@ export default function SettingsModal({
   const [destination,setDestination] = useState<SettingSearchEntry>();
   const searchInput = useRef<HTMLInputElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const framed = useFramedMedia(appearanceBackground?.url);
   const dialog = useDialogFocus<HTMLDivElement>(true,() => {
     if (query && document.activeElement === searchInput.current) {setQuery(''); return;}
     onClose();
@@ -287,8 +291,8 @@ export default function SettingsModal({
               <details className="yz-settings-advanced">
                 <summary><span><strong>空间背景</strong><small>图片或动态视频</small></span><span className="yz-setting-status">{appearanceBackground?.name || '默认背景'}</span></summary>
                 <div className="yz-appearance-preview">
-                  {appearanceBackground?.kind === 'image' && !previewError && <img src={appearanceBackground.url} alt="当前自定义背景" onError={() => setPreviewError(true)}/>}
-                  {appearanceBackground?.kind === 'video' && !previewError && <video src={appearanceBackground.url} autoPlay loop muted playsInline aria-label="当前自定义视频背景" onError={() => setPreviewError(true)}/>}
+                  {appearanceBackground?.kind === 'image' && !previewError && <img {...framed} src={appearanceBackground.url} alt="当前自定义背景" onError={() => setPreviewError(true)}/>}
+                  {appearanceBackground?.kind === 'video' && !previewError && <video {...framed} src={appearanceBackground.url} autoPlay loop muted playsInline aria-label="当前自定义视频背景" onError={() => setPreviewError(true)}/>}
                   <div className="yz-appearance-preview-veil"/>
                   <span className="yz-appearance-preview-brand">Zenix<small>{appearanceBackground ? appearanceBackground.kind === 'video' ? '动态背景' : '照片背景' : '默认背景'}</small></span>
                   {(!appearanceBackground || previewError) && <Sparkles className="yz-appearance-preview-icon" size={42} strokeWidth={.8}/>}
@@ -296,10 +300,12 @@ export default function SettingsModal({
                 <div className="yz-appearance-file"><strong>{appearanceBackground?.name || '尚未选择背景'}</strong><small>{previewError ? '无法显示此文件，请尝试 H.264 MP4、WebM 或常见图片格式。' : '歌曲贴纸墙保持原貌。'}</small></div>
                 <div className="yz-appearance-actions">
                   <button type="button" className="yz-appearance-choose" onClick={() => void onChooseBackground?.()} disabled={appearanceBusy || !onChooseBackground}><ImagePlus size={16}/>{appearanceBackground ? '更换图片或视频' : '选择图片或视频'}</button>
+                  {appearanceBackground && onEditBackgroundCrop && <button type="button" className="yz-appearance-choose"
+                    onClick={onEditBackgroundCrop} disabled={appearanceBusy}>调整构图与缩放</button>}
                   {appearanceBackground && <button type="button" className="yz-appearance-remove" onClick={() => void onClearBackground?.()} disabled={appearanceBusy || !onClearBackground}>移除背景</button>}
                 </div>
               </details>
-              <BackgroundTonePanel
+              <BackgroundTonePanel onEditBackgroundCrop={onEditBackgroundCrop}
                 background={appearanceBackground}
                 busy={appearanceBusy}
                 onPickBackground={() => void onChooseBackground?.()}

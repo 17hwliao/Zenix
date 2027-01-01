@@ -59,11 +59,12 @@ html.zenix-unified-ui:not([data-bento-style="sharp"]) body:not(:has(.zenix-mobil
       .zenix-feature-content button, .zenix-desktop-workspace button, .zx-home-tools button,
       .zenix-desktop-empty button, .zenix-home-foot button, .zx-style-trigger, .bg-tone-media-actions button,
       .bg-tone-mode-btn, .zx-btn--secondary, .zx-btn--danger):not(:where(
-        [role=switch], .yz-switch, .zenix-local-track, .zenix-manager-playlist-card, .zenix-manager-track button,
+        [role=switch], .yz-switch, .zenix-local-track, .zenix-local-track button, .yz-track-actions button, .zenix-manager-playlist-card, .zenix-manager-track button,
         .zenix-manager-picker-list button, .zenix-theme-card, [data-style-option], .zx-swatches button,
         .bg-tone-swatch, .yz-sticker button, .yz-lattice-mini button, .yz-playerbar button,
         .zenix-desktop-nav button, .zenix-desktop-track, .zenix-desktop-playlist-open, .zenix-queue-row,
-        .zenix-karaoke-modes button, .zenix-select-menu button, .yz-window-controls button)) {
+        .zenix-karaoke-modes button, .zenix-select-menu button, .yz-window-controls button,
+        .connections-role-tabs button, .connections-sync-tile, .connections-perm-pill, .connections-device-chip)) {
     border: 1px solid var(--dc-border);
     border-radius: var(--dc-radius-control);
     background: var(--zx-surface);

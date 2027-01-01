@@ -126,8 +126,9 @@
 .zenix-desktop-workspace .zenix-manager-track>button:first-child { background: transparent; }
 .zenix-desktop-workspace .zenix-manager-track strong { font-size: 14px; }
 .zenix-desktop-workspace .zenix-manager-track small { font-size: 12px; }
-.zenix-desktop-workspace .zenix-manager-track .zenix-manager-delete { color: var(--workspace-muted); background: transparent; border: 0; }
-.zenix-desktop-workspace .zenix-manager-track .zenix-manager-delete:hover { color: var(--zx-danger); background: var(--workspace-soft); }
+.zenix-desktop-workspace .zenix-manager-track .zenix-manager-delete { color: var(--workspace-muted); background: transparent !important; border: 0 !important; box-shadow: none !important; border-radius: 50% !important; }
+.zenix-desktop-workspace .zenix-manager-track .zenix-manager-delete:hover { color: var(--zx-danger); background: var(--workspace-soft) !important; }
+.zenix-desktop-workspace .zenix-local-track-main { background: transparent !important; border: 0 !important; box-shadow: none !important; }
 .zenix-desktop-workspace .zenix-manager-toolbar { flex-wrap: wrap; gap: 8px; }
 .zenix-desktop-workspace .zenix-manager-search { border-color: var(--workspace-line); width: min(350px,100%); background: var(--workspace-input); }
 .zenix-desktop-workspace .zenix-manager-search input { width: 100%; color: var(--workspace-ink); font-size: 13px; }

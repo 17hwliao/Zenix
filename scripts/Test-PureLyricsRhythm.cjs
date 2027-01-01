@@ -190,6 +190,25 @@ if (!process.versions.electron) {
     storage.deleteRhythmRecord(storage.recordId(attempt));
     assert.equal(storage.readRecords().length, 1);
   });
+  test('mobile layout defaults safely and persists both choices', () => {
+    const key = 'zenix.pureLyrics.v1';
+    memory.delete(key);
+    assert.equal(storage.readPrefs().fxMode, 'classic');
+    assert.equal(storage.readPrefs().mobileFullLyricsLayout, 'inline');
+    memory.set(key, JSON.stringify({mobileFullLyricsLayout:'swipe', fxMode:'slash'}));
+    assert.equal(storage.readPrefs().mobileFullLyricsLayout, 'inline');
+    assert.equal(storage.readPrefs().fxMode, 'slash');
+    storage.savePrefs({fxMode:'classic'});
+    assert.equal(JSON.parse(memory.get(key)).mobileFullLyricsLayout, 'inline');
+    for (const layout of ['swipe', 'inline']) {
+      storage.savePrefs({mobileFullLyricsLayout:layout});
+      assert.equal(JSON.parse(memory.get(key)).mobileLyricsLayoutVersion, 2);
+      storage.savePrefs({speed:1.1});
+      assert.equal(storage.readPrefs().mobileFullLyricsLayout, layout);
+    }
+    storage.savePrefs({mobileFullLyricsLayout:'invalid'});
+    assert.equal(storage.readPrefs().mobileFullLyricsLayout, 'inline');
+  });
   test('custom bindings persist independently and reject duplicates', () => {
     const {keys} = storage.readPrefs();
     assert.throws(() => storage.bindKey(keys.easy, 1, 'KeyD'));
@@ -338,25 +357,144 @@ if (!process.versions.electron) {
         }
       }
       async function screenshot(name) {
-        const image = await page.capturePage();
+        // Offscreen Chromium can discard the old surface during a viewport resize.
+        const image = await page.capturePage().catch(async error => {
+          if (!String(error).includes('UnknownVizError')) throw error;
+          page.invalidate();
+          await sleep(350);
+          return page.capturePage();
+        });
         assert(!image.isEmpty());
         await fs.writeFile(path.join(evidence, name + '.png'), image.toPNG());
       }
       await load('player-ui');
       await wait('!!window.fixture');
       await run('fixture.renderLyrics()');
-      await click('.yz-pure-lyrics-toggle');
+      const pages = ['.yz-pure-pages [aria-label="封面"]','.yz-pure-pages [aria-label="歌词纯净模式"]'];
+      const settled = pure => wait('!!document.querySelector(".yz-lattice.is-immersive") && !document.querySelector(".yz-page-grid-mask") && ' +
+        q(pages[+pure]) + '?.getAttribute("aria-pressed")==="true"');
+      const panel = '.yz-lattice > details.listening-lyric-controls[open]';
+      async function checkPanel(name) {
+        await wait('!!'+q(panel+' .lyric-close'));
+        await sleep(200);
+        const info = await run(`(() => {
+          const dialog = document.querySelector('${panel}'), box = dialog.getBoundingClientRect();
+          const checks = [...dialog.querySelectorAll('label.listening-check')].map(label => {
+            const input = label.querySelector('input').getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(label.lastChild);
+            const text = range.getBoundingClientRect();
+            return {text:label.textContent,gap:text.left-input.right,align:input.left-label.parentElement.getBoundingClientRect().left,
+              dy:Math.abs(text.top+text.height/2-input.top-input.height/2)};
+          });
+          const range = document.createRange();
+          range.selectNodeContents(dialog.querySelector('.listening-weight > span'));
+          const covered = [...dialog.querySelectorAll('button,input')].filter(node => {
+            const r = node.getBoundingClientRect();
+            return !node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+          }).map(n=>n.outerHTML.slice(0,90));
+          const behind = ['.yz-lattice-mini','.assistant-corner-character'].map(s=>{
+            const node = document.querySelector(s), r = node.getBoundingClientRect();
+            return getComputedStyle(node).visibility==='hidden'||!r.width||!r.height||
+              r.right<=box.left||r.left>=box.right||r.bottom<=box.top||r.top>=box.bottom;
+          });
+          return {box:box.toJSON(),checks,lines:range.getClientRects().length,covered,behind,
+            centered:Math.abs(box.x+box.width/2-innerWidth/2)<1 && Math.abs(box.y+box.height/2-innerHeight/2)<1,
+            focus:dialog.contains(document.activeElement),overflow:dialog.scrollWidth-dialog.clientWidth};
+        })()`);
+        measurements.push({name,viewport:win.getContentSize(),info});
+        console.log(name,JSON.stringify(info));
+        assert.ok(info.centered && info.focus && info.overflow<=1 && info.behind.every(Boolean),JSON.stringify(info));
+        assert.equal(info.lines,1);
+        assert.equal(info.checks.length,2);
+        for (const c of info.checks) assert.ok(c.gap>=0 && c.gap<=12 && Math.abs(c.align)<2 && c.dy<5,JSON.stringify(c));
+        assert.deepEqual(info.covered,[]);
+        await screenshot(name);
+      }
+      await settled(false);
+      await wait('!!document.querySelector(".assistant-corner-character")');
+      for (const width of [1200,430,390,360,320]) {
+        win.setContentSize(width,800);
+        await wait('innerWidth==='+width);
+        await sleep(280);
+        await geometry([...pages,'.yz-lattice > details.listening-lyric-controls summary']);
+        await click('.yz-lattice > details.listening-lyric-controls summary');
+        await checkPanel('lyrics-dialog-'+width);
+        await click('.lyric-close');
+      }
+      win.setContentSize(1200,800);
+      await sleep(500);
+      await click(pages[1]);
+      await settled(true);
+      await geometry(pages);
+      await wait('!!document.querySelector(".is-classic-pure .yz-sticker.is-expanded>.yz-cover img")?.naturalWidth');
+      assert.equal(await run('getComputedStyle(document.querySelector(".yz-sticker.is-expanded>.yz-cover")).opacity'),'1');
+      assert(await run(`(()=>{const l=document.querySelector('.yz-lattice-lyrics');l.scrollTop=l.scrollHeight;
+        return l.children.length===18 && l.scrollTop>0 && l.scrollHeight>l.clientHeight;})()`));
+      await screenshot('desktop-classic');
+      await click(pages[0]);
+      await settled(false);
+      page.debugger.attach('1.3');
+      const dragPage = async (dx) => {
+        // Wait for Chromium to commit the removal of the inert grid before hit testing.
+        await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+        await wait(`(() => {
+          const node=document.querySelector('.yz-lattice-lyric.is-current'), r=node.getBoundingClientRect();
+          return node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+        })()`);
+        const point = await run(`(() => {
+          const r = document.querySelector('.yz-lattice-lyric.is-current').getBoundingClientRect();
+          const x = Math.round(r.left + r.width/2), y = Math.round(r.top+r.height/2);
+          return document.elementFromPoint(x,y)?.closest('.yz-lattice-lyric') ? {x,y} : null;
+        })()`);
+        assert(point,'the active lyric is available to drag');
+        const mouse = (type,x,buttons) => page.debugger.sendCommand('Input.dispatchMouseEvent',
+          {type,x,y:point.y,button:'left',buttons,clickCount:1});
+        await mouse('mousePressed',point.x,1);
+        await mouse('mouseMoved',point.x+dx,1);
+        await wait('!!document.querySelector(".yz-sticker-viewport").style.getPropertyValue("--page-drag")');
+        await mouse('mouseReleased',point.x+dx,0);
+        await settled(dx<0);
+      };
+      await dragPage(-90);
+      await dragPage(90);
+      page.debugger.detach();
+      const swipe = dx => run(`document.querySelector('.yz-lattice-lyric').dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,deltaX:${dx},deltaY:4}))`);
+      await swipe(38);
+      await swipe(-38);
+      await settled(true);
+      await sleep(480);
+      await swipe(-38);
+      await settled(false);
+      assert.deepEqual(await run('[fixture.plays.length,fixture.toggles,fixture.lyricSeeks.length]'),[0,0,0]);
+      await click(pages[1]);
+      await settled(true);
+      await click('.yz-lattice-lyrics button:last-child');
+      assert.deepEqual(await run('fixture.lyricSeeks'),[106]);
       await wait('!!document.querySelector(".yz-lattice-lyrics.is-theme-window .is-current[data-distance]")');
       await sleep(500);
-      await geometry(['.fx-strip', '.yz-pure-lyrics-toggle', '.listening-lyric-controls']);
-      for (const id of modes.slice(1).filter((id) => id !== 'rhythm')) {
+      assert(await run('!document.querySelector(".pure-side-dock.is-open") && !document.querySelector(".listening-lyric-controls")'));
+      assert(await run('(() => { const p = document.querySelector(".yz-lattice").getBoundingClientRect(), l = document.querySelector(".yz-lattice-lyrics.is-theme-window").getBoundingClientRect(); return Math.abs(l.width - p.width) <= 1 && Math.abs(l.height - p.height) <= 1; })()'));
+      await geometry(['.pure-side-handle']);
+      const desktopMode = async (id) => {
+        await click('.pure-side-handle');
+        await wait('!!document.querySelector(".pure-side-dock.is-open")');
+        await sleep(300);
         await mode(id);
+        await wait('!document.querySelector(".pure-side-dock.is-open")');
+      };
+      for (const id of modes.slice(1).filter((id) => id !== 'rhythm')) {
+        await desktopMode(id);
         await wait('document.querySelector(".fx-stage canvas").width>300');
         if (id === 'mirai') {
+          assert(await run('(() => { const p = document.querySelector(".yz-lattice").getBoundingClientRect(), s = document.querySelector(".fx-stage.desktop").getBoundingClientRect(); return Math.abs(s.width - p.width) <= 1 && Math.abs(s.height - p.height) <= 1 && getComputedStyle(document.querySelector(".fx-stage.desktop")).borderRadius === "0px"; })()'));
           await sleep(740);
           await screenshot('mirai');
         }
       }
+      await click('.pure-side-handle');
+      await wait('!!document.querySelector(".pure-side-dock.is-open")');
+      await sleep(300);
       await click('[data-fx=rhythm]');
       await wait('!!document.querySelector(".fx-precache progress") && !document.querySelector(".fx-cover")');
       await geometry(['.fx-precache button']);
@@ -388,8 +526,18 @@ if (!process.versions.electron) {
       await screenshot('desktop');
       await run('window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
       await wait('!document.querySelector(".fx-drawer")&&!!document.querySelector(".fx-hud")');
+      await click('.pure-side-handle');
+      await wait('!!document.querySelector(".pure-side-dock.is-open")');
+      await sleep(300);
       await click('[data-fx=classic]');
-      await wait('!!document.querySelector(".yz-lattice-lyrics.is-theme-window")');
+      await wait('!!document.querySelector(".yz-lattice-lyrics.is-theme-window") && !document.querySelector(".pure-side-dock.is-open")');
+      await click('.pure-side-handle');
+      await wait('!!document.querySelector(".pure-side-dock.is-open")');
+      await click('.pure-side-rail [aria-label="歌词设置与校正"]');
+      await wait('!!document.querySelector(".listening-lyric-controls[open] .lyric-close") && !document.querySelector(".pure-side-dock.is-open")');
+      await checkPanel('lyrics-dialog-pure');
+      await click('.lyric-close');
+      await wait('!document.querySelector(".listening-lyric-controls")');
       const savedAnalysis = await run('localStorage.getItem("zenix.rhythmAnalysisCache.v1")');
       assert(savedAnalysis);
       await load('desktop-navigation');
@@ -409,12 +557,134 @@ if (!process.versions.electron) {
       await geometry(['.island-dock .fx-button', '.zenix-island-ambient']);
       await screenshot('island');
       win.setContentSize(390, 820);
+      await run('localStorage.setItem("zenix.pureLyrics.v1",JSON.stringify({mobileFullLyricsLayout:"swipe"}))');
       await load('mobile-playback-ui');
       await wait('!!document.querySelector(".mobile-mini")&&!document.querySelector(".mobile-boot")');
       await click('.mobile-home .fx-button');
       await wait('!!document.querySelector(".fx-detail[open] [data-variant=primary]")');
       await click('.fx-detail [data-variant=icon]');
+      await run(`fixture.lyrics={text:['[00:00]第一行','[00:01]第二行','[00:02]当前歌词','[00:03]第四行','[00:04]第五行'].join(String.fromCharCode(10)),format:'lrc',source:'local'};
+        fixture.setSnapshot({playback:{...fixture.state.playback,position:2,track:{...fixture.state.playback.track,
+        title:'一首用于检查窄屏播放器的超长歌曲标题与副标题',album:'测试专辑',coverUrl:'/scripts/fixtures/local-cover.svg'}}})`);
       await run('document.querySelector(".mini-info").click();document.querySelector(".mini-info").click()');
+      await wait('document.querySelector(".full-player-art img.mobile-art")?.naturalWidth===64');
+      assert(await run(`(() => {
+        const player=document.querySelector('.mobile-full-player');
+        return player.dataset.layout==='inline' && !!player.querySelector('.mobile-lyrics') && !player.textContent.includes('ZENIX · NOW PLAYING') &&
+          !player.querySelector('.cache-playback-badge,.full-mode-dock');
+      })()`));
+      await wait('!!document.querySelector(".mobile-lyrics .active-line")');
+      for (const [width,height] of [[430,932],[390,820],[320,640],[360,792]]) {
+        win.setContentSize(width,height);
+        await sleep(400);
+        await geometry(['.full-pages button:last-child','.full-song .listening-row button:first-child',
+          '.full-action-row [aria-label="喜欢"]','.floating-lyric-icon-btn','.transport .primary-play']);
+        assert(await run(`(() => {
+          const buttons=[...document.querySelectorAll('.full-action-row button')].map(b=>b.getBoundingClientRect());
+          return buttons.length===4 && buttons.every((r,i)=> Math.abs(r.top-buttons[0].top)<=6 &&
+            r.width>=44 && r.height>=44 && r.right<=innerWidth && r.left>=(i?buttons[i-1].right:0));
+        })()`), 'aligned actions at '+width);
+        const metrics = await run(`(() => {
+          const rect = selector => document.querySelector(selector).getBoundingClientRect();
+          const lyrics = document.querySelector('.mobile-lyrics'), area = rect('.mobile-lyrics');
+          const line = rect('.mobile-lyrics .active-line'), song = rect('.full-song'), art = rect('.full-song>.mobile-art');
+          const actions = rect('.full-action-row'), controls = rect('.full-controls');
+          return {width:innerWidth, height:innerHeight, art:art.height, songBottom:song.bottom,
+            top:area.top, bottom:area.bottom, actionsTop:actions.top, controlsBottom:controls.bottom,
+            visible:lyrics.checkVisibility({checkOpacity:true}) && lyrics.innerText.includes('当前歌词'),
+            centered:Math.abs(line.top+line.height/2-area.top-area.height/2)<2,
+            contained:art.top>=song.top-1 && rect('.full-song .listening-row').bottom<=song.bottom+1 &&
+              area.left>=0 && area.right<=innerWidth && controls.bottom<=innerHeight+1,
+            rows:[...lyrics.querySelectorAll('button')].filter(button=>{
+              const r=button.getBoundingClientRect();
+              return r.top>=area.top-1 && r.bottom<=area.bottom+1;
+            }).length};
+        })()`);
+        console.log('INLINE_METRICS',JSON.stringify(metrics));
+        assert(metrics.visible && metrics.centered && metrics.contained && metrics.rows===3 &&
+          metrics.bottom-metrics.top>60 && metrics.top>=metrics.songBottom-1 && metrics.bottom<=metrics.actionsTop+1,
+          JSON.stringify(metrics));
+        await screenshot('cover-'+width);
+      }
+      page.debugger.attach('1.3');
+      await page.debugger.sendCommand('Emulation.setTouchEmulationEnabled',{enabled:true});
+      async function swipePlayer(selector, dx) {
+        const [x,y] = await run(`(() => {
+          const el=${q(selector)}, r=el.getBoundingClientRect();
+          const x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2);
+          if(!el.contains(document.elementFromPoint(x,y))) throw Error('Swipe target blocked');
+          return [x,y];
+        })()`);
+        const touch = (type,offset) => page.debugger.sendCommand('Input.dispatchTouchEvent',{
+          type,touchPoints:type==='touchEnd'?[]:[{x:x+offset,y,id:1}]
+        });
+        await touch('touchStart',0);
+        for(let i=1;i<=4;i++) {
+          await touch('touchMove',dx*i/4);
+          await sleep(20);
+        }
+        await touch('touchEnd',dx);
+        await sleep(380);
+      }
+      const seeks = () => run('fixture.calls.filter(c=>c.action==="seek").length');
+      const initialSeeks = await seeks();
+      await swipePlayer('.mobile-lyrics button.active-line',-112);
+      await wait('!!document.querySelector(".is-classic-pure")');
+      assert(await run(`(() => {
+        const art=document.querySelector('.is-classic-pure .full-player-art'), img=art.querySelector('img');
+        const r=art.getBoundingClientRect(), b=img.getBoundingClientRect();
+        return getComputedStyle(art).display!=='none' && getComputedStyle(art).opacity==='1' &&
+          !getComputedStyle(img).filter.includes('blur(') && getComputedStyle(art).filter==='none' &&
+          b.left<=0 && b.right>=innerWidth && b.top<=0 && b.bottom>=innerHeight &&
+          img.naturalWidth===64 && getComputedStyle(img).objectFit==='cover' &&
+          Math.abs(r.width-innerWidth)<1 && Math.abs(r.height-innerHeight)<1;
+      })()`));
+      await screenshot('classic');
+      assert.ok(await run('document.querySelectorAll(".is-classic-pure [data-line]").length>=5'));
+      assert.ok(await run(`(() => {
+        const el=document.querySelector('.is-classic-pure .mobile-lyrics.is-theme-window');
+        const before=el.scrollTop;
+        el.scrollTop=before+120;
+        const moved=el.scrollTop!==before;
+        el.scrollTop=before;
+        return el.scrollHeight>el.clientHeight && moved;
+      })()`), 'pure lyrics can scroll vertically');
+      await geometry(['.is-classic-pure .full-pages button:first-child','.is-classic-pure .full-pages button:last-child']);
+      for(const selector of ['.mobile-lyrics.is-theme-window','.mobile-lyrics.is-theme-window button[data-line]'])
+        assert.equal(await run('getComputedStyle('+q(selector)+').touchAction'),'pan-y');
+      await swipePlayer('.mobile-lyrics.is-theme-window button[data-line].active-line',112);
+      await wait('!!document.querySelector(".mobile-full-player > header")');
+      assert.equal(await seeks(),initialSeeks);
+      // Synthetic clicks after a short horizontal drag must not jump playback, even with detail zero.
+      for (const detail of [0,1]) {
+        await run(`(() => {
+          const line=document.querySelector('.mobile-lyrics button[data-line]');
+          for(const [type,x] of [['pointerdown',120],['pointermove',104],['pointerup',104]])
+            line.dispatchEvent(new PointerEvent(type,{pointerType:'touch',pointerId:88,isPrimary:true,
+              clientX:x,clientY:200,bubbles:true,buttons:0}));
+          line.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:${detail}}));
+        })()`);
+        assert.equal(await seeks(),initialSeeks);
+      }
+      for (const layout of ['swipe','inline']) {
+        await click('.mobile-full-player [aria-label="歌词设置与校正"]');
+        await click('.listening-lyric-controls [data-layout='+layout+']');
+        await click('.lyric-close');
+        assert.equal(await run('!!document.querySelector(".mobile-full-player .mobile-lyrics")'),layout==='inline');
+        const saved = await run('JSON.parse(localStorage.getItem("zenix.pureLyrics.v1"))');
+        assert.equal(saved.mobileLyricsLayoutVersion,2);
+        assert.equal(saved.mobileFullLyricsLayout,layout);
+        if (layout==='inline') {
+          await sleep(500);
+          await screenshot('inline');
+          assert(await run(`(() => {
+            const area=document.querySelector('.mobile-lyrics').getBoundingClientRect();
+            const rows=[...document.querySelectorAll('.mobile-lyrics button')].map(b=>b.getBoundingClientRect());
+            return rows.filter(r=>r.top>=area.top-1 && r.bottom<=area.bottom+1).length===3;
+          })()`), 'three inline lyric rows fit');
+        }
+      }
+      win.setContentSize(390,820);
       await click('.mobile-full-player [aria-label="歌词纯净模式"]');
       await sleep(450);
       await wait('!!document.querySelector(".mobile-lyrics.is-theme-window")');
@@ -466,8 +736,18 @@ if (!process.versions.electron) {
         await wait('!document.querySelector(".pure-side-dock.is-open")');
       };
       await mobileMode('slash');
+      await geometry(['.full-pages button:first-child']);
+      await swipePlayer('.fx-stage.mobile',112);
+      await wait('!!document.querySelector(".mobile-full-player > header")');
+      await click('.full-pages button:last-child');
       await mobileMode('particle');
+      await click('.full-pages button:first-child');
+      await wait('!!document.querySelector(".mobile-full-player > header")');
+      await click('.full-pages button:last-child');
       await mobileMode('rhythm');
+      assert.equal(await run('!!document.querySelector(".full-pages")'),false);
+      await page.debugger.sendCommand('Emulation.setTouchEmulationEnabled',{enabled:false});
+      page.debugger.detach();
       assert(await run('(() => { const p = document.querySelector(".mobile-full-player").getBoundingClientRect(), s = document.querySelector(".fx-stage.mobile").getBoundingClientRect(); return Math.abs(s.width - p.width) <= 1 && Math.abs(s.height - p.height) <= 1 && getComputedStyle(document.querySelector(".fx-stage.mobile")).borderRadius === "0px"; })()'));
       await run('fixture.setProgress({playing:false,position:30})');
       await wait('!!document.querySelector(".fx-peak")');
@@ -534,8 +814,20 @@ if (!process.versions.electron) {
       await wait('document.querySelector(".fx-stage").dataset.reduced==="true"');
       await click('.pure-side-handle');
       await wait('!!document.querySelector(".pure-side-dock.is-open")');
+      await run(`fixture.artwork=async()=>({url:'/scripts/fixtures/local-cover.svg?native'});
+        fixture.setSnapshot({playback:{...fixture.state.playback,track:{...fixture.state.playback.track,
+          id:'hidden-art',source:'custom',remoteId:'hidden-art',providerId:'Source A',coverUrl:undefined}}})`);
+      await wait('document.querySelector(".full-player-art img")?.naturalWidth===64 && document.querySelector(".full-player-art img").src.endsWith("?native")');
+      assert.equal(await run('getComputedStyle(document.querySelector(".full-player-art")).display'),'none');
       await run('document.querySelector(".pure-side-rail [data-fx=mirai]").focus()');
       assert(await run('document.activeElement.dataset.fx==="mirai"'));
+      await click('.pure-side-rail [data-fx=classic]');
+      await wait('!!document.querySelector(".is-classic-pure .full-player-art img")');
+      assert(await run('document.querySelector(".full-player-art img").src.endsWith("?native")'));
+      await run(`fixture.setSnapshot({playback:{...fixture.state.playback,track:{...fixture.state.playback.track,
+        id:'no-art',source:'local',coverUrl:undefined}}})`);
+      await wait('document.querySelector(".full-player-art .art-fallback")?.offsetHeight>=innerHeight');
+      await click('.pure-side-handle');
       await click('.pure-side-rail [aria-label="退出歌词纯净模式"]');
       await wait('!!document.querySelector(".mobile-full-player > header") && !document.querySelector(".mobile-full-player.is-pure-lyrics")');
       page.debugger.detach();

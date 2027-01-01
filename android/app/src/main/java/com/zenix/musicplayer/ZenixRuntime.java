@@ -4,6 +4,11 @@ import android.content.*;
 import android.os.*;
 import org.json.*;
 import java.util.concurrent.*;
+import androidx.media3.session.SessionError;
+import androidx.media3.session.SessionResult;
+import com.google.common.util.concurrent.ListenableFuture;
+import com.google.common.util.concurrent.Futures;
+import com.google.common.util.concurrent.SettableFuture;
 
 final class ZenixRuntime {
     private static volatile ZenixRuntime instance;
@@ -39,6 +44,111 @@ final class ZenixRuntime {
     }
     private final Runnable tick=new Runnable(){@Override public void run(){if(!visible||observer==null)return;PlaybackService player=service;if(player!=null){JSONObject progress=player.progress();String signature=progress.toString();if(!signature.equals(lastProgress)){lastProgress=signature;observer.publishProgress(progress);}}main.postDelayed(this,rhythmClock?120:750);}};
     void ensureService(){context.startService(new Intent(context,PlaybackService.class));}
+    Intent overlayPermissionIntent() {
+        return new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                android.net.Uri.parse("package:" + context.getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
+    private SettableFuture<SessionResult> overlayChange;
+    private boolean requestedOverlay;
+    private final Runnable overlayTimeout = () -> finishOverlayChange(SessionError.ERROR_UNKNOWN);
+
+    private void finishOverlayChange(int code) {
+        if (overlayChange == null) return;
+        main.removeCallbacks(overlayTimeout);
+        SettableFuture<SessionResult> pending = overlayChange;
+        overlayChange = null;
+        pending.set(new SessionResult(code));
+    }
+
+    ListenableFuture<SessionResult> toggleOverlayFromShade() {
+        if (overlayChange != null) return Futures.immediateFuture(new SessionResult(SessionError.ERROR_INVALID_STATE));
+        SettableFuture<SessionResult> result = SettableFuture.create();
+        overlayChange = result;
+        requestedOverlay = overlay == null;
+        try {
+            if (overlay != null) {
+                if (!context.stopService(new Intent(context, LyricOverlayService.class)))
+                    finishOverlayChange(SessionError.ERROR_INVALID_STATE);
+            }
+            else if (LyricOverlayService.allowed(context)) LyricOverlayService.start(context, true);
+            else {
+                android.widget.Toast.makeText(context, "请允许 Zenix 显示在其他应用上层", android.widget.Toast.LENGTH_SHORT).show();
+                finishOverlayChange(SessionError.ERROR_PERMISSION_DENIED);
+                context.startActivity(overlayPermissionIntent());
+            }
+        } catch (RuntimeException error) {
+            finishOverlayChange(error instanceof SecurityException ? SessionError.ERROR_PERMISSION_DENIED : SessionError.ERROR_UNKNOWN);
+            android.widget.Toast.makeText(context, "请在 Zenix 设置中开启悬浮歌词", android.widget.Toast.LENGTH_SHORT).show();
+        }
+        if (!result.isDone()) main.postDelayed(overlayTimeout, 5000);
+        return result;
+    }
+    // Build the ID index off the main thread. PrivateStore.object copies the entire collection.
+    private java.util.Set<String> likedIds = java.util.Collections.emptySet();
+    private long shadeRevision = -1;
+    private boolean indexingLikes;
+    boolean isTrackLiked(String trackId) {
+        return !trackId.isEmpty() && likedIds.contains(trackId);
+    }
+    private void refreshLikesIfNeeded() {
+        if (service == null || indexingLikes) return;
+        long revision = store.presentationRevision();
+        if (shadeRevision == revision) return;
+        indexingLikes = true;
+        work.execute(() -> {
+            java.util.Set<String> ids = new java.util.HashSet<>();
+            JSONObject personal = store.object("personal");
+            JSONArray liked = personal == null ? null : personal.optJSONArray("liked");
+            for (int i = 0; liked != null && i < liked.length(); i++) {
+                JSONObject song = liked.optJSONObject(i);
+                if (song != null) ids.add(song.optString("id"));
+            }
+            main.post(() -> {
+                indexingLikes = false;
+                if (store.presentationRevision() != revision) { refreshLikesIfNeeded(); return; }
+                shadeRevision = revision;
+                if (!ids.equals(likedIds)) {
+                    likedIds = ids;
+                    if (service != null) service.refreshOverlayAction();
+                }
+            });
+        });
+    }
+    ListenableFuture<SessionResult> toggleLikeFromShade() {
+        JSONObject song = service == null ? null : service.currentTrackCopy();
+        if (song == null) {
+            android.widget.Toast.makeText(context, "当前没有正在播放的歌曲", android.widget.Toast.LENGTH_SHORT).show();
+            return Futures.immediateFuture(new SessionResult(SessionError.ERROR_INVALID_STATE));
+        }
+        SettableFuture<SessionResult> result = SettableFuture.create();
+        try {
+            work.execute(() -> {
+                try {
+                    store.personal("toggle", Json.obj("kind", "liked", "track", song));
+                    main.post(this::syncMediaShadeControls);
+                    result.set(new SessionResult(SessionResult.RESULT_SUCCESS));
+                } catch (Exception failure) {
+                    result.set(new SessionResult(SessionError.ERROR_IO));
+                    main.post(() -> android.widget.Toast.makeText(context, "喜欢状态保存失败", android.widget.Toast.LENGTH_SHORT).show());
+                }
+            });
+        } catch (RejectedExecutionException unavailable) {
+            result.set(new SessionResult(SessionError.ERROR_INVALID_STATE));
+        }
+        return result;
+    }
+    void syncMediaShadeControls() {
+        refreshLikesIfNeeded();
+        if (service != null) service.refreshOverlayAction();
+        emit();
+    }
+    void syncOverlayControls() {
+        if (overlayChange != null && requestedOverlay == (overlay != null))
+            finishOverlayChange(SessionResult.RESULT_SUCCESS);
+        if (service != null) service.refreshOverlayAction();
+        LyricOverlayTileService.requestSync(context);
+        emit();
+    }
     JSONObject overlayStatus(){if(overlay!=null)return overlay.status();JSONObject settings=store.object("overlay");if(settings==null)settings=Json.obj("locked",false,"compact",false,"vertical",false,"orientation","horizontal","fontSize",20,"color","#c5e9ff");if(!settings.has("vertical"))Json.put(settings,"vertical","vertical".equals(settings.optString("orientation","horizontal")));if(!settings.has("orientation"))Json.put(settings,"orientation",settings.optBoolean("vertical",false)?"vertical":"horizontal");Json.put(settings,"enabled",false);Json.put(settings,"permitted",LyricOverlayService.allowed(context));return settings;}
     JSONObject dynamicSnapshot(){JSONObject playback=service==null?Json.obj("playing",false,"position",0,"duration",0,"volume",.75,"muted",false,"shuffle",false,"repeat","all","queue",new JSONArray(),"queueIndex",-1):service.state();return Json.obj("storageError",store.error(),"roaming",service==null?Json.obj("active",false,"phase","idle","message","","discovered",0,"tracks",new JSONArray()):service.roamingState(),"overlay",overlayStatus(),"playback",playback,"cache",service==null?Json.obj("usedBytes",0,"enabled",true,"limitMiB",store.integer("cacheLimitMiB",512)):service.cacheStats());}
     void snapshot(java.util.function.Consumer<com.getcapacitor.JSObject> reply,java.util.function.Consumer<Exception> failure){main.post(()->{snapshotReplies.add(reply);snapshotErrors.add(failure);scheduleFullSnapshot();});}
@@ -51,5 +161,5 @@ final class ZenixRuntime {
             main.post(()->{fullPending=false;publishedRevision=revision;JSONObject live=dynamicSnapshot();for(java.util.Iterator<String> keys=live.keys();keys.hasNext();){String key=keys.next();ready.put(key,live.opt(key));}if(observer!=null&&visible)observer.publishPrepared(ready);var replies=new java.util.ArrayList<>(snapshotReplies);snapshotReplies.clear();snapshotErrors.clear();for(var reply:replies)reply.accept(ready);if(emitAgain){emitAgain=false;emit();}});
         }catch(Exception error){main.post(()->{fullPending=false;var failures=new java.util.ArrayList<>(snapshotErrors);snapshotReplies.clear();snapshotErrors.clear();for(var failure:failures)failure.accept(error);});}});
     }
-    void emit(){main.post(()->{if(emitQueued)return;emitQueued=true;main.post(()->{emitQueued=false;if(observer==null||!visible)return;if(fullPending){emitAgain=true;return;}if(publishedRevision!=store.presentationRevision())scheduleFullSnapshot();else observer.publish(dynamicSnapshot());});});}
+    void emit(){main.post(()->{if(emitQueued)return;emitQueued=true;main.post(()->{emitQueued=false;refreshLikesIfNeeded();if(observer==null||!visible)return;if(fullPending){emitAgain=true;return;}if(publishedRevision!=store.presentationRevision())scheduleFullSnapshot();else observer.publish(dynamicSnapshot());});});}
 }

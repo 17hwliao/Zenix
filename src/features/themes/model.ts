@@ -261,7 +261,7 @@ export function defaultTheme() {
 }
 
 export function themeVariables(theme: ResolvedTheme): CSSProperties & Record<`--zenix-${string}`, string> {
-  const fontFamily = theme.font ? `ZenixTheme-${theme.id.replace(/[^a-z0-9-]/gi, '')}` : 'Inter, "Segoe UI", "Noto Sans SC", sans-serif';
+  const fontFamily = theme.font ? `ZenixTheme-${theme.id.replace(/[^a-z0-9-]/gi, '')}` : 'var(--zx-font-sans, system-ui, -apple-system, BlinkMacSystemFont, sans-serif)';
   return {
     '--zenix-theme-bg': theme.tokens.background,
     '--zenix-theme-lyrics': theme.tokens.lyrics,

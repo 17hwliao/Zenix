@@ -16,6 +16,7 @@ html[data-bento-style]{
 html[data-theme=dark]{--color-primary:#e9f2ff;--color-secondary:#a0aec3;--surface:#17181c;--surface-soft:#1f2127;--color-border:#31343b;color-scheme:dark}
 html.zenix-unified-ui[data-theme=light],html.zenix-native-appearance[data-theme=light]{color-scheme:light;--primary-400:var(--primary-600)}
 html.zenix-unified-ui[data-theme=dark],html.zenix-native-appearance[data-theme=dark]{color-scheme:dark}
+html[data-bento-style], html[data-font-style] body { font-family: var(--zx-font-sans, system-ui, -apple-system, BlinkMacSystemFont, sans-serif); }
 html[data-bento-style] body{color:var(--zx-text)}
 html[data-bento-style] :is(button,select,input,textarea,summary){accent-color:var(--primary-500)}
 html[data-bento-style] :is(button,[role=button],a,input,select,textarea,summary):focus-visible{outline:2px solid var(--zx-focus);outline-offset:3px}

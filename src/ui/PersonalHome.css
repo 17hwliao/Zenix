@@ -7,7 +7,7 @@
   min-height: 0;
   overflow: clip;
   color: #f6f8fc;
-  font-family: Inter, 'Segoe UI', 'Noto Sans SC', sans-serif;
+  font-family: var(--zx-font-sans, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
 }
 
 .zenix-home-scroll {

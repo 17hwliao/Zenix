@@ -1,14 +1,20 @@
 import type {Track,PersonalState,PlayerState,RawLyrics,InstalledSource} from '../../../core/types';
 import type {BusinessAdapter,ExecutionContext,ObjectReference,OperationRecovery,PreparedToolPlan,RemotePlatform,ToolName,ToolResult,ValidatedToolCall} from './contracts';
-import {toolRegistry} from './registry';
+import {dispatchPet,queueEdit,queueStamp} from '../controlCommands';
+import {applyPlayerView} from '../controlUi';
+import {agentToolRegistry} from './registry';
 import {validateToolCall} from './validation';
 import {recordingFor} from '../../recording';
 
 type Playlist=PersonalState['playlists'][number];
-export type BusinessSnapshot={personal:PersonalState;playback:PlayerState;context:{playlistId?:string;selectedIds?:string[]};sources?:InstalledSource[];localTracks?:Track[];roaming?:{active:boolean}};
+type Practice={rate:number;loop:{start:number;end:number}|null};
+type UiState={spaceMode:'sticker'|'list';pureFx:string;mobileLyricsLayout:'inline'|'swipe';overlayVisible:boolean|null};
+export type BusinessSnapshot={overlay?:{enabled:boolean};ui?:UiState;personal:PersonalState;playback:PlayerState&{rate?:number;abLoop?:Practice['loop']};context:{playlistId?:string;selectedIds?:string[]};sources?:InstalledSource[];localTracks?:Track[];roaming?:{active:boolean}};
 type ActiveTask={name:string;status:string;total:number;complete:number;kind:'background'|'playback'};
 export type BusinessHost={
  snapshot():Promise<BusinessSnapshot>;
+ practice?():Promise<Practice>;
+ uiState?(snapshot:BusinessSnapshot):Promise<UiState>;
  selection():Promise<Track[]>;
  search(query:string,limit:number,signal:AbortSignal):Promise<Track[]>;
  control(action:string,args:Record<string,unknown>):Promise<void>;
@@ -52,11 +58,18 @@ export function createBusinessAdapter(platform:RemotePlatform,injected?:Business
  const capabilities=async()=>{
   const h=await host(),snapshot=await h.snapshot();
   let device=false;if(platform==='android'){try{const peer=await h.device();device=!!peer&&(peer.permissions.handoff||peer.permissions.submission);}catch{/* Collaboration is optional; unrelated tools remain available. */}}
-  return toolRegistry.filter(tool=>tool.platforms.includes(platform)&&(!h.available||h.available.has(tool.name))&&
+  return agentToolRegistry.filter(tool=>tool.platforms.includes(platform)&&(!h.available||h.available.has(tool.name))&&
    (!tool.conditions.includes('search')||!!snapshot.sources?.some(source=>source.enabled&&source.manifest.capabilities.includes('search')))&&
    (!tool.conditions.includes('device_connected')||device)).map(tool=>tool.name);
  };
- const readContext=async(ctx:ExecutionContext,include=['current','selection','playlist']):Promise<ToolResult>=>{
+ const playbackDetails=async(h:BusinessHost,state:BusinessSnapshot)=>{
+  const playback=state.playback;
+  const practice=h.practice?await h.practice().catch(()=>null):{rate:playback.rate??1,loop:playback.abLoop};
+  return {muted:platform==='android'?playback.volume===0:!!playback.muted,rate:practice?.rate??null,
+   abLoop:practice?.loop?{start:practice.loop.start,end:practice.loop.end}:null};
+ };
+ const readContext=async(ctx:ExecutionContext,requested?:string[]):Promise<ToolResult>=>{
+  const include=requested??['current','selection','playlist'];
   const h=await host(),snapshot=await h.snapshot();ctx.signal.throwIfAborted();
   const current=include.includes('current')&&snapshot.playback.track?describe(ctx,recordingFor(snapshot.playback.track,snapshot.personal)):null;
   let selected:Track[]=[],selectionStatus='not_requested';if(include.includes('selection'))try{selected=await h.selection();selectionStatus=selected.length?'selected':'none';}catch{selectionStatus='unavailable';}
@@ -64,7 +77,9 @@ export function createBusinessAdapter(platform:RemotePlatform,injected?:Business
   let device:unknown=null;
   if(platform==='android'&&include.includes('devices')){try{const peer=await h.device();if(peer)device={...issue(ctx,'device',peer,peer.label),permissions:peer.permissions};}catch{device={status:'unavailable'};}}
   ctx.signal.throwIfAborted();
-  return result('已读取当前设备上下文。',{...(include.includes('current')?{current}:{}),...(include.includes('selection')?{selected:selected.slice(0,10).map(song=>describe(ctx,song)),selectionStatus}:{}),...(include.includes('playlist')?{playlist:list?{...issue(ctx,'playlist',{id:list.id},list.name),count:list.tracks.length}:null}:{}),...(include.includes('devices')?{device}:{}),playback:{playing:snapshot.playback.playing,loading:!!snapshot.playback.sourceActivity,volume:snapshot.playback.volume,repeat:snapshot.playback.repeat,shuffle:snapshot.playback.shuffle,queueIndex:snapshot.playback.queueIndex,queueCount:snapshot.playback.queue.length},roaming:snapshot.roaming?.active??false});
+  const details=await playbackDetails(h,snapshot),ui=await h.uiState?.(snapshot)??snapshot.ui??{spaceMode:'sticker',pureFx:'classic',mobileLyricsLayout:'swipe',overlayVisible:snapshot.overlay?.enabled??null};
+  ctx.signal.throwIfAborted();
+  return result('已读取当前设备上下文。',{ui,...(include.includes('current')?{current}:{}),...(include.includes('selection')?{selected:selected.slice(0,10).map(song=>describe(ctx,song)),selectionStatus}:{}),...(include.includes('playlist')?{playlist:list?{...issue(ctx,'playlist',{id:list.id},list.name),count:list.tracks.length,...(requested?.includes('playlist')?{tracks:list.tracks.slice(0,10).map(song=>describe(ctx,song))}:{})}:null}:{}),...(include.includes('devices')?{device}:{}),playback:{...details,playing:snapshot.playback.playing,loading:!!snapshot.playback.sourceActivity,volume:snapshot.playback.volume,repeat:snapshot.playback.repeat,shuffle:snapshot.playback.shuffle,queueIndex:snapshot.playback.queueIndex,queueCount:snapshot.playback.queue.length},roaming:snapshot.roaming?.active??false});
  };
  const execute=async(input:ValidatedToolCall,ctx:ExecutionContext):Promise<ToolResult|PreparedToolPlan>=>{
   ctx.signal.throwIfAborted();const h=await host();
@@ -91,11 +106,37 @@ export function createBusinessAdapter(platform:RemotePlatform,injected?:Business
    if(state.error)throw Error('指定版本播放失败，请重新选择候选。');
    return result(state.playing?'指定版本已开始播放。':'已选择指定版本并开始加载。',{song:describe(ctx,song)},state.playing?'playback_started':'loading_started');
   }
+  if(call.name==='pet.control')return result(dispatchPet(a));
+  if(call.name==='player.view_mode'){
+   if((a.immersive||a.page||a.pureFx||a.mobileLyricsLayout)&&!(await h.snapshot()).playback.track)throw Error('请先选择歌曲。');
+   ctx.signal.throwIfAborted();await h.control('view',a);
+   return result(a.backgroundCrop?'已打开背景构图。':'已应用播放界面设置。',a,'page_opened');
+  }
+  if(call.name==='queue.manage'){
+   if(a.action==='open'){await h.navigate('queue');return result('已打开播放队列。',undefined,'page_opened');}
+   const {playback}=await h.snapshot(),queue=playback.queue;
+   ctx.signal.throwIfAborted();
+   if(a.action==='clear'){
+    if(!queue.length)return result('播放队列已经是空的。');
+    const stamp=queueStamp(queue),edit=queueEdit(queue,a);
+    return prepare('清空播放队列中的 '+queue.length+' 首歌曲并停止播放？不会删除歌单或文件。',queue.slice(0,50).map(label),stamp,
+     async()=>queueStamp((await h.snapshot()).playback.queue)===stamp,
+     async()=>{await h.control('queue',{action:'clear',...edit});return result('已清空播放队列。');});
+   }
+   let track:Track|undefined;
+   if(a.trackRef){
+    try{track=ctx.refs.resolve<Track>(String(a.trackRef),'track');}
+    catch{track=ctx.refs.resolve<Track>(String(a.trackRef),'candidate');}
+    if(track.id===playback.track?.id)return result('这首歌正在播放，队列保持不变。');
+   }
+   await h.control('queue',{action:a.action,...queueEdit(queue,a,track)});
+   return result(a.action==='move'?'已调整队列顺序。':a.action==='remove'?'已从队列移除歌曲。':a.action==='play_next'?'已排到下一首。':'已加入播放队列。');
+  }
   if(call.name.startsWith('playback.')){
-   await h.control(call.name==='playback.control'?String(a.action):call.name==='playback.set_volume'?'volume':'mode',a);
-   const playback=(await h.snapshot()).playback;
+   await h.control(call.name==='playback.control'?String(a.action):call.name==='playback.set_volume'?'volume':call.name==='playback.ab_loop'?'practice':'mode',a);
+   const state=await h.snapshot(),playback=state.playback;
    if(playback.error)throw Error('播放器报告失败，请查看当前播放状态。');
-   return result('播放器已执行操作。',{playing:playback.playing,loading:!!playback.sourceActivity,volume:playback.volume,repeat:playback.repeat,shuffle:playback.shuffle},playback.sourceActivity?'loading_started':'completed');
+   return result('播放器已执行操作。',{...await playbackDetails(h,state),playing:playback.playing,loading:!!playback.sourceActivity,volume:playback.volume,repeat:playback.repeat,shuffle:playback.shuffle},playback.sourceActivity?'loading_started':'completed');
   }
   if(call.name==='music.query')return queryMusic(h,ctx,a,describe);
   if(call.name==='playlist.find'){
@@ -190,7 +231,7 @@ export function createBusinessAdapter(platform:RemotePlatform,injected?:Business
   if(record.tool==='network.set_policy'){
    const tasks=await h.invoke<{policy?:Record<string,unknown>}>({operation:'offlineTasks',action:'state'});if(record.policy&&tasks.policy&&Object.entries(record.policy).every(([key,value])=>tasks.policy![key]===value))return result('已核实联网策略已保存。',undefined,'saved');
   }
-  if(record.tool==='playback.set_volume'&&state.playback.volume===record.args?.value)return result('已核实播放器的目标音量。',undefined,'completed');
+  if(record.tool==='playback.set_volume'&&typeof record.args?.value==='number'&&state.playback.volume===record.args.value)return result('已核实播放器的目标音量。',undefined,'completed');
   if(record.tool==='playback.set_mode'&&Object.entries(record.args||{}).every(([key,value])=>state.playback[key as 'repeat']===value))return result('已核实播放器循环设置。',undefined,'completed');
   return result('当前资料尚不能唯一确认此前操作的完成结果，请先查看对应歌单或任务。没有重放操作。',undefined,'unknown');
  };
@@ -250,7 +291,22 @@ async function createDefaultBusinessHost(platform:RemotePlatform):Promise<Busine
   search:async(query,limit,signal)=>{const state=await snapshot(),sources=(state.sources||[]).filter(source=>source.enabled&&source.manifest.capabilities.includes('search')),songs:Track[]=[],failures:string[]=[];let completed=0;
    for(const source of sources){signal.throwIfAborted();try{const page=mobile?await command<{items:Track[]}>('search',{id:source.id,keyword:query}):await window.yzqxy!.sources.search(source.id,query,null,limit,undefined,true);signal.throwIfAborted();completed++;songs.push(...page.items);if(songs.length>=limit)break;}catch(error){signal.throwIfAborted();failures.push(error instanceof Error?error.message:'搜索失败');}}
    if(!completed)throw Error(failures[0]||'没有可用的搜索源');return unique(songs).slice(0,limit);},
-  control:async(action,args)=>{if(mobile){if(action==='pause'||action==='play'){const {playback}=await library.snapshot();if(Boolean(playback.playWhenReady??playback.playing)!==(action==='play'))await command('toggle');}else await command(action==='seek'?'seek':action==='volume'?'volume':action==='mode'?'mode':action,action==='seek'?{seconds:args.positionSeconds}:args);return;}const {player}=await import('../../../core/player');if(action==='pause')player.pause();else if(action==='play')await player.play();else if(action==='next')await player.next();else if(action==='previous')await player.previous();else if(action==='seek')player.seek(Number(args.positionSeconds));else if(action==='volume')player.setVolume(Number(args.value));else{if(args.repeat!==undefined)player.setRepeat(args.repeat as 'off'|'all'|'one');if(typeof args.shuffle==='boolean'&&args.shuffle!==player.snapshot.shuffle)player.setShuffle(args.shuffle);}},
+  practice:async()=>mobile?command<Practice>('playbackFeature',{operation:'state'}):(await import('../../../core/player')).player.practiceState(),
+  uiState:async state=>{
+   const [{readPrefs},{readDisplayPreference}]=await Promise.all([import('../../pureLyrics/storage'),import('../../space/displayPreference')]);
+   const prefs=readPrefs();
+   let overlayVisible:boolean|null=state.overlay?.enabled??null;
+   if(!mobile)try{overlayVisible=await window.yzqxy!.desktopLyrics.isVisible();}catch{/* Desktop overlay unavailable. */}
+   return {spaceMode:readDisplayPreference(localStorage).value.mode,pureFx:prefs.fxMode,mobileLyricsLayout:prefs.mobileFullLyricsLayout,overlayVisible};
+  },
+  control:async(action,args)=>{
+   if(action==='volume'||action==='mode'||action==='practice')return control.playback(action,args);
+   if(action==='queue'){
+    const {action:operation,...edit}=args;
+    return control.queue(String(operation),edit as Parameters<typeof control.queue>[1]);
+   }
+   if(action==='view')return applyPlayerView(args,requestAssistantUi);
+   if(mobile){if(action==='pause'||action==='play'){const {playback}=await library.snapshot();if(Boolean(playback.playWhenReady??playback.playing)!==(action==='play'))await command('toggle');}else await command(action,action==='seek'?{seconds:args.positionSeconds}:args);return;}const {player}=await import('../../../core/player');if(action==='pause')player.pause();else if(action==='play')await player.play();else if(action==='next')await player.next();else if(action==='previous')await player.previous();else if(action==='seek')player.seek(Number(args.positionSeconds));},
   play:async song=>{if(mobile){await command('play',{tracks:[song],index:0});return;}await(await import('../../../core/player')).player.playTrack(song,[song]);},
   create:library.create,
   add:async(id,track)=>mobile?command('personal',{operation:'addToPlaylist',id,track}):window.yzqxy!.personal.addToPlaylist(id,track),
@@ -283,10 +339,10 @@ async function createDefaultBusinessHost(platform:RemotePlatform):Promise<Busine
   device:async()=>{if(!mobile)return null;const status=await control.invoke<{phase:string;connectionId?:string}>({operation:'collaboration',action:'status'});if(status.phase!=='connected'||!status.connectionId)return null;const state=await control.invoke<{permissions:{handoff:boolean;submission:boolean}}>({operation:'collaboration',action:'state'});return {identity:status.connectionId,label:'已配对电脑',permissions:state.permissions};},
   transfer:async(kind,track,state)=>{const ticket=await control.invoke<{id:string}>({operation:'collaboration',action:'send',payload:{kind,track,...(kind==='handoff'?{queue:state.playback.queue,position:state.playback.position,playing:state.playback.playWhenReady??state.playback.playing}:{})}});if(kind==='handoff'&&(state.playback.playWhenReady??state.playback.playing)){const {followHandoff}=await import('../../connections/handoffCoordinator');const {pauseHost}=await import('../../featureHost');followHandoff(control.invoke,ticket.id,{id:track.id,selection:state.playback.selectionRevision},expected=>pauseHost(true,expected));}return ticket;},
   roaming:async(action,args)=>{
+   if(action==='start'||action==='stop')return control.roaming(action==='start');
    if(action==='temporary_branch'||action==='return'){await control.invoke({operation:'spaceFeatures',action:'roaming',edit:action==='return'?'return':'branch',keyword:args.keyword,count:args.count});return;}
    if(action==='reduce_track'){const song=args.track as Track,state=await control.space();const {rules}=await import('../../space/state');await control.saveSpace({...state,roaming:{...state.roaming,excluded:[...state.roaming.excluded.filter(row=>row.kind!=='song'||row.key!==rules.songKey(song)),{id:crypto.randomUUID(),kind:'song',effect:'reduce',key:rules.songKey(song),label:label(song)}]}});return;}
    if(mobile){
-    if(action==='start'){await command('roamingStart');return;}
     const state=await command<{roaming?:{active:boolean;phase:string};playback:PlayerState}>('snapshot');
     if(!state.roaming?.active)throw Error('当前没有正在进行的漫游');
     const wanted=state.playback.playWhenReady??state.playback.playing;
@@ -296,7 +352,7 @@ async function createDefaultBusinessHost(platform:RemotePlatform):Promise<Busine
     return;
    }
    const {roaming}=await import('../../../core/roaming');
-   if(action!=='start'&&!roaming.snapshot.active)throw Error('当前没有正在进行的漫游');
+   if(!roaming.snapshot.active)throw Error('当前没有正在进行的漫游');
    if(action==='pause')(await import('../../../core/player')).player.pause();else await roaming.start();
   },
  };

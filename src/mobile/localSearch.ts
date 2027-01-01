@@ -1,9 +1,10 @@
+import {normalizeSearchText, rankSearchGroups} from '../core/searchGroups';
 import type {Track} from '../core/types';
 
 const normalized = new WeakMap<readonly Track[], Map<Track, string>>();
 
 function searchable(track: Track) {
-  return `${track.title}\u0000${track.artist}\u0000${track.album || ''}`.toLocaleLowerCase();
+  return normalizeSearchText([track.title, track.artist, track.album].join(' '));
 }
 
 /**
@@ -12,7 +13,7 @@ function searchable(track: Track) {
  * concatenations for every track on each pass.
  */
 export function searchLocalTracks(tracks: readonly Track[], keyword: string) {
-  const needle = keyword.trim().toLocaleLowerCase();
+  const needle = normalizeSearchText(keyword);
   if (!needle) return tracks.slice();
 
   let entries = normalized.get(tracks);
@@ -20,5 +21,9 @@ export function searchLocalTracks(tracks: readonly Track[], keyword: string) {
     entries = new Map(tracks.map(track => [track, searchable(track)]));
     normalized.set(tracks, entries);
   }
-  return tracks.filter(track => entries!.get(track)?.includes(needle));
+  const terms = needle.split(' ');
+  return rankSearchGroups(tracks.filter(track => {
+    const text = entries!.get(track)!;
+    return terms.every(term => text.includes(term));
+  }), keyword);
 }
