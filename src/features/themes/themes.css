@@ -368,7 +368,7 @@
   max-width: var(--zenix-theme-max-width, 760px);
   margin-inline: auto;
   color: var(--zenix-theme-lyrics, #aaa9a5);
-  font-family: var(--zenix-theme-font, Inter, "Segoe UI", "Noto Sans SC", sans-serif);
+  font-family: var(--zenix-theme-font, var(--zx-font-sans, system-ui, -apple-system, BlinkMacSystemFont, sans-serif));
   font-size: var(--zenix-theme-font-size, 34px);
   line-height: var(--zenix-theme-line-height, 1.55);
 }
@@ -428,8 +428,8 @@
 }
 
 .yz-lattice.is-pure-lyrics .yz-lattice-lyrics {
-  padding-block: 22vh;
-  scroll-behavior: smooth;
+  padding-block: 40vh;
+  scroll-behavior: auto;
   mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent);
 }
 
@@ -497,4 +497,9 @@
   .mobile-full-player.is-pure-lyrics .mobile-lyrics button {
     transition-duration: 0s;
   }
+}
+
+
+.mobile-full-player.is-classic-pure .mobile-lyrics.is-theme-window {
+  background:transparent; position:relative; z-index:2;
 }

@@ -7,7 +7,7 @@ export const zenbotSchemes = [
   {id:'qwen',label:'紫韵',accent:'#7F69F0'},
   {id:'minimax',label:'玫红橙',accent:'#D92D7A'},
   {id:'harness',label:'暗夜纯黑',accent:'#555555'},
-  {id:'chatgpt',label:'银白',accent:'#DDE2E8'},
+  {id:'chatgpt',label:'银白',accent:'#B8C7D9'},
 ] as const;
 export type ZenbotScheme = typeof zenbotSchemes[number]['id'];
 export const schemeKey='zenix.assistant.zenbot-scheme.v1';

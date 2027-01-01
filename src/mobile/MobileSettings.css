@@ -278,10 +278,41 @@ html.zenix-unified-ui .zenix-mobile .mobile-settings .mobile-settings-search>inp
 }
 
 .mobile-settings .settings-card input[type=range],
-.mobile-settings .listening-panel input[type=range] {
+.mobile-settings .listening-panel input[type=range],
+.mobile-settings .mobile-settings-advanced input[type=range] {
   max-width: 56%;
-  min-width: 0;
+  min-width: 120px;
+  min-height: 40px;
+  height: 40px;
+  margin: 0;
+  padding: 0;
   accent-color: var(--zx-accent);
+  touch-action: none;
+  cursor: pointer;
+}
+
+.mobile-settings .mobile-range-field {
+  align-items: center;
+}
+
+.mobile-settings .mobile-range-field > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.mobile-settings .mobile-range-value {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--zx-surface);
+  border: 1px solid var(--zx-border);
+  color: var(--zx-text);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .mobile-settings .mobile-settings-field {

@@ -3,11 +3,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const ts = require('typescript');
 const Module = require('node:module');
-// Styles are processed by Vite in the real UI fixture; this suite checks SSR structure.
-require.extensions['.css'] = () => {};
 for (const extension of ['.ts', '.tsx']) require.extensions[extension] = (module, file) => module._compile(ts.transpileModule(fs.readFileSync(file, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText, file);
+// Resolve components before same-named stylesheets (e.g. PlaybackQuickPanel.tsx).
+require.extensions['.css'] = () => {};
 // These are shared React rendering checks; the native bridge is deliberately a
 // stub. They are not Android/iOS device playback or memory measurements.
 const load = Module._load;
@@ -116,10 +116,51 @@ test('mobile redesign keeps all semantic variants and one route animation owner'
 for (const count of [0, 1, 25, 120, 500]) test(`mobile wall retains ${count} items but bounds mounted motion nodes`, () => {
   const songs = Array.from({ length: count }, (_, i) => ({ id: String(i), title: 'Fixture', artist: 'Artist', source: 'local', duration: 90, path: '', audioUrl: '' }));
   const html = renderToStaticMarkup(React.createElement(StickerSpace, {
-    songs, state: { playback: { track: songs[0], playing: false, position: 0 } }, label: 'Fixture', play: () => {}, full: () => {}, actions: () => null, seek: () => {}, focusRequest: 0,
+    songs, state: { playback: { track: songs[0], queue: songs, playing: false, position: 0 } }, label: 'Fixture', play: () => {}, full: () => {}, actions: () => null, seek: () => {}, focusRequest: 0,
   }));
   const mounted = (html.match(/class="space-sticker /g) || []).length;
   assert(mounted <= 30); assert(mounted <= count);
   if (count) assert(html.includes('聚焦查看 Fixture')); else assert.equal(mounted, 0);
   // Viewport culling stays bounded with both normal and explicitly enlarged posters.
+});
+test('mobile lyric font size sliders track state.profile and support direct touch pointer dragging', () => {
+  const path = require('node:path');
+  const read = rel => fs.readFileSync(path.resolve(__dirname, '..', rel), 'utf8');
+  const app = read('src/mobile/MobileApp.tsx');
+  const settings = read('src/mobile/MobileSettings.tsx');
+  const settingsCss = read('src/mobile/MobileSettings.css');
+  const lyricControls = read('src/ui/LyricControls.tsx');
+  const lyricCss = read('src/ui/ListeningTools.css');
+  // settingsContent memo must include state.profile so profile.lyricSize updates re-render MobileSettings.
+  assert.match(app, /const settingsContent = useMemo\([\s\S]*\[[^\]]*\bstate\.profile\b[^\]]*\]\)/);
+  assert.match(app, /if\s*\(action==='profile'\)/);
+  assert.match(app, /else if\s*\(action==='overlayConfigure'\)/);
+  // TouchRangeSlider must use pointer capture and wire both default lyric size and overlay font size.
+  assert.match(settings, /function TouchRangeSlider\b/);
+  assert.match(settings, /setPointerCapture/);
+  assert.match(settings, /TouchRangeSlider\s+ariaLabel="默认字体大小"/);
+  assert.match(settings, /TouchRangeSlider\s+ariaLabel="悬浮歌词字号"/);
+  assert.match(lyricControls, /className="lyric-touch-range"/);
+  assert.match(lyricControls, /setPointerCapture/);
+  assert.match(settingsCss, /touch-action:\s*none;/);
+  assert.match(settingsCss, /min-height:\s*40px;/);
+  assert.match(lyricCss, /input\.lyric-touch-range[\s\S]*touch-action:none/);
+});
+
+test('slider ignores secondary touches and commits once on loss of primary capture',()=>{
+  const source=fs.readFileSync('src/mobile/MobileSettings.tsx','utf8');
+  const code=source.slice(source.indexOf('function TouchRangeSlider('),source.indexOf('function MobileHomeLayoutCard('));
+  const build=ts.transpileModule(code,{compilerOptions:{jsx:ts.JsxEmit.React,target:ts.ScriptTarget.ES2022}}).outputText;
+  const slider=new Function('React','useRef',build+';return TouchRangeSlider')({createElement:(_,props)=>props},current=>({current}));
+  const preview=[],commits=[];
+  const props=slider({value:20,min:10,max:30,onPreview:n=>preview.push(n),onCommit:n=>commits.push(n)});
+  const event=(id,x)=>({isPrimary:id===1,pointerId:id,button:0,clientX:x,stopPropagation(){},currentTarget:{
+    getBoundingClientRect:()=>({left:0,width:100}),setPointerCapture(){},releasePointerCapture(){}}});
+  props.onPointerDown(event(2,90));
+  props.onPointerDown(event(1,20));
+  for(const action of ['onPointerDown','onPointerMove','onPointerUp','onPointerCancel','onLostPointerCapture'])props[action](event(2,99));
+  assert.deepEqual(preview,[14]);assert.deepEqual(commits,[]);
+  props.onPointerMove(event(1,80));
+  props.onLostPointerCapture(event(1,80));props.onPointerUp(event(1,80));
+  assert.deepEqual(commits,[26]);
 });

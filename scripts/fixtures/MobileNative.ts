@@ -1,6 +1,6 @@
 import type {MobilePlaybackProgress,MobileSnapshot,MobileUpdate} from '../../src/mobile/native';
 export type {MobilePlaybackProgress,MobileSnapshot,MobileUpdate,MobileSearchPage} from '../../src/mobile/native';
-export const isNativeMobile=true,isAndroid=true,isIOS=false,mobilePlatform='Android',supportsOverlay=false;
+export const isNativeMobile=true,isAndroid=true,isIOS=false,mobilePlatform='Android',supportsOverlay=true;
 export const supportsAndroidKaraoke=true;
 const songs=Array.from({length:5},(_,i)=>({id:`fixture-${i}`,title:i===1?'很长的歌曲标题，用于验证手机布局和滑动手势':'Fixture '+i,artist:'测试歌手',source:'local' as const,path:'',audioUrl:'',duration:120}));
 const source=(id:string)=>({id,kind:'zenix' as const,enabled:true,status:'ready' as const,manifest:{id,name:id,version:'1',schemaVersion:1 as const,capabilities:['search','resolvePlayback'] as ('search'|'resolvePlayback')[],qualities:['high'],settings:[],network:{apiHosts:[],mediaHosts:[],artworkHosts:[]}},origin:{kind:'file' as const,label:'fixture'},installedAt:1,sha256:'fixture',lastError:''});

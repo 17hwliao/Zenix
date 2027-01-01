@@ -1,3 +1,6 @@
+import {useGlassConfirm} from '../../ui/useGlassConfirm';
+import {command, type MobileSnapshot} from '../../mobile/native';
+import {buildChatSuggestions, buildComposerPlaceholder, type SuggestionContext} from './chatSuggestions';
 import {useEffect, useRef, useState, type DragEvent, type ReactNode} from 'react';
 import type {AssistantSession} from './remote/runtime';
 import type {AssistantSessionSnapshot} from './remote/coordinator';
@@ -6,7 +9,8 @@ import type {ChatAttachment} from './remote/chat-history';
 import {invokeAssistantModel} from './remote/transport';
 import SessionContent from './remote/SessionContent';
 import {ArrowUp, Check, Copy, ImagePlus, LoaderCircle, MessageSquare, Mic2, Plus, Square, Trash2, X} from 'lucide-react';
-import ZenbotCharacter from './ZenbotCharacter';
+import ZenbotCharacter, {zenbotBase} from './ZenbotCharacter';
+import {useFoldedFrames} from './foldedFrame';
 import './pocket-chat.css';
 
 function AttachmentPreview({image, mobile}: {image: ChatAttachment; mobile: boolean}) {
@@ -32,6 +36,34 @@ export default function ChatWorkspace({session, snapshot, mobile = false, onStop
   onRequestComposer?: () => void;
   onOpenModelSettings?: () => void;
 }) {
+  const {confirm, dialog} = useGlassConfirm();
+  const [context,setContext] = useState<SuggestionContext>({modelConfigured:false});
+  useEffect(() => {
+    let revision = 0;
+    const refresh = async () => {
+      const token = ++revision;
+      const model = invokeAssistantModel<{enabled:boolean;keyPresent:boolean}>(mobile,{action:'read'}).catch(()=>null);
+      const library = mobile ? command<MobileSnapshot>('snapshot') :
+        Promise.all([
+          Promise.resolve(window.yzqxy?.personal?.load?.()).catch(() => null),
+          import('../../core/player').then(({player}) => player.snapshot).catch(() => null),
+        ]).then(([personal, playback]) => ({personal, playback}));
+      const [data,config] = await Promise.all([library.catch(()=>null),model]);
+      if (revision!==token) return;
+      setContext({currentTrack:data?.playback?.track,playing:data?.playback?.playing,
+        history:data?.personal?.history?.map(entry=>entry.track),liked:data?.personal?.liked,
+        favorites:data?.personal?.favorites,playlists:data?.personal?.playlists,
+        modelConfigured:!!(config?.enabled && config.keyPresent)});
+    };
+    void refresh();
+    window.addEventListener('zenix-assistant-model-changed',refresh);
+    window.addEventListener('zenix-assistant-model-configured',refresh);
+    return () => {
+      revision++;
+      window.removeEventListener('zenix-assistant-model-changed',refresh);
+      window.removeEventListener('zenix-assistant-model-configured',refresh);
+    };
+  },[mobile,snapshot.chat?.activeId]);
   const draft = snapshot.chat?.draft;
   const [text, setText] = useState(draft?.text || '');
   const [attachments, setAttachments] = useState<ChatAttachment[]>(draft?.attachments || []);
@@ -43,8 +75,10 @@ export default function ChatWorkspace({session, snapshot, mobile = false, onStop
   const historyButton = useRef<HTMLButtonElement>(null);
   const dragDepth = useRef(0);
   const file = useRef<HTMLInputElement>(null);
+  const workspaceRef = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const feed = useRef<HTMLDivElement>(null);
+  useFoldedFrames(workspaceRef, [snapshot.chat?.messages?.length, snapshot.chat?.activeId, drawer, attachments.length, error, notice]);
   const followLatest = useRef(true);
   const writing = useRef(0);
   const importingRef = useRef(false);
@@ -133,11 +167,12 @@ export default function ChatWorkspace({session, snapshot, mobile = false, onStop
     event.preventDefault(); dragDepth.current = 0; setDragOver(false); void addFiles(Array.from(event.dataTransfer.files));
   };
 
-  return <div className="zenix-chat-workspace" data-busy={snapshot.busy} data-drag-over={dragOver}
+  return <div ref={workspaceRef} className="zenix-chat-workspace" data-busy={snapshot.busy} data-drag-over={dragOver}
     onKeyDown={event => {if (event.key === 'Escape' && drawer) {event.preventDefault();event.stopPropagation();setDrawer(false);historyButton.current?.focus();}}}
     onDragEnter={event => {if (event.dataTransfer.types.includes('Files')) {event.preventDefault();dragDepth.current++;setDragOver(true);}}}
     onDragLeave={() => {dragDepth.current = Math.max(0, dragDepth.current - 1);if (!dragDepth.current) setDragOver(false);}}
     onDragOver={event => {if (event.dataTransfer.types.includes('Files')) {event.preventDefault();event.dataTransfer.dropEffect = 'copy';}}} onDrop={drop}>
+    {dialog}
     <header className="zenix-chat-topbar">
       {headerLeading && <div className="zenix-chat-topbar-leading">{headerLeading}</div>}
       <div className="zenix-chat-toolbar">
@@ -148,10 +183,13 @@ export default function ChatWorkspace({session, snapshot, mobile = false, onStop
       {headerTrailing}
     </header>
     {drawer && <nav className="zenix-chat-drawer" aria-label="会话历史">
-      <header><strong>最近的对话</strong><button aria-label="收起会话历史" onClick={() => {setDrawer(false);historyButton.current?.focus();}}><X size={15}/></button></header>
-      <div className="zenix-chat-history-list">{snapshot.chat?.conversations.map(conversation => <div key={conversation.id}><button aria-current={snapshot.chat?.activeId === conversation.id} onClick={() => void act(() => session.selectConversation(conversation.id))}><MessageSquare size={14}/><span>{conversation.title}</span></button>
-        <button aria-label={`删除会话 ${conversation.title}`} onClick={() => {if (window.confirm(`删除会话“${conversation.title}”？`)) void act(() => session.deleteConversation(conversation.id));}}><Trash2 size={14}/></button></div>)}</div>
-      <button className="zenix-chat-karaoke" onClick={() => {if(window.zenixChat?.pocket)void window.zenixChat.invoke({action:'karaoke'});else window.dispatchEvent(new CustomEvent('zenix-open-workbench', {detail: {tab: 'karaoke'}}));setDrawer(false);}}><Mic2 size={15}/>打开 K 歌<span>↗</span></button>
+      <header><strong>最近的对话</strong><button type="button" aria-label="收起会话历史" onClick={() => {setDrawer(false);historyButton.current?.focus();}}><X size={15}/></button></header>
+      <div className="zenix-chat-history-list">{snapshot.chat?.conversations.map(conversation => <div key={conversation.id}><button type="button" aria-current={snapshot.chat?.activeId === conversation.id} onClick={() => void act(() => session.selectConversation(conversation.id))}><MessageSquare size={14}/><span>{conversation.title}</span></button>
+        <button type="button" aria-label={`删除会话 ${conversation.title}`} onClick={async () => {
+          if (await confirm({title:'删除会话',message:`删除会话“${conversation.title}”？删除后将无法恢复。`,confirmLabel:'删除',danger:true}))
+            await act(() => session.deleteConversation(conversation.id));
+        }}><Trash2 size={14}/></button></div>)}</div>
+      <button type="button" className="zenix-chat-karaoke" onClick={() => {if(window.zenixChat?.pocket)void window.zenixChat.invoke({action:'karaoke'});else window.dispatchEvent(new CustomEvent('zenix-open-workbench', {detail: {tab: 'karaoke'}}));setDrawer(false);}}><Mic2 size={15}/>打开 K 歌<span>↗</span></button>
     </nav>}
     <div className="zenix-chat-feed" ref={feed} role="log" aria-label="聊天消息" aria-live="polite"
       onClick={event => {
@@ -159,17 +197,17 @@ export default function ChatWorkspace({session, snapshot, mobile = false, onStop
         if (!(event.target as Element).closest('.zenix-chat-suggestions button')) onFeedInteract?.();
       }}
       onScroll={event => {const area = event.currentTarget;followLatest.current = area.scrollHeight - area.scrollTop - area.clientHeight < 80;}}>
-      {notice && <p className="zenix-chat-notice" role="status">{notice}</p>}
+      {notice && !snapshot.chat?.messages.some(message => message.role === 'assistant' && message.text === notice) && <p className="zenix-chat-notice" role="status">{notice}</p>}
       {(error || snapshot.chat?.error) && <p className="zenix-chat-error" role="alert">{error || snapshot.chat?.error}</p>}
-      {!snapshot.chat?.messages.length && <div className="zenix-chat-empty">
-        <div className="zenix-chat-welcome-portrait"><ZenbotCharacter state="idle" reduced/></div>
-        <p className="zenix-chat-empty-hint">直接说想听的歌，或随便聊聊</p>
-        <div className="zenix-chat-suggestions">{([
-          {text: '播放和田光司的 Butter-Fly', instant: false},
-          {text: '当前怎么让你变得智能', instant: true},
-          {text: '介绍一下你自己', instant: true},
-          {text: '20 分钟后停止播放', instant: false},
-        ] as const).map(item => <button key={item.text} type="button" onClick={() => {
+      {!snapshot.chat?.messages.length && <div className="zenix-chat-empty" data-pf-fold="panel" data-pf-fold-variant="0">
+        <div className="zenix-chat-showcase-head">
+          <div className="zenix-chat-welcome-portrait"><ZenbotCharacter state="idle" reduced={false}/></div>
+          <div className="zenix-chat-welcome-copy">
+            <span className="zenix-chat-ribbon-tag" data-pf-fold="ribbon" data-pf-fold-variant="0">ZENBOT · 音乐搭档</span>
+            <p className="zenix-chat-empty-hint">直接点歌、切歌、进音乐空间，或聊聊喜欢的旋律</p>
+          </div>
+        </div>
+        <div className="zenix-chat-suggestions">{buildChatSuggestions(context).map(item => <button key={item.text} type="button" onClick={() => {
           if (item.instant) {
             if (sending.current || snapshot.busy || snapshot.confirmation) return;
             setError('');
@@ -184,17 +222,22 @@ export default function ChatWorkspace({session, snapshot, mobile = false, onStop
           if (!mobile) composer.current?.focus();
         }}>{item.text}</button>)}</div>
       </div>}
-      {snapshot.chat?.messages.map(message => <article key={message.id} className={`zenix-chat-message is-${message.role}`} data-message-status={message.status}>
-        {(message.role === 'assistant' || message.status === 'cancelled') && <span className="zenix-chat-author">{message.role === 'user' ? '你' : 'Zenbot'}{message.status === 'cancelled' && <small>已停止</small>}</span>}
-        {message.attachments.length > 0 && <div className="zenix-chat-attachments">{message.attachments.map(image => <AttachmentPreview key={image.id} image={image} mobile={mobile}/>)}</div>}
-        <p>{message.text || (snapshot.busy ? <span className="zenix-thinking-dots" aria-label="正在思考"><i/><i/><i/></span> : '回复未完成')}</p>
-        {message.role === 'assistant' && message.text && <button className="zenix-chat-copy" onClick={() => {void navigator.clipboard.writeText(message.text).then(() => setCopied(message.id)).catch(() => setError('复制失败，请选中文字复制'));}}>{copied === message.id ? <Check size={12}/> : <Copy size={12}/>} {copied === message.id ? '已复制' : '复制'}</button>}
-      </article>)}
+      {snapshot.chat?.messages.map((message, index) => <div key={message.id} className={`zenix-chat-row is-${message.role}`}>
+        {message.role === 'assistant' && <span className="zenix-chat-avatar" aria-hidden="true"><img src={zenbotBase + '/expressions/neutral.png'} alt=""/></span>}
+        <article className={`zenix-chat-message is-${message.role}`} data-message-status={message.status}
+          data-pf-fold={message.role === 'user' ? 'bubble-right' : 'bubble-left'}
+          data-pf-fold-variant={String(index % 3)}>
+          {(message.role === 'assistant' || message.status === 'cancelled') && <span className="zenix-chat-author">{message.role === 'user' ? '你' : 'Zenbot'}{message.status === 'cancelled' && <small>已停止</small>}</span>}
+          {message.attachments.length > 0 && <div className="zenix-chat-attachments">{message.attachments.map(image => <AttachmentPreview key={image.id} image={image} mobile={mobile}/>)}</div>}
+          <p>{message.text || (snapshot.busy ? <span className="zenix-thinking-dots" aria-label="正在思考"><i/><i/><i/></span> : '回复未完成')}</p>
+          {message.role === 'assistant' && message.text && <button type="button" className="zenix-chat-copy" onClick={() => {void navigator.clipboard.writeText(message.text).then(() => setCopied(message.id)).catch(() => setError('复制失败，请选中文字复制'));}}>{copied === message.id ? <Check size={12}/> : <Copy size={12}/>} {copied === message.id ? '已复制' : '复制'}</button>}
+        </article>
+      </div>)}
       {(snapshot.confirmation || snapshot.candidates.length > 0 || snapshot.result?.data || (!snapshot.chat?.messages.length && snapshot.status !== 'idle')) && <SessionContent snapshot={snapshot} hideMessage={!!snapshot.chat?.messages.some(message => message.role === 'assistant' && message.text === snapshot.message)} onConfirm={token => session.confirm(token)} onCancel={() => {onStop?.();session.cancel();}} onChoose={ref => session.chooseCandidate(ref)} onOpenModelSettings={onOpenModelSettings}/>}
     </div>
-    <form className="zenix-chat-composer" onSubmit={event => {event.preventDefault();void send();}}>
+    <form className="zenix-chat-composer" data-pf-fold="panel" data-pf-fold-variant="1" onSubmit={event => {event.preventDefault();void send();}}>
       {attachments.length > 0 && <div className="zenix-chat-attachments" aria-label={`已添加 ${attachments.length} 张图片`}>{attachments.map(image => <div key={image.id}><AttachmentPreview image={image} mobile={mobile}/><button type="button" aria-label={`移除图片 ${image.name}`} onClick={() => {void updateDraft(latest.current.text, latest.current.attachments.filter(value => value.id !== image.id)).then(() => invokeAssistantModel(mobile, {action: 'attachmentRemove', attachmentId: image.id})).catch(() => {});}}>×</button></div>)}</div>}
-      <label className="zenix-chat-input"><span className="zenix-visually-hidden">你想说的话</span><textarea ref={composer} value={text} maxLength={4000} placeholder="发消息或放一张图片…" rows={1}
+      <label className="zenix-chat-input"><span className="zenix-visually-hidden">你想说的话</span><textarea ref={composer} value={text} maxLength={4000} placeholder={buildComposerPlaceholder(context)} rows={1}
         onChange={event => void updateDraft(event.target.value, attachments)}
         onKeyDown={event => {if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {event.preventDefault();void send();}}}
         onPaste={event => {const images = Array.from(event.clipboardData.files);if (images.length) {event.preventDefault();void addFiles(images);}}}/></label>

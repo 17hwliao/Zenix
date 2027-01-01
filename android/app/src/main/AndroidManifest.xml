@@ -41,6 +41,14 @@
         <receiver android:name=".MusicWidget$Square" android:label="@string/widget_square" android:exported="false"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_square"/></receiver>
         <receiver android:name=".MusicWidget$Wide" android:label="@string/widget_wide" android:exported="false"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_wide"/></receiver>
         <receiver android:name=".MusicWidget$Bar" android:label="@string/widget_bar" android:exported="false"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_bar"/></receiver>
+        <service android:name=".LyricOverlayTileService" android:label="悬浮歌词"
+            android:icon="@drawable/ic_lyric_overlay_on"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="true" />
+        </service>
         <service android:name=".LyricOverlayService" android:foregroundServiceType="specialUse" android:exported="false">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-enabled floating synchronized music lyrics, draggable and lockable across apps" />
         </service>

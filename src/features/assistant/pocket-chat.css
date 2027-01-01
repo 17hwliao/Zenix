@@ -1,4 +1,4 @@
-/* Zenbot Dialogue-First Pocket Chat Workspace — Dynamic Island Glass Craft */
+/* Zenbot Pocket Chat Workspace — Personal Frontend Folded Directional Zine + Music Studio Palette */
 
 .zenix-visually-hidden {
   position: absolute !important;
@@ -13,17 +13,24 @@
 }
 
 .zenix-chat-workspace {
-  --chat-surface: var(--bot-surface, 14 16 23);
-  --chat-ink: var(--bot-ink, #f6f7fc);
-  --chat-on-ink: var(--bot-on-ink, #0f121a);
-  --chat-muted: var(--bot-quiet, #b8bfcf);
-  --chat-faint: var(--bot-faint, #8790a5);
-  --chat-line: var(--bot-border, rgb(255 255 255 / 0.12));
-  --chat-soft: var(--bot-fill, rgb(255 255 255 / 0.065));
-  --chat-field: var(--bot-fill-strong, rgb(255 255 255 / 0.1));
-  --chat-hover: var(--bot-hover, rgb(255 255 255 / 0.15));
+  --pf-bot-ground: #151821;
+  --pf-bot-surface: #1e2330;
+  --pf-bot-raised: #262c3c;
+  --pf-bot-border: color-mix(in srgb, #e5ebf5 72%, var(--bot-tint, #ffa5b6));
+  --pf-bot-shadow: #090b10;
+  --pf-bot-dot: rgb(255 255 255 / 0.065);
+  --pf-bot-stripe: color-mix(in srgb, var(--bot-tint, #ffa5b6) 11%, transparent);
+  --chat-surface: var(--bot-surface, 21 24 33);
+  --chat-ink: #f4f7fc;
+  --chat-on-ink: #11141c;
+  --chat-muted: #b6c0d4;
+  --chat-faint: #8b95ab;
+  --chat-line: rgb(229 235 245 / 0.2);
+  --chat-soft: rgb(255 255 255 / 0.06);
+  --chat-field: rgb(255 255 255 / 0.1);
+  --chat-hover: rgb(255 255 255 / 0.14);
   --chat-tint: var(--bot-tint, var(--primary-400, #ffa5b6));
-  --chat-user: color-mix(in srgb, var(--chat-tint) 18%, var(--chat-field));
+  --chat-user: color-mix(in srgb, var(--chat-tint) 22%, #242a3a);
 
   display: flex;
   flex-direction: column;
@@ -33,20 +40,81 @@
   color: var(--chat-ink);
   position: relative;
   isolation: isolate;
+  background:
+    radial-gradient(var(--pf-bot-dot) 1px, transparent 1.35px) 0 0 / 10px 10px,
+    var(--pf-bot-ground);
 }
 
-.zenix-chat-workspace button:disabled { cursor: default; opacity: 0.36; }
-.zenix-chat-workspace :focus-visible { outline: 2px solid var(--chat-tint); outline-offset: 2px; }
-.zenix-chat-workspace svg { flex-shrink: 0; stroke-width: 1.75; }
+.zenix-chat-workspace::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--pf-bot-stripe);
+  clip-path: polygon(0 68%, 68% 12%, 56% 36%, 100% 18%, 100% 42%, 34% 92%, 48% 64%, 0 96%);
+}
 
-/* Single unified ultra-slim topbar (merges Zenbot identity + session/new + settings/close) */
+html[data-theme="light"] .zenix-chat-workspace {
+  --pf-bot-ground: #f3efe6;
+  --pf-bot-surface: #ffffff;
+  --pf-bot-raised: #fdfbf7;
+  --pf-bot-border: #181c26;
+  --pf-bot-shadow: #181c26;
+  --pf-bot-dot: rgb(24 28 38 / 0.085);
+  --pf-bot-stripe: color-mix(in srgb, var(--bot-tint, #ae2241) 12%, #ffffff);
+  --chat-ink: #161923;
+  --chat-on-ink: #ffffff;
+  --chat-muted: #464e62;
+  --chat-faint: #677085;
+  --chat-line: rgb(24 28 38 / 0.16);
+  --chat-soft: rgb(24 28 38 / 0.05);
+  --chat-field: rgb(24 28 38 / 0.08);
+  --chat-hover: rgb(24 28 38 / 0.12);
+  --chat-tint: var(--bot-tint, var(--primary-600, #ae2241));
+  --chat-user: color-mix(in srgb, var(--chat-tint) 15%, #ffffff);
+}
+
+.zenix-chat-workspace button:disabled { cursor: default; opacity: 0.38; }
+.zenix-chat-workspace :focus-visible { outline: 2.5px solid var(--chat-tint); outline-offset: 2px; }
+.zenix-chat-workspace svg { flex-shrink: 0; stroke-width: 1.85; }
+
+/* Personal-frontend SVG folded frame layer */
+.zenix-chat-workspace [data-pf-fold] {
+  position: relative;
+  isolation: isolate;
+}
+
+.zenix-chat-workspace .pf-fold {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.zenix-chat-workspace .pf-fold-shadow {
+  fill: var(--pf-bot-shadow);
+}
+
+.zenix-chat-workspace .pf-fold-face {
+  fill: var(--pf-fill, var(--pf-bot-surface));
+  stroke: var(--pf-bot-border);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+}
+
+/* Crisp Editorial Topbar */
 .zenix-chat-topbar {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 44px;
-  padding: 5px 8px 5px 10px;
-  border-bottom: 1px solid var(--chat-line);
+  min-height: 48px;
+  padding: 6px 10px 6px 12px;
+  border-bottom: 2px solid var(--pf-bot-border);
+  background: var(--pf-bot-surface);
   flex-shrink: 0;
 }
 
@@ -61,7 +129,7 @@
 .zenix-chat-toolbar {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
@@ -70,30 +138,36 @@
 }
 
 html body .zenix-chat-workspace .zenix-chat-toolbar > button {
-  background: transparent !important;
-  border: 0 !important;
-  border-radius: 50% !important;
-  min-width: 30px;
-  min-height: 30px;
-  padding: 0 6px;
+  background: var(--pf-bot-raised) !important;
+  border: 1.5px solid var(--pf-bot-border) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%) !important;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 7px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
   font-size: 11.5px;
-  font-weight: 500;
-  color: var(--chat-muted);
+  font-weight: 700;
+  color: var(--chat-ink);
+  transition: transform 0.12s, background-color 0.14s, color 0.14s;
 }
 
 html body .zenix-chat-workspace .zenix-chat-toolbar > button:has(span) {
-  border-radius: 999px !important;
-  padding: 4px 10px;
+  padding: 4px 11px;
 }
 
 html body .zenix-chat-workspace .zenix-chat-toolbar > button:hover:not(:disabled),
 html body .zenix-chat-workspace .zenix-chat-toolbar > button[aria-expanded="true"] {
-  background: var(--chat-hover) !important;
-  color: var(--chat-ink);
+  background: var(--chat-tint) !important;
+  color: var(--chat-on-ink) !important;
+  transform: translateY(-1px);
+}
+
+html body .zenix-chat-workspace .zenix-chat-toolbar > button:active:not(:disabled) {
+  transform: translate(1px, 1px);
 }
 
 .zenix-chat-live {
@@ -104,176 +178,270 @@ html body .zenix-chat-workspace .zenix-chat-toolbar > button[aria-expanded="true
   justify-content: center;
   gap: 5px;
   font-size: 11px;
+  font-weight: 600;
   color: var(--chat-faint);
 }
 
-/* Main Dialogue Feed — owns ~80%+ of the chat window */
+/* Main Dialogue Feed — generous safe padding guarantees zero left/right clipping */
 .zenix-chat-feed {
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   flex: 1;
   min-height: 90px;
   overscroll-behavior: contain;
-  padding: 10px 14px 10px;
+  padding: 14px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   scrollbar-width: thin;
-  scrollbar-color: rgb(255 255 255 / 0.16) transparent;
+  scrollbar-color: color-mix(in srgb, var(--pf-bot-border) 35%, transparent) transparent;
 }
 
 .zenix-chat-notice {
-  margin: 0 0 8px;
-  padding: 6px 10px;
-  border-radius: 12px;
-  background: var(--chat-soft);
+  margin: 0;
+  padding: 8px 12px;
+  border: 1.5px solid var(--pf-bot-border);
+  box-shadow: 2px 2px 0 var(--pf-bot-shadow);
+  background: var(--pf-bot-surface);
   color: var(--chat-muted);
   font-size: 11.5px;
+  font-weight: 600;
   line-height: 1.5;
 }
 
-/* Crisp conversation messages */
-.zenix-chat-message {
-  padding: 5px 0;
-  overflow-wrap: anywhere;
-  animation: zenix-message-in 0.18s ease-out;
-  contain: layout style;
+/* Folded Directional Message Rows */
+.zenix-chat-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  padding: 0 4px 4px 2px;
 }
 
-.zenix-chat-message.is-user {
-  margin: 6px 0 6px auto;
-  padding: 9px 13px;
-  max-width: 86%;
-  width: fit-content;
-  border-radius: 18px 18px 5px 18px;
-  border: 1px solid color-mix(in srgb, var(--chat-tint) 24%, var(--chat-line));
-  background: var(--chat-user);
+.zenix-chat-row.is-user {
+  justify-content: flex-end;
+  padding: 0 2px 4px 16px;
+}
+
+.zenix-chat-avatar {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  margin-top: 8px;
+  overflow: hidden;
+  background: var(--pf-bot-raised);
+  border: 2px solid var(--pf-bot-border);
+  box-shadow: 2px 2px 0 var(--pf-bot-shadow);
+  transform: rotate(-4deg);
+  display: block;
+}
+
+.zenix-chat-avatar img {
+  width: 100%;
+  height: 145%;
+  object-fit: cover;
+  object-position: 50% 6%;
+  display: block;
+}
+
+.zenix-chat-message {
+  position: relative;
+  min-width: 118px;
+  max-width: calc(100% - 44px);
+  overflow-wrap: anywhere;
+  animation: zenix-message-in 0.16s ease-out;
 }
 
 .zenix-chat-message.is-assistant {
-  padding: 6px 2px 4px;
+  --pf-fill: var(--pf-bot-surface);
+  padding: 13px 16px 12px 34px;
+}
+
+.zenix-chat-message.is-user {
+  --pf-fill: var(--chat-user);
+  max-width: min(86%, 100%);
+  width: fit-content;
+  padding: 12px 34px 12px 16px;
 }
 
 .zenix-chat-author {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 10.5px;
-  font-weight: 550;
-  color: var(--chat-faint);
-  letter-spacing: 0.02em;
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--chat-tint);
 }
 
 .zenix-chat-author small {
   font-size: 10px;
   padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--chat-soft);
+  background: var(--pf-bot-raised);
+  border: 1px solid var(--chat-line);
   color: var(--chat-muted);
 }
 
 .zenix-chat-message p {
   white-space: pre-wrap;
-  margin: 3px 0;
-  line-height: 1.68;
+  margin: 0;
+  line-height: 1.62;
   font-size: 13.5px;
   color: var(--chat-ink);
 }
 
 html body .zenix-chat-workspace .zenix-chat-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 10.5px;
-  min-height: 22px;
-  padding: 2px 7px;
-  margin-top: 2px;
-  border-radius: 999px !important;
-  background: transparent !important;
-  border: 0 !important;
-  color: var(--chat-faint);
-  opacity: 0.6;
-}
-
-.zenix-chat-message:hover .zenix-chat-copy,
-.zenix-chat-copy:focus-visible {
-  opacity: 1;
+  font-weight: 700;
+  min-height: 24px;
+  padding: 2px 9px;
+  margin-top: 7px;
+  border-radius: 0 !important;
+  border: 1.5px solid var(--chat-line) !important;
+  clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%) !important;
+  background: var(--pf-bot-raised) !important;
+  color: var(--chat-muted);
 }
 
 html body .zenix-chat-workspace .zenix-chat-copy:hover:not(:disabled) {
-  background: var(--chat-soft) !important;
-  color: var(--chat-ink);
+  background: var(--chat-tint) !important;
+  border-color: var(--pf-bot-border) !important;
+  color: var(--chat-on-ink) !important;
 }
 
-/* Whisper-minimal empty state — stays small and leaves open dialogue canvas */
+/* Empty-State Zenbot Showcase Panel */
 .zenix-chat-empty {
-  padding: 22px 2px 8px;
-  text-align: center;
-  animation: zenix-message-in 0.22s ease-out;
+  --pf-fill: var(--pf-bot-surface);
+  padding: 18px 16px 16px;
+  margin: 2px 4px 6px 2px;
+  animation: zenix-message-in 0.2s ease-out;
+}
+
+.zenix-chat-showcase-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  text-align: left;
 }
 
 .zenix-chat-welcome-portrait {
   position: relative;
-  width: 44px;
-  height: 50px;
-  margin: 0 auto 10px;
+  width: 74px;
+  height: 92px;
+  flex: none;
   overflow: hidden;
-  border-radius: 15px;
-  background: radial-gradient(circle at 50% 85%, color-mix(in srgb, var(--chat-tint) 22%, transparent), transparent 72%),
-    var(--chat-soft);
+  border: 2px solid var(--pf-bot-border);
+  box-shadow: 3px 3px 0 var(--pf-bot-shadow);
+  background:
+    radial-gradient(var(--pf-bot-dot) 1.2px, transparent 1.4px) 0 0 / 7px 7px,
+    radial-gradient(circle at 50% 88%, color-mix(in srgb, var(--chat-tint) 30%, transparent), transparent 72%),
+    var(--pf-bot-raised);
 }
 
 .zenix-chat-welcome-portrait img {
   width: 100%;
-  height: 120%;
+  height: 118%;
   object-fit: cover;
-  object-position: 50% 5%;
+  object-position: 50% 6%;
+}
+
+.zenix-chat-welcome-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.zenix-chat-ribbon-tag {
+  --pf-fill: var(--pf-bot-border);
+  display: inline-block;
+  padding: 5px 14px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: var(--pf-bot-surface);
+}
+
+.zenix-chat-ribbon-tag .pf-fold-face {
+  fill: var(--pf-bot-border);
+  stroke: var(--pf-bot-border);
 }
 
 .zenix-chat-empty-hint {
   font-size: 12.5px;
+  font-weight: 550;
   line-height: 1.5;
   color: var(--chat-muted);
-  margin: 0 0 12px;
+  margin: 0;
 }
 
 .zenix-chat-suggestions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
+  gap: 7px;
 }
 
 html body .zenix-chat-workspace .zenix-chat-suggestions button {
-  padding: 5px 11px;
-  min-height: 30px;
+  padding: 6px 12px;
+  min-height: 32px;
   font-size: 11.5px;
-  background: var(--chat-soft) !important;
-  border: 0 !important;
-  box-shadow: inset 0 0 0 1px var(--chat-line) !important;
-  border-radius: 999px !important;
-  color: var(--chat-muted);
-  white-space: nowrap;
+  font-weight: 700;
+  background: var(--pf-bot-raised) !important;
+  border: 1.5px solid var(--pf-bot-border) !important;
+  box-shadow: 2px 2px 0 var(--pf-bot-shadow) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%) !important;
+  color: var(--chat-ink);
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  transition: transform 0.12s, background-color 0.14s, color 0.14s;
 }
 
 html body .zenix-chat-workspace .zenix-chat-suggestions button:hover:not(:disabled) {
-  background: var(--chat-hover) !important;
-  color: var(--chat-ink);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--chat-tint) 42%, var(--chat-line)) !important;
+  background: var(--chat-tint) !important;
+  color: var(--chat-on-ink) !important;
+  transform: translateY(-2px);
 }
 
-/* Ultra-clean single-row pill composer (grows naturally on multi-line input) */
+html body .zenix-chat-workspace .zenix-chat-suggestions button:active:not(:disabled) {
+  transform: translate(1px, 1px);
+}
+
+/* Folded Zine Composer — single outer focus indicator, slanted sprint-arrow Send */
 .zenix-chat-workspace .zenix-chat-composer {
-  margin: 0 10px 10px !important;
-  padding: 5px 6px 5px 12px;
+  --pf-fill: var(--pf-bot-raised);
+  margin: 4px 12px 12px !important;
+  padding: 10px 12px 10px 14px;
   display: grid !important;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 6px;
+  gap: 6px 8px;
   align-items: end;
   flex-shrink: 0;
-  background: var(--chat-soft);
-  border: 1px solid var(--chat-line);
-  border-radius: 22px;
-  transition: border-color 0.16s, background-color 0.16s, box-shadow 0.16s;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
 }
 
 .zenix-chat-composer:focus-within {
-  background: var(--chat-field);
-  border-color: color-mix(in srgb, var(--chat-tint) 52%, var(--chat-line));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-tint) 14%, transparent);
+  outline: none;
+}
+
+.zenix-chat-composer:focus-within .pf-fold-face {
+  stroke: var(--chat-tint);
+  stroke-width: 2.6px;
+}
+
+.zenix-chat-composer:focus-within .pf-fold-shadow {
+  fill: var(--chat-tint);
 }
 
 .zenix-chat-composer > .zenix-chat-attachments {
@@ -291,7 +459,7 @@ html body .zenix-chat-workspace .zenix-chat-suggestions button:hover:not(:disabl
   display: block;
   box-sizing: border-box;
   resize: none;
-  min-height: 34px;
+  min-height: 36px;
   max-height: 110px;
   width: 100%;
   margin: 0;
@@ -299,20 +467,20 @@ html body .zenix-chat-workspace .zenix-chat-suggestions button:hover:not(:disabl
   background: transparent;
   color: var(--chat-ink);
   padding: 6px 2px;
-  font: 13.5px/1.55 Inter, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  font: 13.5px/1.55 var(--zx-font-sans, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
   outline: none !important;
   box-shadow: none;
 }
 
 .zenix-chat-input textarea::placeholder {
   color: var(--chat-faint);
-  opacity: 0.9;
+  opacity: 0.92;
 }
 
 .zenix-chat-compose-actions {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
@@ -320,69 +488,80 @@ html body .zenix-chat-workspace .zenix-chat-suggestions button:hover:not(:disabl
 
 html body .zenix-chat-workspace .zenix-chat-attach {
   position: relative;
-  background: transparent !important;
-  border: 0 !important;
-  border-radius: 50% !important;
-  width: 34px;
-  min-width: 34px;
-  min-height: 34px;
+  background: var(--pf-bot-surface) !important;
+  border: 1.5px solid var(--pf-bot-border) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%) !important;
+  width: 36px;
+  min-width: 36px;
+  min-height: 36px;
   padding: 0;
-  color: var(--chat-muted);
+  color: var(--chat-ink);
 }
 
 html body .zenix-chat-workspace .zenix-chat-attach:hover:not(:disabled) {
   background: var(--chat-hover) !important;
-  color: var(--chat-ink);
+  transform: translateY(-1px);
 }
 
 .zenix-chat-attach-count {
   position: absolute;
-  top: 2px;
+  top: 1px;
   right: 2px;
   min-width: 14px;
   height: 14px;
   padding: 0 3px;
-  border-radius: 999px;
   background: var(--chat-tint);
-  color: #fff;
+  color: var(--chat-on-ink);
   font-size: 9px;
-  font-weight: 700;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
   line-height: 14px;
   text-align: center;
 }
 
 html body .zenix-chat-workspace .zenix-chat-send {
-  width: 34px;
-  min-width: 34px;
-  height: 34px;
-  min-height: 34px;
-  border-radius: 50% !important;
-  padding: 0;
-  background: var(--chat-ink) !important;
+  width: 42px;
+  min-width: 42px;
+  height: 36px;
+  min-height: 36px;
+  border-radius: 0 !important;
+  clip-path: polygon(5px 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%) !important;
+  padding: 0 2px 0 0;
+  background: var(--chat-tint) !important;
   color: var(--chat-on-ink) !important;
   border: 0 !important;
   flex-shrink: 0;
+  transition: transform 0.12s, filter 0.14s;
 }
 
 html body .zenix-chat-workspace .zenix-chat-send:hover:not(:disabled) {
-  background: var(--chat-ink) !important;
   filter: brightness(1.08);
+  transform: translateY(-1px);
 }
 
-html body .zenix-chat-workspace .zenix-chat-send:disabled { opacity: 0.22; }
+html body .zenix-chat-workspace .zenix-chat-send:active:not(:disabled) {
+  transform: translate(1px, 1px);
+}
+
+html body .zenix-chat-workspace .zenix-chat-send:disabled {
+  background: var(--chat-field) !important;
+  color: var(--chat-faint) !important;
+  opacity: 0.72;
+}
 
 html body .zenix-chat-workspace .zenix-chat-send.is-stop {
-  border-radius: 11px !important;
-  background: color-mix(in srgb, var(--chat-tint) 86%, var(--chat-ink)) !important;
+  clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%) !important;
+  background: #e11d48 !important;
   color: #ffffff !important;
 }
 
 /* Attachments */
 .zenix-chat-attachments {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
-  padding: 4px 0 4px;
+  padding: 4px 0;
   max-height: 120px;
   overflow: auto;
 }
@@ -392,9 +571,9 @@ html body .zenix-chat-workspace .zenix-chat-send.is-stop {
   width: 54px;
   height: 54px;
   object-fit: cover;
-  border-radius: 11px;
   display: block;
-  border: 1px solid var(--chat-line);
+  border: 2px solid var(--pf-bot-border);
+  box-shadow: 2px 2px 0 var(--pf-bot-shadow);
 }
 
 html body .zenix-chat-workspace .zenix-chat-attachments > div > button {
@@ -405,77 +584,83 @@ html body .zenix-chat-workspace .zenix-chat-attachments > div > button {
   width: 20px;
   min-width: 20px;
   padding: 0;
-  background: rgba(12, 14, 20, 0.86) !important;
-  color: #fff;
-  border-radius: 50% !important;
+  background: var(--pf-bot-shadow) !important;
+  color: #fff !important;
+  border: 1px solid var(--pf-bot-border) !important;
+  border-radius: 0 !important;
   font-size: 12px;
 }
 
-/* Subtle error note inside feed */
+/* Error note inside feed */
 .zenix-chat-error {
-  margin: 0 0 8px;
-  padding: 6px 10px;
-  max-height: 80px;
+  margin: 0;
+  padding: 8px 11px;
+  max-height: 84px;
   overflow: auto;
-  border-radius: 12px;
-  background: rgba(230, 57, 70, 0.14);
-  border: 1px solid rgba(230, 57, 70, 0.32);
-  color: #ffb8bf;
-  font-size: 11.5px;
+  border: 2px solid #e11d48;
+  box-shadow: 3px 3px 0 #881337;
+  background: rgba(225, 29, 72, 0.16);
+  color: #fecdd3;
+  font-size: 12px;
+  font-weight: 600;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
 html[data-theme="light"] .zenix-chat-error {
-  background: rgba(220, 38, 38, 0.08);
-  border-color: rgba(220, 38, 38, 0.24);
-  color: #b91c1c;
+  background: #fee2e2;
+  border-color: #b91c1c;
+  box-shadow: 3px 3px 0 #7f1d1d;
+  color: #991b1b;
 }
 
-/* Session history glass overlay drawer */
+/* Session History Overlay Drawer */
 .zenix-chat-drawer {
   position: absolute;
-  top: 48px;
-  left: 8px;
-  right: 8px;
+  top: 52px;
+  left: 10px;
+  right: 10px;
   z-index: 9;
-  background: rgb(var(--chat-surface) / 0.94);
-  backdrop-filter: blur(22px) saturate(155%);
-  -webkit-backdrop-filter: blur(22px) saturate(155%);
+  background: var(--pf-bot-surface);
   color: var(--chat-ink);
-  border: 1px solid var(--chat-line);
-  padding: 9px;
-  border-radius: 18px;
+  border: 2px solid var(--pf-bot-border);
+  padding: 10px;
   max-height: 58%;
   overflow: auto;
-  box-shadow: 0 14px 36px rgba(1, 3, 11, 0.42);
-  animation: zenix-message-in 0.16s ease-out;
+  overscroll-behavior: contain;
+  box-shadow: 4px 4px 0 var(--pf-bot-shadow);
+  animation: zenix-message-in 0.15s ease-out;
 }
 
 .zenix-chat-drawer > header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 0 4px 6px;
+  padding: 0 4px 8px;
+  margin-bottom: 6px;
+  border-bottom: 1.5px solid var(--chat-line);
 }
 
-.zenix-chat-drawer > header strong { font-size: 11.5px; font-weight: 600; color: var(--chat-muted); }
+.zenix-chat-drawer > header strong { font-size: 12px; font-weight: 800; letter-spacing: 0.04em; color: var(--chat-ink); }
 
 html body .zenix-chat-workspace .zenix-chat-drawer > header > button {
   width: 28px;
   min-width: 28px;
   min-height: 28px;
   padding: 0;
-  border-radius: 50% !important;
-  background: transparent !important;
-  color: var(--chat-muted);
+  border-radius: 0 !important;
+  border: 1.5px solid var(--chat-line) !important;
+  background: var(--pf-bot-raised) !important;
+  color: var(--chat-ink);
 }
 
-.zenix-chat-history-list > div { display: flex; gap: 4px; margin-bottom: 3px; }
+.zenix-chat-history-list > div { display: flex; gap: 5px; margin-bottom: 5px; }
 html body .zenix-chat-workspace .zenix-chat-history-list button {
-  border-radius: 11px !important;
+  border-radius: 0 !important;
+  border: 1.5px solid transparent !important;
   background: transparent !important;
-  min-height: 34px;
+  min-height: 36px;
+  color: var(--chat-ink);
 }
 
 .zenix-chat-history-list > div > button:first-child {
@@ -483,7 +668,8 @@ html body .zenix-chat-workspace .zenix-chat-history-list button {
   justify-content: flex-start;
   text-align: left;
   min-width: 0;
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 600;
 }
 
 .zenix-chat-history-list > div > button:first-child span {
@@ -494,22 +680,29 @@ html body .zenix-chat-workspace .zenix-chat-history-list button {
 
 html body .zenix-chat-workspace .zenix-chat-history-list [aria-current="true"] {
   background: var(--chat-user) !important;
+  border-color: var(--pf-bot-border) !important;
   color: var(--chat-ink);
-  font-weight: 550;
+  font-weight: 800;
 }
 
 .zenix-chat-history-list > div > button:last-child { color: var(--chat-faint); padding: 4px 8px; }
+html body .zenix-chat-workspace .zenix-chat-history-list > div > button:last-child:hover {
+  background: rgba(225, 29, 72, 0.16) !important;
+  color: #fb7185 !important;
+}
 
 html body .zenix-chat-workspace .zenix-chat-karaoke {
   width: 100%;
-  margin-top: 6px;
-  border-top: 1px solid var(--chat-line) !important;
-  border-radius: 0 0 10px 10px !important;
-  background: transparent !important;
+  margin-top: 8px;
+  border: 1.5px solid var(--pf-bot-border) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%) !important;
+  background: var(--pf-bot-raised) !important;
   justify-content: flex-start;
   font-size: 12px;
-  padding-top: 10px;
-  color: var(--chat-muted);
+  font-weight: 700;
+  padding: 8px 12px;
+  color: var(--chat-ink);
 }
 
 .zenix-chat-karaoke span { margin-left: auto; }
@@ -519,11 +712,8 @@ html body .zenix-chat-workspace .zenix-chat-karaoke {
   position: absolute;
   inset: 8px;
   z-index: 7;
-  border: 1.5px dashed color-mix(in srgb, var(--chat-tint) 65%, var(--chat-ink));
-  border-radius: 18px;
-  background: rgb(var(--chat-surface) / 0.92);
-  backdrop-filter: blur(20px) saturate(150%);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  border: 2.5px dashed var(--chat-tint);
+  background: color-mix(in srgb, var(--pf-bot-surface) 94%, transparent);
   color: var(--chat-ink);
   display: flex;
   flex-direction: column;
@@ -534,24 +724,35 @@ html body .zenix-chat-workspace .zenix-chat-karaoke {
   animation: zenix-message-in 0.15s ease-out;
 }
 
-.zenix-chat-drop strong { font-size: 13px; font-weight: 600; }
+.zenix-chat-drop strong { font-size: 13.5px; font-weight: 800; }
 .zenix-chat-drop span { font-size: 11px; color: var(--chat-muted); }
 
 /* Thinking indicator */
-.zenix-thinking-dots { display: inline-flex; align-items: center; gap: 3.5px; min-height: 16px; }
-.zenix-thinking-dots i { display: block; width: 4px; height: 4px; background: var(--chat-tint); border-radius: 50%; animation: zenix-thinking 1.2s ease-in-out infinite; }
+.zenix-thinking-dots { display: inline-flex; align-items: center; gap: 4px; min-height: 16px; }
+.zenix-thinking-dots i { display: block; width: 5px; height: 5px; background: var(--chat-tint); animation: zenix-thinking 1.2s ease-in-out infinite; }
 .zenix-thinking-dots i:nth-child(2) { animation-delay: 0.15s; }
 .zenix-thinking-dots i:nth-child(3) { animation-delay: 0.3s; }
 .zenix-spin { animation: zenix-spin 0.9s linear infinite; }
 
-@keyframes zenix-panel-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes zenix-panel-in { from { opacity: 0; transform: translateY(8px) scale(0.985); } to { opacity: 1; transform: none; } }
 @keyframes zenix-message-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes zenix-thinking { 0%, 60%, 100% { opacity: 0.3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-2.5px); } }
 @keyframes zenix-spin { to { transform: rotate(360deg); } }
 
+@media (max-width: 480px) {
+  .zenix-chat-feed { padding: 12px 10px 14px; gap: 10px; }
+  .zenix-chat-avatar { width: 28px; height: 28px; transform: none; }
+  .zenix-chat-message { min-width: 104px; max-width: calc(100% - 36px); }
+  .zenix-chat-message.is-assistant { padding: 11px 13px 10px 28px; }
+  .zenix-chat-message.is-user { padding: 10px 28px 10px 13px; max-width: 90%; }
+  .zenix-chat-empty { padding: 14px 12px 12px; }
+  .zenix-chat-showcase-head { gap: 10px; margin-bottom: 10px; }
+  .zenix-chat-welcome-portrait { width: 58px; height: 72px; }
+}
+
 @media (max-height: 410px) {
   .zenix-chat-welcome-portrait { display: none; }
-  .zenix-chat-empty { padding-top: 6px; }
+  .zenix-chat-empty { padding-top: 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

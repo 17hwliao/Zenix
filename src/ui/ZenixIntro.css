@@ -1,4 +1,4 @@
-/* Full-viewport Linux dmesg/systemd Boot Terminal Splash — Black-Red Neon */
+/* Full-viewport Linux dmesg/systemd Boot Terminal Splash — Adaptive Theme Accent */
 .zenix-intro {
   position: fixed;
   inset: 0;
@@ -31,11 +31,12 @@
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: #080b11;
-  border: 1px solid rgba(230, 57, 70, 0.34);
+  background: var(--boot-screen-tint, none), #080b11;
+  border: 1px solid var(--boot-accent-border, rgba(230, 57, 70, 0.34));
   border-radius: 4px;
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.88), inset 0 0 0 1px rgba(255, 255, 255, 0.03);
   overflow: hidden;
+  transition: border-color 240ms ease;
 }
 
 .zenix-boot-header {
@@ -47,7 +48,8 @@
   min-height: 36px;
   padding: 5px 12px;
   background: #0c1019;
-  border-bottom: 1px solid rgba(230, 57, 70, 0.24);
+  border-bottom: 1px solid var(--boot-accent-border-soft, rgba(230, 57, 70, 0.24));
+  transition: border-color 240ms ease;
 }
 
 .zenix-boot-header-left {
@@ -61,9 +63,10 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #e63946;
-  box-shadow: 0 0 8px rgba(230, 57, 70, 0.72);
+  background: var(--boot-accent, #e63946);
+  box-shadow: 0 0 8px var(--boot-accent-glow, rgba(230, 57, 70, 0.72));
   flex: none;
+  transition: background-color 240ms ease, box-shadow 240ms ease;
 }
 
 .zenix-boot-title {
@@ -82,10 +85,10 @@
   min-width: 0;
   height: auto;
   padding: 4px 10px;
-  border: 1px solid rgba(230, 57, 70, 0.45);
+  border: 1px solid var(--boot-accent-border-strong, rgba(230, 57, 70, 0.45));
   border-radius: 3px;
-  background: rgba(230, 57, 70, 0.1);
-  color: #ff6b77;
+  background: var(--boot-accent-bg-soft, rgba(230, 57, 70, 0.1));
+  color: var(--boot-accent-bright, #ff6b77);
   font: 600 10px/1.2 ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
   letter-spacing: 0.08em;
   cursor: pointer;
@@ -95,9 +98,9 @@
 
 .zenix-intro-skip:hover,
 .zenix-intro-skip:focus-visible {
-  background: rgba(230, 57, 70, 0.24);
-  border-color: #e63946;
-  color: #ffffff;
+  background: var(--boot-accent-bg-hover, rgba(230, 57, 70, 0.24));
+  border-color: var(--boot-accent, #e63946);
+  color: var(--boot-on-hover, #ffffff);
   outline: none;
 }
 
@@ -159,8 +162,9 @@
 }
 
 .zenix-boot-user {
-  color: #e63946;
+  color: var(--boot-accent, #e63946);
   font-weight: 700;
+  transition: color 240ms ease;
 }
 
 .zenix-boot-sep {
@@ -213,11 +217,13 @@
 }
 
 .zenix-boot-tag.is-ok {
-  color: #e63946;
+  color: var(--boot-accent, #e63946);
+  transition: color 240ms ease;
 }
 
 .zenix-boot-tag.is-exec {
-  color: #ff6b77;
+  color: var(--boot-accent-bright, #ff6b77);
+  transition: color 240ms ease;
 }
 
 .zenix-boot-tag.is-info,
@@ -254,13 +260,15 @@
 }
 
 .zenix-boot-spinner {
-  color: #e63946;
+  color: var(--boot-accent, #e63946);
   font-weight: 700;
+  transition: color 240ms ease;
 }
 
 .zenix-boot-cursor {
-  color: #e63946;
+  color: var(--boot-accent, #e63946);
   animation: zenix-boot-blink 820ms steps(2, start) infinite;
+  transition: color 240ms ease;
 }
 
 .zenix-boot-footer {
@@ -272,9 +280,10 @@
   min-height: 30px;
   padding: 5px 12px;
   background: #0c1019;
-  border-top: 1px solid rgba(230, 57, 70, 0.22);
+  border-top: 1px solid var(--boot-accent-border-soft, rgba(230, 57, 70, 0.22));
   font-size: 10.5px;
   letter-spacing: 0.08em;
+  transition: border-color 240ms ease;
 }
 
 .zenix-boot-status {
@@ -287,7 +296,8 @@
 }
 
 .zenix-boot-status.is-ready {
-  color: #e63946;
+  color: var(--boot-accent, #e63946);
+  transition: color 240ms ease;
 }
 
 .zenix-boot-status.is-awaiting {

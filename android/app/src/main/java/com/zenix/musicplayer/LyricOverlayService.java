@@ -30,7 +30,8 @@ public final class LyricOverlayService extends Service {
     private Icon lockedBadge;
     private GradientDrawable backdrop;
     private static final long LOCK_AUTO_HIDE_MS = 2500L;
-    private static final long LOCK_PEEK_MS = 3500L;
+    private int touchSlop;
+    private boolean dragging;
     private boolean locked, expanded, compact, vertical, updatingSeek, destroyed, lockHidden;
     private boolean rowsVerticalApplied;
     private int shown = Integer.MIN_VALUE, fontSize = 20;
@@ -45,8 +46,9 @@ public final class LyricOverlayService extends Service {
     private boolean screenActive = true;
 
     static boolean allowed(Context context) { return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(context); }
-    static void start(Context context) {
-        Intent intent = new Intent(context, LyricOverlayService.class);
+    static void start(Context context) { start(context, true); }
+    static void start(Context context, boolean unlock) {
+        Intent intent = new Intent(context, LyricOverlayService.class).putExtra("unlock", unlock);
         if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent); else context.startService(intent);
     }
     @Override public void onCreate() {
@@ -58,12 +60,22 @@ public final class LyricOverlayService extends Service {
         }
         Notification notification = buildNotification();
         if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE); else startForeground(NOTIFICATION, notification);
-        runtime.overlay = this; configure(runtime.store.object("overlay"));
+        JSONObject settings = runtime.store.object("overlay");
+        if (settings != null && settings.optBoolean("locked")) {
+            Json.put(settings, "locked", false);
+            try { runtime.store.enqueue(Json.obj("overlay", settings)); }
+            catch (java.io.IOException error) { android.util.Log.w("LyricOverlay", "Failed to save unlocked state", error); }
+        }
+        configure(settings);
+        locked = false;
+        expanded = true;
+        touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
         try { build(); } catch (SecurityException | WindowManager.BadTokenException failure) { stopSelf(); return; }
+        runtime.overlay = this;
         updateNotification();
         IntentFilter events = new IntentFilter(); events.addAction(Intent.ACTION_SCREEN_OFF); events.addAction(Intent.ACTION_SCREEN_ON);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenReceiver, events, Context.RECEIVER_NOT_EXPORTED); else registerReceiver(screenReceiver, events);
-        main.post(tick); runtime.emit();
+        main.post(tick); runtime.syncOverlayControls();
     }
     private Notification buildNotification() {
         Intent launch = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -72,7 +84,7 @@ public final class LyricOverlayService extends Service {
         PendingIntent toggleLock = PendingIntent.getService(this, 24, new Intent(this, LyricOverlayService.class).setAction("toggle_lock"), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         return new NotificationCompat.Builder(this, CHANNEL).setSmallIcon(com.zenix.musicplayer.R.drawable.zenix_icon)
                 .setContentTitle(locked ? "Zenix 悬浮歌词（已锁定）" : "Zenix 悬浮歌词")
-                .setContentText(locked ? "已锁定（透明无黑底）· 轻触歌词唤出白锁点击解锁，或点下方「解锁歌词」" : "点击返回音乐空间；可锁定或关闭悬浮歌词")
+                .setContentText(locked ? "背景透明，触摸穿透。可在此通知或应用设置中解锁或关闭歌词。" : "点击返回音乐空间；可锁定或关闭悬浮歌词")
                 .setContentIntent(home).setOngoing(true).setSilent(true)
                 .addAction(0, locked ? "解锁歌词" : "锁定歌词", toggleLock)
                 .addAction(0, "关闭歌词", close).build();
@@ -95,11 +107,12 @@ public final class LyricOverlayService extends Service {
         if (root != null) { resize(); render(); }
         updateNotification();
         if (persist) save();
+        runtime.syncOverlayControls();
     }
     @Override public int onStartCommand(Intent intent, int flags, int id) {
         if (intent != null && "close".equals(intent.getAction())) { stopSelf(); return START_NOT_STICKY; }
         if (intent != null && "toggle_lock".equals(intent.getAction())) { setLockedState(!locked, true); }
-        else if (intent != null && "unlock".equals(intent.getAction())) { setLockedState(false, true); }
+        else if (intent != null && ("unlock".equals(intent.getAction()) || intent.getBooleanExtra("unlock", false) && (locked || !expanded))) { setLockedState(false, true); }
         return START_NOT_STICKY;
     }
     @Override public IBinder onBind(Intent intent) { return null; }
@@ -142,19 +155,13 @@ public final class LyricOverlayService extends Service {
             }
         };
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setOnTouchListener(this::onLockedTouch);
         lockBar = new FrameLayout(this);
         lockBar.setBackgroundColor(Color.TRANSPARENT);
-        lockBar.setOnTouchListener(this::onLockedTouch);
         lockedBadge = new Icon(this, true);
         lockedBadge.locked = true;
         lockedBadge.whiteBadge = true;
         lockedBadge.setBackground(null);
-        lockedBadge.setContentDescription("解锁悬浮歌词");
-        lockedBadge.setOnClickListener(v -> {
-            if (shouldShowLockedBadge()) setLockedState(false, true);
-            else peekLock();
-        });
+        lockedBadge.setContentDescription("悬浮歌词已锁定");
         lockBar.addView(lockedBadge, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER));
         root.addView(lockBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
 
@@ -181,15 +188,21 @@ public final class LyricOverlayService extends Service {
         controls.addView(button("×","关闭悬浮歌词",this::stopSelf),new LinearLayout.LayoutParams(dp(30),dp(30)));
         contentBox.addView(controls);
         rows=column(); previousTwo=text(fontSize-7);previous=text(fontSize-3);current=text(fontSize);next=text(fontSize-3);nextTwo=text(fontSize-7);
-        for(TextView row:Arrays.asList(previousTwo,previous,current,next,nextTwo))rows.addView(row);
+        for (TextView row : Arrays.asList(previousTwo, previous, current, next, nextTwo)) {
+            row.setClickable(false);
+            row.setFocusable(false);
+            rows.addView(row);
+        }
         rowsVerticalApplied = false;
         contentBox.addView(rows, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        controls.setOnTouchListener(this::onDragTouch);
+        contentBox.setOnTouchListener(this::onDragTouch);
         rows.setOnTouchListener(this::onDragTouch);
-        rows.setOnClickListener(v -> { if (locked) peekLock(); else reveal(); });
-        footer=column();progress=new SeekBar(this);progress.setMax(1000);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(lyricColor));progress.setThumbTintList(android.content.res.ColorStateList.valueOf(lyricColor));
+        rows.setOnClickListener(v -> toggleControls());
+        footer=column();footer.setOnTouchListener(this::onDragTouch);progress=new SeekBar(this);progress.setMax(1000);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(lyricColor));progress.setThumbTintList(android.content.res.ColorStateList.valueOf(lyricColor));
         progress.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar bar){updatingSeek=true;main.removeCallbacks(collapse);}public void onProgressChanged(SeekBar bar,int value,boolean user){}public void onStopTrackingTouch(SeekBar bar){if(runtime.service!=null)runtime.service.seek(bar.getProgress()/1000.0*runtime.service.progress().optDouble("duration"));updatingSeek=false;reveal();}});footer.addView(progress,new LinearLayout.LayoutParams(-1,dp(26)));
-        LinearLayout playback=new LinearLayout(this);playback.setGravity(Gravity.CENTER);
+        LinearLayout playback=new LinearLayout(this);playback.setGravity(Gravity.CENTER);playback.setOnTouchListener(this::onDragTouch);
         playback.addView(button("‹","上一首",()->{if(runtime.service!=null)runtime.service.advance(-1);}),new LinearLayout.LayoutParams(dp(40),dp(32)));
         playButton=button("▶","播放或暂停",()->{if(runtime.service!=null)runtime.service.toggle();});playback.addView(playButton,new LinearLayout.LayoutParams(dp(40),dp(32)));
         playback.addView(button("›","下一首",()->{if(runtime.service!=null)runtime.service.advance(1);}),new LinearLayout.LayoutParams(dp(40),dp(32)));
@@ -208,34 +221,40 @@ public final class LyricOverlayService extends Service {
     }
     private void saved(String kind) { if(lastTrack==null)return;JSONObject track=Json.copy(lastTrack);runtime.work.execute(()->{try{runtime.store.personal("toggle",Json.obj("kind",kind,"track",track));runtime.emit();}catch(Exception ignored){}}); }
     private double position(){return runtime.service==null?0:runtime.service.progress().optDouble("position")-runtime.service.lyricOffset();}
-    private boolean onLockedTouch(View view, MotionEvent event) {
-        if (!locked) return false;
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) peekLock();
-        return true;
+    private void toggleControls() {
+        if (locked) return;
+        if (!expanded) { reveal(); return; }
+        main.removeCallbacks(collapse);
+        expanded = false;
+        resize();
     }
     private boolean onDragTouch(View view, MotionEvent event) {
-        if (locked) return onLockedTouch(view, event);
-        switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                dragX = event.getRawX();
-                dragY = event.getRawY();
-                startX = frame.x;
-                startY = frame.y;
-                main.removeCallbacks(collapse);
-                break;
-            case MotionEvent.ACTION_MOVE:
-                frame.x = startX + Math.round(event.getRawX() - dragX);
-                frame.y = startY + Math.round(event.getRawY() - dragY);
+        if (locked) return false;
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            dragging = false;
+            dragX = event.getRawX();
+            dragY = event.getRawY();
+            startX = frame.x;
+            startY = frame.y;
+            main.removeCallbacks(collapse);
+        } else if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP) {
+            float dx = event.getRawX() - dragX, dy = event.getRawY() - dragY;
+            if (Math.hypot(dx, dy) >= touchSlop) dragging = true;
+            if (dragging) {
+                frame.x = startX + Math.round(dx);
+                frame.y = startY + Math.round(dy);
                 clamp();
                 updateWindow();
-                break;
-            case MotionEvent.ACTION_UP:
-                save();
-                if (view == rows) view.performClick(); else reveal();
-                break;
-            case MotionEvent.ACTION_CANCEL:
-                reveal();
-                break;
+                if (action == MotionEvent.ACTION_UP) {
+                    save();
+                    if (expanded) main.postDelayed(collapse, 3500);
+                }
+            } else if (action == MotionEvent.ACTION_UP) {
+                rows.performClick();
+            }
+        } else if (action == MotionEvent.ACTION_CANCEL && expanded) {
+            main.postDelayed(collapse, 3500);
         }
         return true;
     }
@@ -252,20 +271,11 @@ public final class LyricOverlayService extends Service {
     private void updateBadge(boolean animate) {
         if (lockedBadge == null) return;
         boolean visible = shouldShowLockedBadge();
-        // Let the bar consume the entire first gesture, even after the badge fades in.
-        lockedBadge.setClickable(visible);
         lockedBadge.setImportantForAccessibility(visible ? View.IMPORTANT_FOR_ACCESSIBILITY_YES
                 : View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         lockedBadge.animate().cancel();
         if (animate) lockedBadge.animate().alpha(visible ? 1f : 0f).setDuration(visible ? 150 : 180).start();
         else lockedBadge.setAlpha(visible ? 1f : 0f);
-    }
-    private void peekLock() {
-        if (!locked || !screenActive) return;
-        lockHidden = false;
-        main.removeCallbacks(hideLock);
-        main.postDelayed(hideLock, LOCK_PEEK_MS);
-        updateBadge(true);
     }
     private void reveal() {
         if (locked) return;
@@ -283,7 +293,7 @@ public final class LyricOverlayService extends Service {
         if(root==null)return;
         boolean showControls = !locked && expanded;
         lockBar.setVisibility(locked ? View.VISIBLE : View.GONE);
-        rows.setContentDescription(locked ? "轻触歌词唤出白锁" : "拖动悬浮歌词窗口，轻触展开控制栏");
+        rows.setContentDescription(locked ? "歌词已锁定" : expanded ? "轻触收起控制栏" : "拖动歌词，轻触展开控制栏");
         controls.setVisibility(showControls?View.VISIBLE:View.GONE);footer.setVisibility(showControls?View.VISIBLE:View.GONE);
         if(orientationButton!=null)orientationButton.setText(vertical?"横":"竖");
         if(layoutButton!=null)layoutButton.setText(compact?"☷":"≡");
@@ -292,7 +302,14 @@ public final class LyricOverlayService extends Service {
             backdrop.setStroke(0, Color.TRANSPARENT);
             contentBox.setBackground(null);
             root.setBackground(null);
+            frame.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            // Android 12+ checks window opacity even when the background is transparent.
+            android.hardware.input.InputManager input = Build.VERSION.SDK_INT >= 31
+                    ? getSystemService(android.hardware.input.InputManager.class) : null;
+            frame.alpha = input != null ? input.getMaximumObscuringOpacityForTouch() : 1f;
         } else {
+            frame.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            frame.alpha = 1f;
             backdrop.setColor(showControls ? 0xDE080B12 : 0xA6080B12);
             backdrop.setStroke(dp(1), showControls ? 0x38FFFFFF : 0x24FFFFFF);
             backdrop.setCornerRadius(dp(showControls ? 16 : 14));
@@ -408,7 +425,7 @@ public final class LyricOverlayService extends Service {
         if (windows != null && root != null && root.getParent() != null) windows.removeView(root);
         if (runtime != null) {
             if (runtime.overlay == this) runtime.overlay = null;
-            runtime.emit();
+            runtime.syncOverlayControls();
         }
         super.onDestroy();
     }

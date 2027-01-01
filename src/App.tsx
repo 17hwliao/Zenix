@@ -1,3 +1,4 @@
+import {clearBackgroundFraming} from './features/themes/backgroundFraming';
 import {X} from 'lucide-react';
 import {useLyricDisplay} from './core/listening';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -22,11 +23,12 @@ let coldBootCompleted = (() => {
 export default function App() {
   const [introVisible, setIntroVisible] = useState(!coldBootCompleted);
   const [appearance, setAppearance] = useState<AppearanceState>({ completed: true, background: null });
-  useBackgroundToneSync(appearance.background);
   const [appearanceLoaded, setAppearanceLoaded] = useState(false);
+  useBackgroundToneSync(appearance.background, appearanceLoaded);
   const [personalLoaded, setPersonalLoaded] = useState(!window.yzqxy?.personal);
   const [libraryLoaded, setLibraryLoaded] = useState(false);
   const [lyricsOverlayLoaded, setLyricsOverlayLoaded] = useState(!window.yzqxy?.desktopLyrics);
+  const [cropOpen,setCropOpen] = useState(false);
   const [appearanceBusy, setAppearanceBusy] = useState(false);
   const finishIntro = useCallback(() => {
     coldBootCompleted = true;
@@ -50,9 +52,24 @@ export default function App() {
     const bridge=window.yzqxy?.companion;if(!bridge)return;
     const tracker=new ListeningTracker((track,seconds,plays)=>bridge.invoke({operation:'statsRecord',track,seconds,plays}),undefined,error=>setNotice(error instanceof Error?error.message:'听歌统计保存失败'));
     const stop=player.subscribeLifecycle(event=>tracker.handle({...event,track:event.track?{...event.track,duration:event.track.duration||player.snapshot.duration}:undefined}));const timer=setInterval(()=>tracker.tick(),1000);
-    let previous='';const stopWidget=player.subscribe(value=>{const key=`${value.track?.id}|${value.playing}|${value.track?.title}|${Math.floor(value.position)}|${value.volume}`;if(key===previous)return;previous=key;void bridge.invoke({operation:'widgetUpdate',title:value.track?.title,artist:value.track?.artist,playing:value.playing,position:value.position,duration:value.duration,volume:value.volume}).catch(()=>{});});
-    return()=>{clearInterval(timer);stop();stopWidget();tracker.close();};
+    return()=>{clearInterval(timer);stop();tracker.close();};
   },[]);
+
+  const likedIds = useMemo(() => new Set(personal.liked.map(song => song.id)), [personal.liked]);
+  useEffect(() => {
+    const bridge = window.yzqxy?.companion;
+    if (!bridge) return;
+    let previous = '', cover: string | undefined;
+    return player.subscribe(({track, playing, position, duration, volume}) => {
+      const key = JSON.stringify([track?.id, track?.title, track?.artist, playing, Math.floor(position), duration, volume]);
+      if (key === previous && cover === track?.coverUrl) return;
+      previous = key;
+      cover = track?.coverUrl;
+      void bridge.invoke({operation:'widgetUpdate', trackId:track?.id, title:track?.title,
+        artist:track?.artist, coverUrl:cover, liked:!!track && likedIds.has(track.id),
+        desktopLyricsVisible, playing, position, duration, volume}).catch(()=>{});
+    });
+  }, [likedIds, desktopLyricsVisible]);
 
   useEffect(()=>{const show=(event:Event)=>setNotice(String((event as CustomEvent).detail));window.addEventListener('zenix-audio-notice',show);return()=>window.removeEventListener('zenix-audio-notice',show);},[]);
   useEffect(()=>window.yzqxy?.desktop?.onCommand(({action,value})=>{
@@ -61,6 +78,10 @@ export default function App() {
     if(action==='seek')player.seek(value||0);else if(action==='volume')player.setVolume(value||0);
     else if(action==='volume-up')player.setVolume(player.snapshot.volume+.05);else if(action==='volume-down')player.setVolume(player.snapshot.volume-.05);
     else if(action==='search')appBus.emit({type:'open-search'});
+    else if(action==='toggle-like' && player.snapshot.track) {
+      void window.yzqxy?.personal.toggle('liked', player.snapshot.track)
+        .catch(error => setNotice(error instanceof Error ? error.message : '喜欢状态保存失败'));
+    }
     else if(action==='lyrics')void window.yzqxy?.desktopLyrics.toggle();
     else if(action==='play-pause')player.toggle();else if(action==='next')void player.next();else if(action==='previous')void player.previous();
   }),[]);
@@ -165,14 +186,20 @@ export default function App() {
   const chooseBackground = async () => {
     if (!window.yzqxy?.appearance || appearanceBusy) return;
     setAppearanceBusy(true);
-    try { const state = await window.yzqxy.appearance.choose(); if (state) setAppearance(state); }
+    try {
+      const state = await window.yzqxy.appearance.choose();
+      if (!state) return;
+      setAppearance(state);
+      clearBackgroundFraming();
+      setCropOpen(!!state.background);
+    }
     catch (error) { setNotice(error instanceof Error ? error.message : '背景文件无法使用'); }
     finally { setAppearanceBusy(false); }
   };
   const clearBackground = async () => {
     if (!window.yzqxy?.appearance || appearanceBusy) return;
     setAppearanceBusy(true);
-    try { setAppearance(await window.yzqxy.appearance.clear()); }
+    try { setAppearance(await window.yzqxy.appearance.clear()); setCropOpen(false); clearBackgroundFraming(); }
     catch (error) { setNotice(error instanceof Error ? error.message : '背景移除失败'); }
     finally { setAppearanceBusy(false); }
   };
@@ -321,6 +348,7 @@ export default function App() {
       appearanceBackground={introVisible ? null : appearance.background}
       interactionLocked={introVisible}
       appearanceBusy={appearanceBusy}
+      cropOpen={cropOpen} onEditBackgroundCrop={() => setCropOpen(true)} onCloseBackgroundCrop={() => setCropOpen(false)}
       onChooseBackground={chooseBackground}
       onClearBackground={clearBackground}
       tracks={collection.tracks}
@@ -366,6 +394,7 @@ export default function App() {
       onToggleMute={() => player.toggleMute()}
       onToggleShuffle={() => player.setShuffle(!player.snapshot.shuffle)}
       onCycleRepeat={() => player.cycleRepeat()}
+      onSetRepeat={mode => player.setRepeat(mode)}
       onImportFolder={importFolder}
       onAddFiles={addFiles}
       onImportPlaylist={importPlaylist}

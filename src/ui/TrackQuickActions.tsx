@@ -57,16 +57,25 @@ export default function TrackQuickActions({ track, personal, onToggleSaved, onAd
     };
     const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); setOpen(false); } };
     const reposition = () => setOpen(false);
+    const onScroll = (event: Event) => {
+      if (menu.current?.contains(event.target as Node)) return;
+      setOpen(false);
+    };
     document.addEventListener('pointerdown', close);
     document.addEventListener('keydown', escape, true);
     window.addEventListener('resize', reposition);
-    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', escape, true); window.removeEventListener('resize', reposition); };
+    window.addEventListener('scroll', onScroll, true);
+    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', escape, true); window.removeEventListener('resize', reposition); window.removeEventListener('scroll', onScroll, true); };
   }, [open]);
 
-  const toggleMenu = () => {
+  const toggleMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
     if (!open && anchor.current) {
       const rect = anchor.current.getBoundingClientRect();
-      setPlacement({ left: Math.max(8, Math.min(window.innerWidth - 230, rect.right - 220)), top: Math.max(8, rect.top - Math.min(260, 70 + personal.playlists.length * 37)) });
+      const estimatedHeight = Math.min(264, 152 + personal.playlists.length * 37);
+      const openBelow = window.innerHeight - rect.bottom >= estimatedHeight + 12;
+      const top = openBelow ? rect.bottom + 6 : Math.max(12, rect.top - estimatedHeight - 6);
+      setPlacement({ left: Math.max(12, Math.min(window.innerWidth - 232, rect.right - 220)), top });
     }
     setOpen(value => !value);
   };
@@ -77,7 +86,7 @@ export default function TrackQuickActions({ track, personal, onToggleSaved, onAd
     setOpen(false);
   };
 
-  return <div className={`yz-track-actions${compact ? ' is-compact' : ''}${triple.charging ? ' is-triple-charging' : ''}${triple.bursting ? ' is-triple-burst' : ''}`}>
+  return <div className={`yz-track-actions${compact ? ' is-compact' : ''}${triple.charging ? ' is-triple-charging' : ''}${triple.bursting ? ' is-triple-burst' : ''}`} onClick={event => event.stopPropagation()}>
     <button
       type="button"
       className={`yz-like-btn${liked ? ' is-on' : ''}${triple.charging ? ' is-charging' : ''}${triple.bursting ? ' is-burst' : ''}`}
@@ -85,7 +94,8 @@ export default function TrackQuickActions({ track, personal, onToggleSaved, onAd
       aria-label={liked ? '取消喜欢' : '喜欢'}
       aria-pressed={liked}
       {...triple.handlers}
-      onClick={() => {
+      onClick={event => {
+        event.stopPropagation();
         if (triple.consumeSuppressClick()) return;
         onToggleSaved?.('liked', track);
       }}
@@ -93,7 +103,7 @@ export default function TrackQuickActions({ track, personal, onToggleSaved, onAd
       {triple.charging && <svg className="yz-triple-ring" viewBox="0 0 36 36" aria-hidden="true"><circle className="yz-triple-ring-track" cx="18" cy="18" r="15" /><circle className="yz-triple-ring-fill" cx="18" cy="18" r="15" /></svg>}
       <Heart size={compact ? 15 : 17} fill={liked ? 'currentColor' : 'none'} />
     </button>
-    <button type="button" className={`${favorite ? 'is-on' : ''}${triple.bursting ? ' is-burst' : ''}`} title={favorite ? '取消收藏' : '收藏'} aria-label={favorite ? '取消收藏' : '收藏'} aria-pressed={favorite} onClick={() => onToggleSaved?.('favorites', track)}><Star size={compact ? 15 : 17} fill={favorite ? 'currentColor' : 'none'} /></button>
+    <button type="button" className={`${favorite ? 'is-on' : ''}${triple.bursting ? ' is-burst' : ''}`} title={favorite ? '取消收藏' : '收藏'} aria-label={favorite ? '取消收藏' : '收藏'} aria-pressed={favorite} onClick={event => { event.stopPropagation(); onToggleSaved?.('favorites', track); }}><Star size={compact ? 15 : 17} fill={favorite ? 'currentColor' : 'none'} /></button>
     <button ref={anchor} type="button" className={triple.bursting ? 'is-burst' : ''} title="加入歌单" aria-label="加入歌单" aria-expanded={open} onClick={toggleMenu}><ListPlus size={compact ? 16 : 18} /></button>
     {tripleFeedbackId !== null && createPortal(
       <div key={tripleFeedbackId} className="yz-triple-feedback" role="status" aria-live="polite" aria-label="一键三连：已加入喜欢和收藏">

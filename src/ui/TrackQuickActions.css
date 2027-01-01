@@ -1,8 +1,14 @@
-.yz-track-actions { display:flex; align-items:center; flex:none; gap:2px; }
-.yz-track-actions > button { position:relative; display:grid; place-items:center; flex:none; width:30px; height:30px; padding:0; border:0; border-radius:50%; background:transparent; color:rgba(255,255,255,.68); cursor:pointer; touch-action:manipulation; }
-.yz-track-actions > button:hover,.yz-track-actions > button:focus-visible { background:rgba(255,255,255,.14); color:white; }
-.yz-track-actions > button.is-on { color:#f1c3d5; }
-.yz-track-actions.is-compact > button { width:26px; height:26px; }
+.yz-track-actions { display:flex; align-items:center; flex:none; gap:3px; }
+.yz-track-actions > button { position:relative; display:grid; place-items:center; flex:none; width:32px; height:32px; min-width:32px; min-height:32px; padding:0; border:0 !important; border-radius:50% !important; background:transparent !important; box-shadow:none !important; -webkit-mask-box-image:none; filter:none; color:rgba(255,255,255,.68); cursor:pointer; touch-action:manipulation; transition:background-color .16s ease, color .16s ease, transform .14s ease; }
+.yz-track-actions > button::before, .yz-track-actions > button::after { content:none !important; }
+.yz-track-actions > button:hover,.yz-track-actions > button:focus-visible { background:rgba(255,255,255,.14) !important; color:white; }
+.yz-track-actions > button.is-on { color:#ff7b9c; }
+.yz-track-actions > button:not(.yz-like-btn).is-on { color:#ffd166; }
+.yz-track-actions.is-compact > button { width:28px; height:28px; min-width:28px; min-height:28px; }
+html[data-theme="light"] .yz-track-actions > button { color:rgba(15,23,42,.62); }
+html[data-theme="light"] .yz-track-actions > button:hover, html[data-theme="light"] .yz-track-actions > button:focus-visible { background:rgba(15,23,42,.08) !important; color:#0f172a; }
+html[data-theme="light"] .yz-track-actions > button.is-on { color:#e11d48; }
+html[data-theme="light"] .yz-track-actions > button:not(.yz-like-btn).is-on { color:#d97706; }
 .yz-track-actions > button.is-charging { color:#ff6b8b; animation:yz-triple-pulse .5s ease-in-out infinite; }
 .yz-track-actions > button.is-burst { color:#ff6b8b; animation:yz-triple-pop .56s cubic-bezier(.22,1.4,.36,1) both; }
 .yz-triple-ring { position:absolute; inset:-3px; width:calc(100% + 6px); height:calc(100% + 6px); pointer-events:none; transform:rotate(-90deg); }

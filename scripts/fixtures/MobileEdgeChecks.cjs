@@ -59,9 +59,8 @@ module.exports = async function mobileEdgeChecks({win,url,js,wait,visible,gone,r
   await click('.m-island-trigger'); await back(); await gone('.m-island-expanded');
   await click('.m-island-ambient'); await visible('.space-viewport'); await sleep(600);
   for(const width of [430,390,360,320]) {
-    const m=await measure('space',width,[...stage,'.m-island-anchor','.mobile-roaming','.space-caption'],stage);
-    const caption=m['.space-caption'];
-    assert.ok(caption && caption.x>=12 && caption.x+caption.width<=width-12 && caption.y>=92);
+    const m=await measure('space',width,[...stage,'.m-island-anchor','.mobile-roaming'],stage);
+    assert.equal(await js('!!document.querySelector(".space-caption")'),false);
     const roam=m['.mobile-roaming'];
     assert.ok(roam && roam.hit && Math.abs(792-roam.y-roam.height-40)<1);
   }

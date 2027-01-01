@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.*;
 import java.util.regex.*;
+import java.util.concurrent.*;
 
 final class MusicSources implements AutoCloseable {
     private final Context context; private final PrivateStore store;
@@ -35,6 +36,47 @@ final class MusicSources implements AutoCloseable {
     private final Map<String,String> artworkValidation=new java.util.concurrent.ConcurrentHashMap<>();
     private static final int MAX_CATALOG_BYTES = 2 * 1024 * 1024;
 
+    private final ExecutorService catalogWorkers = Executors.newFixedThreadPool(5);
+    private final Map<String, CatalogFlight> catalogFlights = new HashMap<>();
+    // The native bridge admits only two sources at once. Briefly coalesce failures
+    // across queued readers too, without writing negative results to disk.
+    private final Map<String, Long> failedCatalogs = new LinkedHashMap<>();
+    private volatile Set<String> catalogKeys;
+
+    private static void catalogFields(JSONObject manifest, Collection<String> platforms) {
+        List<String> options = new ArrayList<>(platforms);
+        if (options.size() > 1) options.add(0, "all");
+        Json.put(manifest,"settings",Json.array(Json.obj("key","lxCatalog","label","歌曲目录",
+                "type","select","options",new JSONArray(options),"default",options.get(0))));
+    }
+
+    // Snapshots read PrivateStore directly. Upgrade both the visible field and effective value.
+    private static boolean migrateCatalog(JSONObject source) {
+        if (source == null || !"lx".equals(source.optString("kind"))) return false;
+        JSONObject manifest = source.optJSONObject("manifest"), settings = source.optJSONObject("settings");
+        JSONObject declared = manifest == null ? null : manifest.optJSONObject("lxPlatforms");
+        if (declared == null || declared.length() == 0 || settings == null) return false;
+        List<String> platforms = new ArrayList<>();
+        declared.keys().forEachRemaining(platforms::add);
+        String selected = settings.optString("lxCatalog");
+        String fallback = platforms.size() > 1 ? "all" : platforms.get(0);
+        String effective = settings.optBoolean("lxCatalogExplicit") && platforms.contains(selected) ? selected : fallback;
+        JSONArray fields = manifest.optJSONArray("settings");
+        JSONObject field = fields == null ? null : fields.optJSONObject(0);
+        if (effective.equals(selected) && field != null && fallback.equals(field.optString("default"))) return false;
+        catalogFields(manifest, platforms);
+        Json.put(settings, "lxCatalog", effective);
+        return true;
+    }
+
+    private void upgradeCatalogDefaults() {
+        JSONArray sources = list();
+        boolean changed = false;
+        for (int i = 0; i < sources.length(); i++) changed |= migrateCatalog(sources.optJSONObject(i));
+        if (changed) try { store.set("sources", sources); }
+        catch (Exception ignored) { /* PrivateStore reports persistence errors through the snapshot. */ }
+    }
+
     private static String catalogField(String script, String key, String fallback) {
         Matcher field = Pattern.compile("@" + key + "[ \\t]+([^*\\r\\n]{1,120})", Pattern.CASE_INSENSITIVE).matcher(script);
         if (!field.find()) return fallback;
@@ -42,7 +84,8 @@ final class MusicSources implements AutoCloseable {
         return value.isEmpty() ? fallback : value;
     }
 
-    private Set<String> catalogPlatforms() throws Exception {
+    private synchronized Set<String> catalogPlatforms() throws Exception {
+        if (catalogKeys != null) return catalogKeys;
         try (ScriptEngine catalog = new ScriptEngine(context, "", new JSONObject(), null, true)) {
             JSONArray keys = catalog.ready().optJSONArray("platforms");
             Set<String> result = new LinkedHashSet<>();
@@ -50,7 +93,7 @@ final class MusicSources implements AutoCloseable {
                 String key = keys.optString(i);
                 if (key.matches("[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}")) result.add(key);
             }
-            return result;
+            return catalogKeys = Collections.unmodifiableSet(result);
         }
     }
 
@@ -64,6 +107,8 @@ final class MusicSources implements AutoCloseable {
             target.failWrite(output);
             throw error;
         }
+        catalogKeys = null;
+        cancelCatalogFlights();
         playbackCatalog.cancel();
         browseCatalog.cancel();
         inspectionCatalog.cancel();
@@ -73,7 +118,7 @@ final class MusicSources implements AutoCloseable {
         searchCache.clear();
     }
 
-    MusicSources(Context context,PrivateStore store) { this.context=context.getApplicationContext();SourceHttp.configure(this.context);this.store=store;diagnostics=new SourceDiagnostics(context,store);directory=new File(context.getFilesDir(),"sources");directory.mkdirs();searchCache=new SearchResultCache(new File(this.context.getCacheDir(),"search-results")); }
+    MusicSources(Context context,PrivateStore store) { this.context=context.getApplicationContext();SourceHttp.configure(this.context);this.store=store;diagnostics=new SourceDiagnostics(context,store);directory=new File(context.getFilesDir(),"sources");directory.mkdirs();searchCache=new SearchResultCache(new File(this.context.getCacheDir(),"search-results")); upgradeCatalogDefaults(); }
     JSONArray list() { return store.array("sources"); }
     synchronized JSONObject shareBundle() throws Exception {
         return SourceShare.bundle(list(),source -> {
@@ -203,12 +248,15 @@ final class MusicSources implements AutoCloseable {
                 Set<String> available = catalogPlatforms();
                 if(sources!=null)for(String platform:available) { JSONObject p=sources.optJSONObject(platform);if(p==null||!p.optString("type","music").equals("music")||p.optJSONArray("actions")==null||!p.optJSONArray("actions").toString().contains("musicUrl"))continue;JSONArray q=p.optJSONArray("qualitys");if(q!=null&&q.length()>0)Json.put(platforms,platform,Json.obj("name",p.optString("name",platform),"qualitys",q)); }
                 if(platforms.length()==0)throw new Exception("音乐源没有可用播放平台");Json.put(manifest,"lxPlatforms",platforms);
-                String first=available.stream().filter(platforms::has).findFirst().orElseThrow();JSONArray options=new JSONArray();for(String platform:available)if(platforms.has(platform))options.put(platform);Json.put(manifest,"settings",Json.array(Json.obj("key","lxCatalog","label","歌曲目录","type","select","options",options,"default",first)));
+                List<String> options = new ArrayList<>();
+                for (String platform : available) if (platforms.has(platform)) options.add(platform);
+                catalogFields(manifest, options);
             }
             JSONArray existing=list(),next=new JSONArray();long installed=System.currentTimeMillis();JSONObject settings=defaults(manifest);boolean replaced=false;
             for(int i=0;i<existing.length();i++) { JSONObject item=existing.getJSONObject(i);if(item.optString("id").equals(id)) { installed=item.optLong("installedAt",installed);settings=item.optJSONObject("settings")==null?settings:item.getJSONObject("settings");replaced=true;next.put(descriptor(preview,manifest,installed,settings,policy)); }else next.put(item); }
             if(!replaced)next.put(descriptor(preview,manifest,installed,settings,policy));
             android.util.AtomicFile file=new android.util.AtomicFile(new File(directory,id+".json"));FileOutputStream output=file.startWrite();try { output.write(pack.toString().getBytes(StandardCharsets.UTF_8));file.finishWrite(output); }catch(Exception e){file.failWrite(output);throw e;}
+            for (int i=0; i<next.length(); i++) migrateCatalog(next.optJSONObject(i));
             store.set("sources",next);previews.remove(token);invalidate(id);return next;
         }finally {candidate.close();}
     }
@@ -216,7 +264,9 @@ final class MusicSources implements AutoCloseable {
     private static JSONObject defaults(JSONObject manifest) { JSONObject result=new JSONObject();JSONArray settings=manifest.optJSONArray("settings");if(settings!=null)for(int i=0;i<settings.length();i++){JSONObject field=settings.optJSONObject(i);if(field!=null)Json.put(result,field.optString("key"),field.optString("default"));}return result; }
     synchronized JSONArray update(String id,String action,JSONObject args) throws Exception {
         JSONArray current=list(),next=new JSONArray();boolean found=false;
-        for(int i=0;i<current.length();i++){JSONObject item=current.getJSONObject(i);if(item.optString("id").equals(id)){found=true;if(action.equals("remove")){new File(directory,id+".json").delete();continue;}if(action.equals("enable"))Json.put(item,"enabled",args.optBoolean("enabled"));else if(action.equals("configure")){if(args.has("networkPolicy"))Json.put(item,"networkPolicy",SourcePolicy.validate(args.getJSONObject("networkPolicy")));if(args.has("values")){JSONObject values=args.getJSONObject("values"),clean=new JSONObject();JSONArray fields=item.getJSONObject("manifest").getJSONArray("settings");for(int f=0;f<fields.length();f++){JSONObject field=fields.getJSONObject(f);String value=values.optString(field.getString("key"),field.optString("default"));if(value.length()>200)throw new IOException("源选项内容过长");if(field.optString("type").equals("select")&&!field.getJSONArray("options").toString().contains(JSONObject.quote(value)))throw new IOException("源选项无效");Json.put(clean,field.getString("key"),value);}Json.put(item,"settings",clean);}}else throw new Exception("未知音乐源操作");}next.put(item);}
+        for(int i=0;i<current.length();i++){JSONObject item=current.getJSONObject(i);if(item.optString("id").equals(id)){found=true;if(action.equals("remove")){new File(directory,id+".json").delete();continue;}if(action.equals("enable"))Json.put(item,"enabled",args.optBoolean("enabled"));else if(action.equals("configure")){if(args.has("networkPolicy"))Json.put(item,"networkPolicy",SourcePolicy.validate(args.getJSONObject("networkPolicy")));if(args.has("values")){JSONObject values=args.getJSONObject("values"),clean=new JSONObject();JSONArray fields=item.getJSONObject("manifest").getJSONArray("settings");for(int f=0;f<fields.length();f++){JSONObject field=fields.getJSONObject(f);String value=values.optString(field.getString("key"),field.optString("default"));if(value.length()>200)throw new IOException("源选项内容过长");if(field.optString("type").equals("select")&&!field.getJSONArray("options").toString().contains(JSONObject.quote(value)))throw new IOException("源选项无效");Json.put(clean,field.getString("key"),value);}
+                if ("lx".equals(item.optString("kind")) && values.has("lxCatalog")) Json.put(clean,"lxCatalogExplicit",true);
+                Json.put(item,"settings",clean);}}else throw new Exception("未知音乐源操作");}next.put(item);}
         if(!found)throw new Exception("音乐源不存在");store.set("sources",next);invalidate(id);return next;
     }
     private JSONObject find(String id) throws Exception {
@@ -242,12 +292,161 @@ final class MusicSources implements AutoCloseable {
         if(kind.equals("zenix"))return ReplacementRules.recordingKey(song,false);
         return "legacy\0"+ReplacementRules.key(song);
     }
+    private List<String> resolveSearchPlatforms(JSONObject source) throws Exception {
+        JSONObject declared = source.getJSONObject("manifest").getJSONObject("lxPlatforms");
+        JSONObject settings = source.getJSONObject("settings");
+        List<String> available = new ArrayList<>();
+        for (String platform : catalogPlatforms()) if (declared.has(platform)) available.add(platform);
+        if (available.isEmpty()) throw new IOException("请先安装匹配的本地目录适配器");
+        String preferred = settings.optString("lxCatalog");
+        if (settings.optBoolean("lxCatalogExplicit") && !"all".equals(preferred)) {
+            return List.of(available.contains(preferred) ? preferred : available.get(0));
+        }
+        return available;
+    }
+
+    private final class CatalogFlight extends FutureTask<JSONObject> {
+        final String key;
+        int readers;
+        CatalogFlight(String key, Callable<JSONObject> work) { super(work); this.key = key; }
+        @Override protected void done() {
+            synchronized (catalogFlights) { catalogFlights.remove(key, this); }
+        }
+        void release() {
+            synchronized (catalogFlights) {
+                if (--readers == 0 && !isDone()) cancel(true);
+            }
+        }
+    }
+
+    private void cancelCatalogFlights() {
+        synchronized (catalogFlights) {
+            for (CatalogFlight flight : new ArrayList<>(catalogFlights.values())) flight.cancel(true);
+            failedCatalogs.clear();
+        }
+    }
+
+    private CatalogFlight searchCatalogPlatform(String platform, String keyword, int page, long timeout) {
+        String normalized = java.text.Normalizer.normalize(keyword.trim(), java.text.Normalizer.Form.NFKC);
+        String key = "catalog\0" + platform + "\0" + normalized + "\0" + page;
+        synchronized (catalogFlights) {
+            CatalogFlight flight = catalogFlights.get(key);
+            if (flight == null) {
+                long generation = searchCache.generation();
+                Long failedAt = failedCatalogs.get(key);
+                if (failedAt != null && System.nanoTime() - failedAt < TimeUnit.SECONDS.toNanos(3)) {
+                    CatalogFlight failed = new CatalogFlight(key, () -> { throw new IOException("目录暂时不可用，请稍后重试"); });
+                    failed.readers++;
+                    failed.run();
+                    return failed;
+                }
+                failedCatalogs.remove(key);
+                flight = new CatalogFlight(key, () -> {
+                    JSONObject cached = searchCache.get(key, System.currentTimeMillis());
+                    if (cached != null) return cached;
+                    // A SourceEngineLane serializes all calls, even with different IDs.
+                    // Each pool slot owns its WebView and interruption closes only that request.
+                    try (ScriptEngine engine = new ScriptEngine(context,"",new JSONObject(),null,true)) {
+                        JSONObject value = (JSONObject)engine.call("catalog:search",
+                                Json.array(platform,keyword,page,25),new JSONObject(),timeout);
+                        if (value == null || value.optJSONArray("items") == null) throw new IOException("目录搜索返回的数据格式错误");
+                        if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                        searchCache.putIfCurrent(key,value,System.currentTimeMillis(),generation);
+                        return value;
+                    }
+                });
+                catalogFlights.put(key, flight);
+                try { catalogWorkers.execute(flight); }
+                catch (RejectedExecutionException error) { flight.cancel(false); throw error; }
+            }
+            flight.readers++;
+            return flight;
+        }
+    }
+
+    private static final class CatalogPage {
+        final String platform;
+        final int page;
+        int offset;
+        final CatalogFlight flight;
+        JSONObject result;
+        CatalogPage(String platform, int page, int offset, CatalogFlight flight) {
+            this.platform = platform; this.page = page; this.offset = offset; this.flight = flight;
+        }
+    }
+
+    private JSONObject searchCatalogs(JSONObject source, String keyword, String cursor, long timeout) throws Exception {
+        List<String> platforms = resolveSearchPlatforms(source);
+        JSONObject state = cursor != null && cursor.startsWith("{") ? new JSONObject(cursor) : null;
+        if (state != null && state.optInt("v") != 1) throw new IOException("目录分页无效");
+        JSONObject pages = state == null ? null : state.getJSONObject("pages");
+        JSONObject offsets = state == null ? null : state.optJSONObject("offsets");
+        if (platforms.size() > 1) timeout = Math.min(timeout, 10000);
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeout);
+        List<CatalogPage> requests = new ArrayList<>();
+        try {
+            for (String platform : platforms) {
+                if (pages != null && !pages.has(platform)) continue;
+                int page = pages == null ? Math.max(1, parsePage(cursor)) : pages.getInt(platform);
+                int offset = offsets == null ? 0 : offsets.optInt(platform);
+                if (page <= 0 || offset < 0) throw new IOException("目录分页无效");
+                requests.add(new CatalogPage(platform, page, offset, searchCatalogPlatform(platform, keyword, page, timeout)));
+            }
+            Exception first = null;
+            List<CatalogPage> ready = new ArrayList<>();
+            for (CatalogPage request : requests) {
+                try {
+                    request.result = request.flight.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+                    ready.add(request);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw interrupted;
+                } catch (ExecutionException | TimeoutException | CancellationException error) {
+                    if (platforms.size() > 1 && !(error instanceof CancellationException)) {
+                        synchronized (catalogFlights) {
+                            failedCatalogs.put(request.flight.key, System.nanoTime());
+                            if (failedCatalogs.size() > 64) failedCatalogs.remove(failedCatalogs.keySet().iterator().next());
+                        }
+                    }
+                    if (first == null) first = error.getCause() instanceof Exception ? (Exception)error.getCause() : error;
+                }
+            }
+            if (ready.isEmpty() && first != null) throw first;
+            if (platforms.size() == 1 && ready.size() == 1 && state == null) return ready.get(0).result;
+
+            JSONArray items = new JSONArray();
+            int before;
+            do {
+                before = items.length();
+                for (CatalogPage row : ready) {
+                    if (items.length() == 100) break;
+                    JSONArray songs = row.result.getJSONArray("items");
+                    if (row.offset < songs.length()) items.put(songs.opt(row.offset++));
+                }
+            } while (items.length() > before && items.length() < 100);
+            JSONObject next = new JSONObject(), remaining = new JSONObject();
+            for (CatalogPage row : ready) {
+                int number = row.result.optInt("nextCursor");
+                if (row.offset < row.result.getJSONArray("items").length()) {
+                    Json.put(next, row.platform, row.page);
+                    Json.put(remaining, row.platform, row.offset);
+                } else if (number > row.page) Json.put(next, row.platform, number);
+            }
+            JSONObject continuation = Json.obj("v",1,"pages",next);
+            if (remaining.length() > 0) Json.put(continuation,"offsets",remaining);
+            return Json.obj("items",items,"nextCursor",next.length() > 0 ? continuation.toString() : null);
+        } finally {
+            for (CatalogPage request : requests) request.flight.release();
+        }
+    }
+
     JSONObject search(String id,String keyword,String cursor) throws Exception {
         return search(id,keyword,cursor,false,20000,"catalog");
     }
     JSONObject searchForUi(String id,String keyword,String cursor) throws Exception {
         JSONObject source=find(id);
-        String cacheKey=searchKey(source,keyword,cursor);
+        List<String> targets = "lx".equals(source.optString("kind")) ? resolveSearchPlatforms(source) : List.of();
+        String cacheKey=searchKey(source,keyword,cursor)+"\0"+targets;
         long now=System.currentTimeMillis();
         JSONObject cached=searchCache.get(cacheKey,now);
         if(cached!=null)return cached;
@@ -259,11 +458,17 @@ final class MusicSources implements AutoCloseable {
                 long epoch=nextSearchEpoch(id);
                 long cacheGeneration=searchCache.generation();
                 cancelSearchEngine(id);
+                String prefix = id + "\0";
+                searchFlights.entrySet().removeIf(entry -> {
+                    if (!entry.getKey().startsWith(prefix)) return false;
+                    entry.getValue().cancel(true);
+                    return true;
+                });
                 task=new java.util.concurrent.FutureTask<>(()->{
                     if(!searchCurrent(id,epoch))throw new java.util.concurrent.CancellationException();
                     JSONObject result=search(id,keyword,cursor,false,20000,id);
                     if(!searchCurrent(id,epoch))throw new java.util.concurrent.CancellationException();
-                    searchCache.putIfCurrent(cacheKey,result,System.currentTimeMillis(),cacheGeneration);
+                    if (targets.isEmpty()) searchCache.putIfCurrent(cacheKey,result,System.currentTimeMillis(),cacheGeneration);
                     return result;
                 });
                 searchFlights.put(cacheKey,task);
@@ -296,7 +501,15 @@ final class MusicSources implements AutoCloseable {
     }
     private JSONObject search(String id,String keyword,String cursor,boolean playback,long timeout,String laneId) throws Exception {
         JSONObject source=find(id);if(!source.optBoolean("enabled"))throw new Exception("音乐源已停用");JSONObject settings=source.getJSONObject("settings"),result;
-        if(source.optString("kind").equals("lx")) { String platform=settings.optString("lxCatalog",source.getJSONObject("manifest").getJSONObject("lxPlatforms").keys().next()); result=(JSONObject)catalogCall("catalog:search",Json.array(platform,keyword,Math.max(1,parsePage(cursor)),25),playback,timeout,laneId); }
+        if ("lx".equals(source.optString("kind"))) {
+            if (playback) {
+                // Keep the calling thread's playback, inspection or offline cancellation scope.
+                JSONObject declared = source.getJSONObject("manifest").getJSONObject("lxPlatforms");
+                String platform = settings.optString("lxCatalog");
+                if (!declared.has(platform)) platform = declared.keys().next();
+                result = (JSONObject)catalogCall("catalog:search",Json.array(platform,keyword,Math.max(1,parsePage(cursor)),25),true,timeout,laneId);
+            } else result = searchCatalogs(source, keyword, cursor, timeout);
+        }
         else result=(JSONObject)invoke(source,"search",Json.obj("keyword",keyword,"cursor",cursor.isEmpty()?null:cursor,"pageSize",25),settings,playback,timeout);
         JSONArray rows=result.optJSONArray("items"),tracks=new JSONArray();if(rows!=null)for(int i=0;i<rows.length()&&i<100;i++){JSONObject song=rows.optJSONObject(i);if(song==null||song.optString("remoteId").isEmpty()||song.optString("title").isEmpty())continue;String remote=song.getString("remoteId");JSONObject track=Json.copy(song);Json.put(track,"id",id+":"+sha(remote).substring(0,24));Json.put(track,"providerId",id);Json.put(track,"source","custom");Json.put(track,"path","");Json.put(track,"audioUrl","");if(!track.has("duration"))Json.put(track,"duration",0);if(!track.has("artist"))Json.put(track,"artist","");
             String hint=track.optString("coverUrl");track.remove("coverUrl");track.remove("coverHint");
@@ -690,5 +903,5 @@ final class MusicSources implements AutoCloseable {
     private static JSONObject playbackRecording(JSONObject candidate,JSONObject source){return Json.obj("id",candidate.optString("id"),"title",candidate.optString("title"),"artist",candidate.optString("artist"),"album",candidate.optString("album"),"source","custom","providerId",source.optString("id"),"providerKind",source.optString("kind"),"remoteId",candidate.optString("remoteId"),"duration",candidate.optDouble("duration"));}
     private static JSONObject metadata(String script) { JSONObject info=new JSONObject();for(String field:List.of("name","author","description","version","homepage")){Matcher m=Pattern.compile("^\\s*\\*\\s*@"+field+"\\s+(.+)$",Pattern.MULTILINE|Pattern.CASE_INSENSITIVE).matcher(script);Json.put(info,field,m.find()?m.group(1).trim():field.equals("name")?"自定义音乐源":field.equals("version")?"1":"");}Json.put(info,"rawScript",script);return info; }
     void trimIdle(){playbackLane.trimIdle();playbackCatalog.trimIdle();browseLane.trimIdle();browseCatalog.trimIdle();offlineLane.trimIdle();offlineCatalog.trimIdle();}
-    @Override public void close() {diagnostics.close();cancelReplacement();cancelPlayback();cancelOffline();playbackLane.cancel();playbackCatalog.cancel();browseLane.cancel();browseCatalog.cancel();}
+    @Override public void close() {cancelCatalogFlights();catalogWorkers.shutdownNow();diagnostics.close();cancelReplacement();cancelPlayback();cancelOffline();playbackLane.cancel();playbackCatalog.cancel();browseLane.cancel();browseCatalog.cancel();}
 }

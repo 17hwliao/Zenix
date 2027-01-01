@@ -1,6 +1,7 @@
 /** Shared remote-assistant boundary. Business objects and credentials stay in the client. */
 export type RemotePlatform = 'pc' | 'android';
 export type ToolName =
+  | 'playback.ab_loop' | 'queue.manage' | 'player.view_mode' | 'pet.control'
   | 'context.read' | 'playback.control' | 'playback.set_volume' | 'playback.set_mode'
   | 'music.search' | 'music.play_result' | 'music.query'
   | 'playlist.find' | 'playlist.open' | 'playlist.create' | 'playlist.add_tracks' | 'playlist.remove_tracks'
@@ -136,7 +137,7 @@ export type SessionStatus =
   | 'idle' | 'listening' | 'understanding' | 'needs_input' | 'awaiting_confirmation' | 'executing'
   | 'task_created' | 'completed' | 'failed' | 'cancelled' | 'unknown';
 export type ToolEffect = 'read' | 'navigation' | 'playback' | 'write' | 'task';
-export type ConfirmationRule = 'never' | 'always' | 'batch';
+export type ConfirmationRule = 'never' | 'always' | 'batch' | 'clear';
 export type RetryRule = 'query' | 'set_target' | 'reconcile_before_retry';
 export type ToolDefinition = {
   name: ToolName;

@@ -1,10 +1,53 @@
 import {useEffect,useState} from 'react';
+import {companionScale,normalizeCompanionControl} from './companion-reactions';
+import {readZenbotSkin,storeZenbotSkin} from './zenbot-skin';
+export {companionScale,normalizeCompanionControl};
+export type CompanionControlDetail = {
+  action?:string; expression?:string; skin?:string; scale?:number; scaleDelta?:number;
+  peek?:'left'|'right'|'exit'; roaming?:boolean; hidden?:boolean; duration?:number;
+};
 export type AppCompanionSettings={scale:number;wandering:boolean;locked:boolean;hidden:boolean;reduced:boolean};
+const scaleKey='zenix.assistant.zenbot-scale.v1', roamingKey='zenix.assistant.zenbot-roaming.v2', uiKey='zenix.assistant.ui.v1';
 export function readAppCompanion():AppCompanionSettings {
-  try{const ui=JSON.parse(localStorage.getItem('zenix.assistant.ui.v1')||'{}'),size=Number(localStorage.getItem('zenix.assistant.zenbot-scale.v1')||.7);return{scale:Number.isFinite(size)?Math.min(1.25,Math.max(.45,size)):.7,wandering:localStorage.getItem('zenix.assistant.zenbot-roaming.v2')!=='false',locked:ui.locked===true,hidden:ui.hidden===true,reduced:ui.reduced===true};}
-  catch{return{scale:.7,wandering:true,locked:false,hidden:false,reduced:false};}
+  try {
+    const ui=JSON.parse(localStorage.getItem(uiKey)||'{}');
+    return {scale:companionScale(Number(localStorage.getItem(scaleKey)||.7)),wandering:localStorage.getItem(roamingKey)!=='false',
+      locked:ui.locked===true,hidden:ui.hidden===true,reduced:ui.reduced===true};
+  } catch {return {scale:.7,wandering:true,locked:false,hidden:false,reduced:false};}
 }
-export function useAppCompanion(){const[value,setValue]=useState(readAppCompanion);useEffect(()=>{const update=()=>setValue(readAppCompanion());window.addEventListener('zenix-assistant-ui',update);window.addEventListener('zenix-assistant-figure',update);window.addEventListener('storage',update);return()=>{window.removeEventListener('zenix-assistant-ui',update);window.removeEventListener('zenix-assistant-figure',update);window.removeEventListener('storage',update);};},[]);return value;}
+export function useAppCompanion(){
+  const [value,setValue]=useState(readAppCompanion);
+  useEffect(()=>{
+    const update=()=>setValue(readAppCompanion());
+    const events=['zenix-assistant-ui','zenix-assistant-ui-changed','zenix-assistant-figure','storage'];
+    events.forEach(event=>window.addEventListener(event,update));
+    return ()=>events.forEach(event=>window.removeEventListener(event,update));
+  },[]);
+  return value;
+}
+
+// Both native hosts accept complete figure snapshots. Apply locally before IPC.
+export async function storeCompanionControl(detail:CompanionControlDetail,invoke:(args:Record<string,unknown>)=>Promise<unknown>){
+  const {scale,scaleDelta,skin,roaming,hidden}=normalizeCompanionControl(detail);
+  const figureChanged=scale!==undefined||scaleDelta!==undefined||skin!==undefined||roaming!==undefined;
+  if(!figureChanged&&hidden===undefined)return;
+  if(hidden!==undefined){
+    const previous=JSON.parse(localStorage.getItem(uiKey)||'{}');
+    localStorage.setItem(uiKey,JSON.stringify({...previous,hidden}));
+  }
+  if(scale!==undefined||scaleDelta!==undefined) localStorage.setItem(scaleKey,String(scale??companionScale(readAppCompanion().scale+scaleDelta!)));
+  if(roaming!==undefined)localStorage.setItem(roamingKey,String(roaming));
+  if(skin)storeZenbotSkin(skin,'default');
+  window.dispatchEvent(new Event('zenix-assistant-ui-changed'));
+  if(figureChanged){
+    const settings=readAppCompanion();
+    await invoke({operation:'assistant',action:'figure',figure:'zenbot',...readZenbotSkin(),scale:settings.scale,wandering:settings.wandering});
+  }
+}
+export function companionPeekX(side:'left'|'right',bounds:CompanionBounds){
+  const overhang=bounds.bodyWidth*.43;
+  return side==='left' ? -overhang : bounds.width-bounds.bodyWidth+overhang;
+}
 export type CompanionPoint={x:number;y:number;vx:number;vy:number;direction:1|-1;mode:'idle'|'walk'|'falling'|'dragged';restUntil:number};
 export type CompanionBounds={width:number;height:number;bodyWidth:number;bodyHeight:number};
 export type CompanionPhysicsOptions={walk:boolean;paused:boolean;reduced:boolean};

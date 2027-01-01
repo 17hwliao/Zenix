@@ -31,7 +31,7 @@ final class AssistantFeatures {
             case "state":return Json.obj("enabled",AssistantOverlayService.running(),"skin",JSONObject.NULL,"figure",figure(),"error",error);
             case "figure":{
                 String id=args.getString("figure");double scale=args.getDouble("scale");
-                if(!java.util.Set.of("zenbot","xingyin").contains(id)||!Double.isFinite(scale)||scale<.45||scale>1.25)throw new IOException("形象参数无效");
+                if(!java.util.Set.of("zenbot","xingyin").contains(id)||!Double.isFinite(scale)||scale<.4||scale>1.4)throw new IOException("形象参数无效");
                 if(!context.getSharedPreferences("zenix.assistant.figure.v2",Context.MODE_PRIVATE).edit().putString("id","zenbot").putString("scheme",scheme(args.optString("scheme",figure().optString("scheme","aurora")))).putString("outfit","default").putFloat("scale",(float)scale).putBoolean("wandering",args.optBoolean("wandering",true)).commit())throw new IOException("形象设置未保存");
                 AssistantOverlayService.refreshSkin();return figure();
             }

@@ -14,6 +14,68 @@ test('appearance settings whitelist values and preserve corrupt or failed storag
   const prior=storage.getItem(appearanceKey);assert.throws(()=>saveAppearance({...defaults,style:'sharp'},{storage:{...storage,setItem(){throw Error('quota');}}}));assert.equal(storage.getItem(appearanceKey),prior);
   assert(readAppearance({getItem(){throw Error('denied');}}).error);
 });
+test('legacy profiles inherit system fonts and only known font stacks reach the document', async () => {
+  const {defaults, fonts, fontStacks, parseAppearance, applyAppearance} = await model();
+  assert.equal(defaults.font, 'system');
+  assert.equal(fontStacks.system, 'system-ui, -apple-system, BlinkMacSystemFont, sans-serif');
+  assert.deepEqual(fonts, ['system', 'sans', 'serif', 'wenkai', 'smiley', 'xiaowei', 'rounded', 'kaiti', 'fangsong', 'mono', 'custom']);
+  const legacy = parseAppearance({version:1, style:'glass', motion:false, accent:'blue'});
+  assert.deepEqual(legacy, {...defaults, style:'glass', motion:false, accent:'blue'});
+  for (const font of [null, '', 'inherit', '__proto__', 'url(x)', ['mono']]) {
+    assert.throws(() => parseAppearance({...defaults, font}));
+  }
+  const properties = new Map();
+  const root = {dataset:{}, style:{setProperty:(key,value)=>properties.set(key,value)}};
+  for (const font of fonts) {
+    applyAppearance(root, {...defaults, font});
+    assert.equal(root.dataset.fontStyle, font);
+    assert.ok(fontStacks[font]);
+    assert.equal(properties.get('--zx-font-sans'), fontStacks[font]);
+  }
+  assert.equal(fontStacks.custom, "'ZenixCustomFont', " + fontStacks.system);
+});
+test('font ownership restores previous values on final disposal', async t => {
+  const {installAppearance} = await model();
+  const props = new Map([['--zx-font-sans','previous']]);
+  const root = {dataset:{fontStyle:'before'},style:{
+    getPropertyValue:key=>props.get(key)||'', setProperty:(key,value)=>props.set(key,value),
+    removeProperty:key=>props.delete(key),
+  }};
+  const view = Object.assign(new EventTarget(), {matchMedia:()=>new EventTarget(),localStorage:{getItem:()=>null}});
+  const doc = {documentElement:root,defaultView:view,querySelectorAll:()=>[]};
+  const previous = global.cancelAnimationFrame;
+  global.cancelAnimationFrame = () => {};
+  t.after(()=>{if(previous)global.cancelAnimationFrame=previous;else delete global.cancelAnimationFrame;});
+  const a=installAppearance(doc,{decorate:false}), b=installAppearance(doc,{decorate:false});
+  a(); a();
+  assert.equal(root.dataset.fontStyle,'system');
+  assert.match(props.get('--zx-font-sans'),/^system-ui,/);
+  b();
+  assert.equal(root.dataset.fontStyle,'before');
+  assert.deepEqual([...props],[['--zx-font-sans','previous']]);
+});
+test('desktop and mobile inherit the shared system stack and restore local fonts', async () => {
+  const read = file => fs.readFile(path.resolve(__dirname,'..',file),'utf8');
+  assert.match(await read('src/features/themes/design-tokens.css'),/--zx-font-sans:\s*system-ui,/);
+  for (const file of ['public/ui/application-style.css', 'src/mobile/mobile.css', 'src/mobile/mobile-neon.css',
+    'src/ui/Zenix.css','src/ui/PersonalHome.css','src/playlists/PlaylistManager.css','src/ui/AppearanceOnboarding.css',
+    'src/ui/DynamicIslandHub.css','src/features/assistant/conversation.css','src/features/assistant/pocket-chat.css',
+    'src/features/karaoke/ui/karaoke-ui.css','src/features/themes/themes.css']) {
+    const css=await read(file);
+    assert.match(css,/var\(--zx-font-sans,\s*system-ui,/,file);
+    assert.doesNotMatch(css,/font(?:-family)?:[^;{}]*\bInter\s*,/i,file);
+  }
+  for (const file of ['src/main.tsx','src/mobile/main.tsx']) {
+    const entry = await read(file);
+    assert.match(entry,/restoreCustomFont\(\)/);
+    assert.match(entry,/registerBundledFonts\(\)/);
+  }
+  const {bundledFonts} = await model();
+  for (const {file} of Object.values(bundledFonts)) {
+    const stat = await fs.stat(path.resolve(__dirname,'..','public','fonts',file));
+    assert.ok(stat.size > 10_000, `missing or empty bundled font ${file}`);
+  }
+});
 test('style presets determine presentation without reviving legacy designer fields',async()=>{
   const {applyAppearance,defaults,styleProfiles,styles}=await model();
   for(const style of styles){
@@ -40,6 +102,11 @@ test('user-facing appearance settings do not expose design-system implementation
   assert.match(component,/界面外观/);
   assert.match(component,/明暗模式/);
   assert.match(component,/外观风格/);
+  for (const label of ['字体风格','跟随系统','霞鹜文楷','得意黑','站酷小薇体','站酷快乐体','思源黑体','思源宋体','经典楷体','书卷仿宋','等宽代码','当前字体','导入本地字体','使用此字体','移除']) {
+    assert.ok(component.includes(label),label);
+  }
+  assert.match(component,/accept="\.ttf,\.otf,\.woff2,\.ttc"/);
+  for (const settings of [settingsSearch,mobileSettings]) assert.match(settings,/界面外观.*字体 字体风格 系统字体 自定义字体/);
   assert.match(component,/强调色/);
   assert.match(component,/页面切换动效/);
   for(const leaked of ['按钮设计','博客原版','LIVE PREVIEW','Chamfer','按钮切角外框','按压厚度','圆角 / 切角']){
@@ -76,4 +143,27 @@ test('actual React Style controls, cross-window settings, page palettes and cont
   t.after(async()=>{await vite.close();await new Promise(resolve=>http.close(resolve));await fs.rm(folder,{recursive:true,force:true});});
   const env={...process.env,ZENIX_TEST_USER_DATA:folder,ZENIX_TEST_UI_URL:`http://127.0.0.1:${http.address().port}/scripts/fixtures/desktop-navigation.html`};delete env.ELECTRON_RUN_AS_NODE;
   const {stdout,stderr}=await promisify(execFile)(require('electron'),[path.join(__dirname,'fixtures/ElectronApplicationStyle.cjs')],{env,windowsHide:true,timeout:120000}).catch(e=>{throw Error(`${e.message}\n${e.stdout||''}\n${e.stderr||''}`);});assert.match(stdout,/APPLICATION_STYLE_PASS/,stderr);
+});
+
+test('saved metadata survives a decode failure but runtime load state only becomes active after retry',async()=>{
+  const code=require('esbuild').buildSync({entryPoints:['src/features/themes/customFont.ts'],write:false,format:'cjs'}).outputFiles[0].text;
+  const mod={exports:{}},meta={name:'demo.ttf',size:4,updatedAt:10};
+  const db={close(){},transaction(){
+    const tx={objectStore:()=>({get:()=>({result:{...meta,buffer:new ArrayBuffer(4)}})})};
+    queueMicrotask(()=>tx.oncomplete());return tx;
+  }};
+  const idb={open(){const req={result:db};queueMicrotask(()=>req.onsuccess());return req;}};
+  let fail=true;
+  class Face{async load(){if(fail)throw Error('invalid font');return this;}}
+  const fonts=new Set();
+  new Function('module','window','localStorage','indexedDB','FontFace','document',code)(
+    mod,new EventTarget(),{getItem:()=>JSON.stringify(meta),setItem(){}},idb,Face,{fonts});
+  const api=mod.exports;
+  assert.equal(await api.restoreCustomFont(),null);
+  assert.deepEqual(api.readCustomFontMeta(),meta);
+  assert.equal(api.customFontLoaded(),false);
+  fail=false;
+  assert.deepEqual(await api.restoreCustomFont(),meta);
+  assert.equal(api.customFontLoaded(),true);
+  assert.equal(fonts.size,1);
 });

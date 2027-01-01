@@ -56,6 +56,38 @@ class AppearanceStore {
     return name && requestedName === name ? path.join(this.folder, name) : null;
   }
 
+  async currentMedia() {
+    const background = this.settings.background;
+    if (!background?.fileName) return null;
+    const filePath = path.join(this.folder, background.fileName);
+    const extension = path.extname(background.fileName).toLowerCase();
+    const kind = mediaKind(extension);
+    if (!kind) return null;
+    try {
+      const stats = await fs.stat(filePath);
+      if (!stats.isFile() || stats.size <= 0) return null;
+      return { kind, name: background.name, extension, filePath, size: stats.size };
+    } catch {
+      return null;
+    }
+  }
+
+  async importMedia(sourcePath, { name, extension }) {
+    const ext = String(extension || '').toLowerCase();
+    if (!mediaKind(ext)) throw new Error('壁纸格式不受支持，仅支持 JPG、PNG、WebP、GIF、MP4、M4V、WebM 或 OGV');
+    const stats = await fs.stat(sourcePath);
+    if (!stats.isFile() || stats.size <= 0) throw new Error('接收到的壁纸文件无效');
+    if (stats.size > MAX_MEDIA_BYTES) throw new Error('壁纸文件不能超过 500 MB');
+    await fs.mkdir(this.folder, { recursive: true });
+    const fileName = `background-${randomUUID()}${ext}`;
+    await fs.copyFile(sourcePath, path.join(this.folder, fileName));
+    const previous = this.settings.background?.fileName;
+    const safeName = String(name || `同步壁纸${ext}`).replace(/[\\/:*?"<>|\r\n]+/g, '_').slice(0, 120) || `同步壁纸${ext}`;
+    const state = await this.save({ completed: true, background: { fileName, name: safeName } });
+    if (previous && previous !== fileName) void fs.unlink(path.join(this.folder, previous)).catch(() => {});
+    return state;
+  }
+
   async save(next, backup = false) {
     if (!backup && this.backupBarrier) await this.backupBarrier;
     await fs.mkdir(this.folder, { recursive: true });

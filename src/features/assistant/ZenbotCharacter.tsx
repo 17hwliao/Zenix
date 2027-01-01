@@ -20,13 +20,13 @@ function loadRenderer() {
   return loading;
 }
 
-export default function ZenbotCharacter({state, motion, expression,direction=1, reduced = false,groundAligned=false,scheme:chosenScheme,outfit:chosenOutfit}: {state: string; motion?: string; expression?: string;direction?:number; reduced?: boolean;groundAligned?:boolean;scheme?:ZenbotScheme;outfit?:'default'}) {
+export default function ZenbotCharacter({state, motion, expression,direction=1,tilt=0,gaze, reduced = false,groundAligned=false,scheme:chosenScheme,outfit:chosenOutfit}: {state: string; motion?: string; expression?: string;direction?:number;tilt?:number;gaze?:{x:number;y:number}; reduced?: boolean;groundAligned?:boolean;scheme?:ZenbotScheme;outfit?:'default'}) {
   const skin=useZenbotSkin(),scheme=chosenScheme||skin.scheme,outfit=chosenOutfit||skin.outfit;
   const canvas = useRef<HTMLCanvasElement>(null);
   const renderer = useRef<Renderer | undefined>(undefined);
   const [failed, setFailed] = useState(false);
-  const latest = useRef({state, motion, expression, reduced,direction,scheme,outfit});
-  latest.current = {state, motion, expression, reduced,direction,scheme,outfit};
+  const latest = useRef({state, motion, expression, reduced,direction,tilt,gaze,scheme,outfit});
+  latest.current = {state, motion, expression, reduced,direction,tilt,gaze,scheme,outfit};
   useEffect(() => {
     let alive = true;
     void loadRenderer().then(api => {
@@ -39,7 +39,7 @@ export default function ZenbotCharacter({state, motion, expression,direction=1, 
     }).catch(() => {if (alive) setFailed(true);});
     return () => {alive = false; renderer.current?.dispose(); renderer.current = undefined;};
   }, [groundAligned]);
-  useEffect(() => {renderer.current?.setState(state, {motion, expression,direction,scheme,outfit, animated: !reduced});}, [state, motion, expression,direction,scheme,outfit, reduced]);
+  useEffect(() => {renderer.current?.setState(state, {motion, expression,direction,tilt,gaze,scheme,outfit, animated: !reduced});}, [state, motion, expression,direction,tilt,gaze,scheme,outfit, reduced]);
   return <span className="pet-body pet-portrait zenix-zenbot" role="img" aria-label="Zenbot 助手" style={{display: 'block', width: '100%', height: '100%'}}>
     {failed ? <img src={zenbotBase + '/expressions/neutral.png'} alt="助手形象"/> : <canvas ref={canvas} style={{width: '100%', height: '100%', display: 'block'}}/>}
   </span>;

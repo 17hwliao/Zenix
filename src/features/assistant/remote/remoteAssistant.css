@@ -492,25 +492,27 @@ html[data-theme="light"] .remote-model-error {
   color: inherit !important;
 }
 
-/* Structured SessionContent cards inside chat */
+/* Structured SessionContent cards inside chat — Personal Frontend Zine Craft */
 .remote-session-content {
-  --model-ink: var(--bot-ink, #f6f7fc);
-  --model-on-ink: var(--bot-on-ink, #0f121a);
-  --model-muted: var(--bot-quiet, #b8bfcf);
-  --model-face: var(--bot-fill, rgb(255 255 255 / 0.07));
-  --model-line: var(--bot-border, rgb(255 255 255 / 0.12));
-  --model-accent: var(--bot-tint, var(--primary-400, #ffa5b6));
-  margin-top: 6px;
+  --model-ink: var(--chat-ink, var(--bot-ink, #f4f7fc));
+  --model-on-ink: var(--chat-on-ink, var(--bot-on-ink, #11141c));
+  --model-muted: var(--chat-muted, var(--bot-quiet, #b6c0d4));
+  --model-face: var(--pf-bot-surface, #1e2330);
+  --model-line: var(--pf-bot-border, rgb(229 235 245 / 0.5));
+  --model-shadow: var(--pf-bot-shadow, #090b10);
+  --model-accent: var(--chat-tint, var(--bot-tint, var(--primary-400, #ffa5b6)));
+  margin-top: 4px;
+  padding: 0 4px 4px 2px;
 }
 
 .remote-session-status {
   display: inline-block;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--model-face);
+  padding: 2px 10px;
+  clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+  background: var(--model-line);
   font-size: 11px;
-  font-weight: 550;
-  color: var(--model-muted);
+  font-weight: 800;
+  color: var(--model-face);
 }
 
 .remote-session-content > p {
@@ -521,16 +523,49 @@ html[data-theme="light"] .remote-model-error {
   line-height: 1.65;
 }
 
+.remote-session-content .assistant-results {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+  display: grid;
+  gap: 5px;
+}
+
+.remote-session-content .assistant-results > li {
+  padding: 7px 11px;
+  background: var(--model-face);
+  border: 1.5px solid var(--model-line);
+  box-shadow: 2px 2px 0 var(--model-shadow);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--model-ink);
+}
+
+.remote-session-content .assistant-lyrics {
+  margin: 6px 0;
+  padding: 10px 12px;
+  background: var(--model-face);
+  border: 1.5px solid var(--model-line);
+  box-shadow: 3px 3px 0 var(--model-shadow);
+  font: 12px/1.6 var(--zx-font-sans, system-ui, sans-serif);
+  white-space: pre-wrap;
+  max-height: 220px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
 .remote-session-content .assistant-plan {
-  border: 1px solid color-mix(in srgb, var(--model-accent) 34%, var(--model-line));
-  background: color-mix(in srgb, var(--model-accent) 9%, var(--model-face));
-  border-radius: 16px;
-  padding: 12px 13px;
+  border: 2px solid var(--model-line);
+  background: color-mix(in srgb, var(--model-accent) 12%, var(--model-face));
+  box-shadow: 4px 4px 0 var(--model-shadow);
+  border-radius: 0;
+  padding: 12px 14px;
 }
 
 .remote-session-content .assistant-plan p {
   white-space: pre-wrap;
   margin-top: 0;
+  font-weight: 600;
 }
 
 .remote-session-content .assistant-confirm {
@@ -540,27 +575,29 @@ html[data-theme="light"] .remote-model-error {
 }
 
 .remote-session-content .assistant-confirm > button {
-  border-radius: 999px;
+  border-radius: 0 !important;
+  clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%) !important;
 }
 
 .remote-song-candidates {
   display: grid;
-  gap: 6px;
+  gap: 7px;
   list-style: none;
-  margin: 10px 0;
-  padding: 0;
+  margin: 8px 0;
+  padding: 0 3px 3px 0;
   max-height: 280px;
   overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .remote-song-candidates > li {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
-  border-radius: 14px;
+  padding: 9px 11px;
   background: var(--model-face);
-  border: 1px solid var(--model-line);
+  border: 1.5px solid var(--model-line);
+  box-shadow: 3px 3px 0 var(--model-shadow);
 }
 
 .remote-song-candidates > li > div {
@@ -573,7 +610,7 @@ html[data-theme="light"] .remote-model-error {
 .remote-song-candidates strong {
   font-size: 13px;
   line-height: 1.45;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .remote-song-candidates span {
@@ -584,19 +621,23 @@ html[data-theme="light"] .remote-model-error {
 
 .remote-song-candidates button {
   flex: none;
-  border-radius: 999px;
+  border-radius: 0 !important;
+  clip-path: polygon(5px 0, calc(100% - 7px) 0, 100% 50%, calc(100% - 7px) 100%, 0 100%) !important;
+  background: var(--model-accent) !important;
+  color: var(--model-on-ink) !important;
+  font-weight: 800;
   padding: 6px 14px;
 }
 
 /* In-chat API configuration reminder CTA card */
 .assistant-api-cta {
-  margin-top: 10px;
-  padding: 10px 12px;
-  border-radius: 16px;
-  border: 1px solid color-mix(in srgb, var(--model-accent) 34%, var(--model-line));
-  background: color-mix(in srgb, var(--model-accent) 10%, var(--model-face));
+  margin-top: 8px;
+  padding: 11px 13px;
+  border: 2px solid var(--model-line);
+  box-shadow: 4px 4px 0 var(--model-shadow);
+  background: color-mix(in srgb, var(--model-accent) 11%, var(--model-face));
   display: grid;
-  gap: 8px;
+  gap: 9px;
 }
 
 .assistant-api-cta-copy {
@@ -622,16 +663,18 @@ html body .remote-session-content .assistant-api-cta button {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  border: 0 !important;
-  border-radius: 999px !important;
-  background: var(--model-ink) !important;
+  border: 1.5px solid var(--model-line) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(6px 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 0 100%) !important;
+  background: var(--model-accent) !important;
   color: var(--model-on-ink) !important;
   font-size: 12.5px;
-  font-weight: 650;
+  font-weight: 800;
 }
 
 html body .remote-session-content .assistant-api-cta button:hover:not(:disabled) {
   filter: brightness(1.06);
+  transform: translateY(-1px);
 }
 
 section.remote-model-settings[data-focus-highlight="true"] {

@@ -1,4 +1,7 @@
-export type Appearance = {version:1; mode:'dark'|'light'|'system'; style:'default'|'glass'|'neon'|'paper'|'sharp'; accent:'cyan'|'red'|'orange'|'blue'|'purple'|'green'; frame:boolean; button:'blog'|'solid'|'outline'|'pixel'; buttonFrame:boolean; radius:number; stroke:number; depth:number; height:number; motion:boolean};
+export const fonts: readonly ['system','sans','serif','wenkai','smiley','xiaowei','rounded','kaiti','fangsong','mono','custom'];
+export const bundledFonts: Readonly<Record<'wenkai'|'smiley'|'xiaowei'|'rounded'|'mono', Readonly<{family:string; file:string}>>>;
+export const fontStacks: Readonly<Record<typeof fonts[number],string>>;
+export type Appearance = {version:1; font:typeof fonts[number]; mode:'dark'|'light'|'system'; style:'default'|'glass'|'neon'|'paper'|'sharp'; accent:'cyan'|'red'|'orange'|'blue'|'purple'|'green'; frame:boolean; button:'blog'|'solid'|'outline'|'pixel'; buttonFrame:boolean; radius:number; stroke:number; depth:number; height:number; motion:boolean};
 export const appearanceKey:string;
 export const styles:Appearance['style'][];
 export const accents:Appearance['accent'][];

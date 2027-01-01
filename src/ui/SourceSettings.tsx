@@ -166,7 +166,7 @@ export default function SourceSettings() {
         </div>
         {editing === source.id && <form className="zenix-source-options" onSubmit={event => void saveSettings(event, source.id)}>
           {source.manifest.settings.map(field => <label key={field.key}>{field.key === 'lxCatalog' ? '搜索平台' : field.label}{field.type === 'select'
-            ? <select value={values[field.key] ?? field.default} onChange={event => setValues(previous => ({ ...previous, [field.key]: event.target.value }))}>{field.options.map(option => <option key={option} value={option}>{source.kind === 'lx' ? source.manifest.lxPlatforms?.[option]?.name || option : option}</option>)}</select>
+            ? <select value={values[field.key] ?? field.default} onChange={event => setValues(previous => ({ ...previous, [field.key]: event.target.value }))}>{field.options.map(option => <option key={option} value={option}>{field.key === 'lxCatalog' && option === 'all' ? '全部目录（自动聚合）' : source.kind === 'lx' ? source.manifest.lxPlatforms?.[option]?.name || option : option}</option>)}</select>
             : <input value={values[field.key] ?? field.default} onChange={event => setValues(previous => ({ ...previous, [field.key]: event.target.value }))} />}</label>)}
           <SourceNetworkOptions compatible={source.kind === 'lx'} policy={{ allowHttp: values.__allowHttp === 'true', hosts: values.__allowedHosts ? values.__allowedHosts.split(',').map(host => host.trim()) : null }} onChange={policy => setValues(previous => ({ ...previous, __allowHttp: String(policy.allowHttp), __allowedHosts: policy.hosts?.join(',') || '' }))} />
           <button type="submit" disabled={busy}>保存源选项</button>

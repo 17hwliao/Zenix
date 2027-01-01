@@ -1,0 +1,29 @@
+html body :is(.hw-grid,.hw-canvas,.hw-story) .hw-glass {
+  display:grid; width:100%; min-width:0; height:auto; aspect-ratio:1 / 1; box-sizing:border-box;
+  position:relative; padding:0; margin:0; font:inherit; color:inherit; text-align:center;
+  border:0; background:none; box-shadow:none; clip-path:none; border-radius:22px;
+  text-transform:none; letter-spacing:normal; white-space:normal;
+}
+html body :is(.hw-grid,.hw-canvas,.hw-story) .hw-glass {
+  background:var(--hw-glass-bg,linear-gradient(145deg,rgba(255,255,255,.11),rgba(255,255,255,.025) 55%,rgba(255,255,255,.06)));
+  backdrop-filter:blur(var(--hw-blur,12px)) saturate(145%);
+  border:1px solid var(--hw-glass-border,rgba(255,255,255,.22));
+  box-shadow:0 14px 34px rgba(0,0,0,.18),inset 0 1px 1px #fff5,inset 0 -1px 4px #fff2;
+  text-shadow:0 1px 8px rgba(0,0,0,.45),0 1px 2px #15213abd;
+  grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto auto;
+  align-items:center; justify-items:center; padding:7% 6%; line-height:1.25;
+}
+html body :is(.hw-grid,.hw-canvas,.hw-story) .hw-glass::before {
+  content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
+  background:linear-gradient(122deg,#fff2,transparent 23%,transparent 70%,#fff1),radial-gradient(ellipse at top, #fff3,transparent 48%);
+  mask-image:linear-gradient(white,transparent 60%,white);
+}
+.hw-album{display:grid;place-items:center;position:relative;aspect-ratio:1;border-radius:50%;overflow:hidden;background:linear-gradient(135deg,var(--hw-b),var(--hw-c) 45%,var(--hw-a));color:#172338}
+.hw-album svg{width:70%;height:70%;opacity:.65}
+.hw-album img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.hw-line{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%}
+:is(.hw-grid,.hw-canvas) .hw-glass .hw-clock{width:100%!important;height:100%!important;min-height:0}
+:is(.hw-grid,.hw-canvas) .hw-glass .hw-single>svg{width:13px!important;height:13px!important}
+:is(.hw-grid,.hw-canvas) .hw-record>svg{width:126%!important;height:126%!important}
+.hw-clock{height:100%;max-width:100%;min-height:0;filter:drop-shadow(0 0 5px #84effc55)}
+html body .hw-mobile .hw-glass{backdrop-filter:blur(var(--hw-blur,8px)) saturate(145%)}

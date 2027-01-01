@@ -1346,16 +1346,7 @@ html .zenix-mobile .mobile-search input {
     linear-gradient(180deg, color-mix(in srgb, var(--zx-bg) 32%, transparent), transparent);
 }
 
-.zenix-mobile .space-caption {
-  border: 1px solid var(--zx-mobile-line);
-  border-radius: var(--zx-radius-sm);
-  background: color-mix(in srgb, var(--zx-mobile-fill) 92%, transparent);
-  box-shadow: 0 12px 30px #0004;
-}
 
-.zenix-mobile .space-caption > button {
-  border-radius: var(--zx-radius-sm);
-}
 
 .zenix-mobile .space-sticker {
   border-color: color-mix(in srgb, var(--zx-text) 25%, transparent);
@@ -1388,29 +1379,90 @@ html .zenix-mobile .mobile-search input {
   border: 1px solid color-mix(in srgb, var(--zx-mobile-accent) 22%, transparent);
   border-radius: var(--zx-radius-sm);
   background: color-mix(in srgb, var(--zx-bg) 82%, transparent);
+  gap: 4px;
+}
+
+.zenix-mobile .sticker-toolbar .track-actions {
+  flex: 0 0 auto;
+  gap: 3px;
+}
+
+.zenix-mobile .sticker-toolbar-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+  flex: 0 1 auto;
 }
 
 .zenix-mobile .sticker-toolbar button:not(.track-versions-trigger) {
-  width: 44px;
-  min-width: 44px;
-  height: 44px;
-  min-height: 44px;
+  width: 38px;
+  min-width: 38px;
+  height: 38px;
+  min-height: 38px;
   border-radius: calc(var(--zx-radius-sm) - 1px);
 }
 
 .zenix-mobile .sticker-toolbar .track-versions-trigger {
-  flex: 1 1 120px;
+  flex: 0 1 auto;
   width: auto !important;
   min-width: 0;
   max-width: 100%;
   height: auto;
-  min-height: 44px;
-  padding: 8px 12px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  line-height: 1.3;
-  text-align: left;
+  min-height: 38px;
+  padding: 6px 10px;
+  font-size: 11px;
+  white-space: nowrap;
+  line-height: 1.25;
+  text-align: center;
   border-radius: calc(var(--zx-radius-sm) - 1px);
+}
+
+@media (width > 345px) and (height > 620px) {
+  .zenix-mobile .sticker-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: stretch;
+    gap: 5px;
+  }
+  .zenix-mobile .sticker-toolbar .track-actions,
+  .zenix-mobile .sticker-toolbar .sticker-toolbar-right {
+    display: contents;
+  }
+  .zenix-mobile .sticker-toolbar button:not(.track-versions-trigger) {
+    flex: 1 1 0;
+    min-width: 36px;
+    height: 38px;
+  }
+  .zenix-mobile .sticker-toolbar .track-versions-trigger {
+    flex: 1.35 0 auto;
+    min-width: fit-content;
+    height: 38px;
+    padding: 0 10px;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 345px), (max-height: 620px) {
+  .zenix-mobile .space-sticker.is-expanded .sticker-corner-actions { bottom: 103px; }
+  .zenix-mobile .sticker-toolbar {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+  }
+  .zenix-mobile .sticker-toolbar .track-actions,
+  .zenix-mobile .sticker-toolbar .sticker-toolbar-right {
+    flex: 1 1 100%;
+    justify-content: center;
+    gap: 5px;
+  }
+  .zenix-mobile .sticker-toolbar button:not(.track-versions-trigger) { flex: 1 1 0; }
+  .zenix-mobile .sticker-toolbar .track-versions-trigger {
+    flex: 2 1 0;
+    min-width: fit-content;
+    padding: 5px 8px;
+  }
 }
 
 .zenix-mobile .focused-lyrics>.center-line {
@@ -1534,8 +1586,7 @@ html .zenix-mobile .mobile-search input {
   box-shadow: 0 0 10px color-mix(in srgb, var(--zx-mobile-accent) 46%, transparent);
 }
 
-.zenix-mobile .queue-open,
-.zenix-mobile .floating-lyric-toggle {
+.zenix-mobile .queue-open {
   min-height: 44px;
   border: 1px solid var(--zx-mobile-line);
   border-radius: var(--zx-radius-sm);
@@ -1744,13 +1795,10 @@ body:has(.assistant-corner-layer:not([hidden]))
 .zenix-mobile .page-space:has(.mobile-space-presentation-stage) .mobile-space-presentation-shell {
   bottom: calc(
     var(--zx-mobile-dock-top) + var(--space-dock-height, 0px) +
-    var(--space-pagination-height, 0px) + 6px
+    6px
   );
 }
 
-.zenix-mobile .page-space:has(.mobile-space-presentation-stage) .space-more {
-  bottom: calc(var(--zx-mobile-dock-top) + var(--space-dock-height, 0px) + 12px);
-}
 
 .zenix-mobile .mobile-content[data-page="space"] .empty {
   bottom: calc(var(--zx-mobile-dock-top) + 20px);
@@ -1915,9 +1963,8 @@ html[data-ui-motion="reduced"] .zenix-mobile *::after {
 .zenix-mobile.page-space:has(.mobile-mini) .mobile-space{bottom:calc(var(--zx-mobile-mini-bottom) + 62px)}
 .zenix-mobile .space-sticker.is-expanded .space-song,.zenix-mobile .space-sticker.is-expanded:has(.track-versions-trigger) .space-song{top:62px;bottom:auto;max-height:48px;transform:none;overflow:hidden;left:8px;right:8px}
 .zenix-mobile .space-sticker.is-expanded .space-song strong{font-size:15px;-webkit-line-clamp:1}
-.zenix-mobile .space-sticker.is-expanded .sticker-toolbar{flex-wrap:wrap;gap:2px;left:3px;right:3px;bottom:3px;padding:2px}
-.zenix-mobile .space-sticker.is-expanded .sticker-toolbar .track-versions-trigger{flex-basis:100%;min-height:44px;padding:4px}
-.zenix-mobile .space-sticker.is-expanded .sticker-toolbar .track-actions{flex:1 1 auto}
+.zenix-mobile .space-sticker.is-expanded .sticker-toolbar{flex-wrap:wrap;gap:3px;left:3px;right:3px;bottom:3px;padding:3px}
+.zenix-mobile .space-sticker.is-expanded .sticker-toolbar .track-versions-trigger{min-height:36px;padding:5px 9px}
 .zenix-mobile .focused-lyrics{top:112px;bottom:100px}
 }
 @media(max-height:520px){.zenix-mobile .full-song>.mobile-art{display:none}.zenix-mobile .mobile-full-player .full-song{max-height:48px}.zenix-mobile .mobile-full-player>header{min-height:44px}.zenix-mobile .mobile-full-player .full-controls{flex-shrink:0}.zenix-mobile .mobile-full-player .transport .primary-play{width:48px;height:48px;min-width:48px;min-height:48px}}

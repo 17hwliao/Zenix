@@ -1,7 +1,8 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, animate, motion, useMotionValue, useMotionValueEvent, useReducedMotion } from 'framer-motion';
-import { Crosshair, Maximize2, Pause, Play } from 'lucide-react';
+import { Maximize2, Pause, Play } from 'lucide-react';
 import TrackVersions from '../ui/TrackVersions';
+import PlaybackQuickControl, { type PracticeState } from '../ui/PlaybackQuickPanel';
 import { containsTrack } from '../core/searchGroups';
 import type { SourceDiagnosticsState } from '../core/types';
 import { command } from './native';
@@ -15,7 +16,7 @@ import { isNativeMobile, readLyrics, type MobileSnapshot } from './native';
 import { useSongGesture } from './useSongGesture';
 import { projectStickerLayout, type StickerGeometry } from './stickerMotion';
 import { StickerCameraGesture } from './stickerCamera';
-import { useMobilePlaybackProgress } from './playbackProgress';
+import { readMobilePlaybackProgress, useMobilePlaybackProgress } from './playbackProgress';
 import {useSpaceSettings,writeSpace,rules,type SpaceBookmark} from '../features/space/state';
 import '../features/space/space.css';
 import {useSpacePresentation} from '../features/space/presentation';
@@ -34,7 +35,9 @@ function mobileLayout(count: number, selected: number, slots: ReturnType<typeof 
   }
   return layout;
 }
-export default memo(function StickerSpace({ assistantView, songs:providedSongs, state, label, play, full, actions, focusRequest, seek, longPress, suspended = false }: {
+export default memo(function StickerSpace({ hasMore, onLoadMore, assistantView, songs:providedSongs, state, label, play, full, actions, focusRequest, seek, longPress, suspended = false, onOpenQueue, act }: {
+  hasMore: boolean;
+  onLoadMore: () => void;
   assistantView?:{zone?:string;revision:number};
   songs: Track[]; state: MobileSnapshot; label: string; play: (song: Track) => void;
   full: () => void; actions: (song: Track) => ReactNode;
@@ -42,6 +45,8 @@ export default memo(function StickerSpace({ assistantView, songs:providedSongs, 
   focusRequest: number;
   longPress?: (song:Track)=>void;
   suspended?: boolean;
+  onOpenQueue?: () => void;
+  act?: <T = unknown>(action: string, payload?: Record<string, unknown>) => Promise<T | undefined>;
 }) {
   const zoneDrag=useRef<{id:string;pointer:number}|undefined>(undefined);
   const presentation=useSpacePresentation();
@@ -88,11 +93,6 @@ export default memo(function StickerSpace({ assistantView, songs:providedSongs, 
   const [chosenVariants, setChosenVariants] = useState<Record<string, string>>({});
   const signature = useMemo(() => songs.map(song => song.id).join('|'), [songs]), player = state.playback;
   const previousLayout = useRef({ ids: [] as string[], focusRequest: -1, width: 0, height: 0 });
-  const [captionVisible, setCaptionVisible] = useState(true);
-  const captionTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  function showCaption() { clearTimeout(captionTimer.current); setCaptionVisible(true); }
-  function hideCaptionLater() { clearTimeout(captionTimer.current); captionTimer.current = setTimeout(() => setCaptionVisible(false), 3000); }
-  useEffect(() => { showCaption(); hideCaptionLater(); return () => clearTimeout(captionTimer.current); }, [player.track?.id, label]);
   const slots = useMemo(() => stickerSlotsForCount(songs.length), [songs.length]);
   // A focused poster expands inside the mosaic, as on PC. This is independent
   // of playback and of the explicit button that opens the full-screen player.
@@ -129,11 +129,14 @@ export default memo(function StickerSpace({ assistantView, songs:providedSongs, 
     layoutGeometry.current=geometry;
   },[geometry,suspended,reduced,settings.motion,showStickers]);
   const bounds = rects.length ? { left: Math.min(...rects.map(rect => rect.x)) * pitch, top: Math.min(...rects.map(rect => rect.y)) * pitch, right: Math.max(...rects.map(rect => rect.x + rect.columns)) * pitch, bottom: Math.max(...rects.map(rect => rect.y + rect.rows)) * pitch } : { left: 0, top: 0, right: 0, bottom: 0 };
+  // Failed first pages have no poster to anchor the retry action.
+  const gridBottom = rects.length ? bounds.bottom : size.height / 2 - 40;
+  // Leave room to pan past the island controls, including at minimum zoom.
+  if (hasMore) bounds.bottom += 18 + 44 + 168;
   function stop() { flightGeneration.current++; animations.current.forEach(animation => animation.stop()); if(cameraFlight.current){cameraFlight.current=false;setCamera(cameraValue());} }
   function cancelGesture(){zoneDrag.current=undefined;dragged.current=false;gestureActive.current=false;const ids=gesture.current.ids();gesture.current.cancel();for(const id of ids)if(viewport.current?.hasPointerCapture(id))viewport.current.releasePointerCapture(id);setMoving(false);}
   useEffect(() => {
-    if(suspended){gestureActive.current=false;stop();cancelGesture();clearTimeout(cameraTimer.current);cameraTimer.current=undefined;clearTimeout(captionTimer.current);}
-    else {showCaption();hideCaptionLater();}
+    if(suspended){gestureActive.current=false;stop();cancelGesture();clearTimeout(cameraTimer.current);cameraTimer.current=undefined;}
   }, [suspended]);
   useEffect(()=>{
     stop();cancelGesture();clearTimeout(cameraTimer.current);cameraTimer.current=undefined;setZoneEditing(false);
@@ -200,6 +203,50 @@ export default memo(function StickerSpace({ assistantView, songs:providedSongs, 
     const current=choice.id===player.track?.id||Boolean(player.track&&containsTrack(song,player.track.id))&&!chosenVariants[song.id];
     play(current?player.track||choice:choice);
   };
+  const fallbackPracticeRef = useRef<PracticeState>({ loop: null, rate: 1 });
+  const readMobilePractice = useCallback(async (): Promise<PracticeState> => {
+    try {
+      const value = await command<PracticeState>('playbackFeature', { operation: 'state' });
+      if (value && typeof value === 'object') {
+        const next = { loop: value.loop ?? null, rate: value.rate || 1 };
+        fallbackPracticeRef.current = next;
+        return next;
+      }
+    } catch { /* fall back to local preview state */ }
+    return fallbackPracticeRef.current;
+  }, []);
+  const applyMobilePractice = useCallback(async (args: { enabled?: boolean; start?: number; end?: number; rate?: number }): Promise<PracticeState> => {
+    const current = state.playback.track;
+    const expected = current ? {
+      id: current.id,
+      remoteId: current.remoteId,
+      replacementPlayback: current.replacementPlayback,
+      playbackProviderId: current.playbackProviderId,
+    } : undefined;
+    try {
+      const value = await command<PracticeState>('playbackFeature', {
+        operation: 'practice',
+        ...args,
+        ...(args.enabled && expected ? { expected } : {}),
+      });
+      if (value && typeof value === 'object') {
+        const next = { loop: value.loop ?? null, rate: value.rate || 1 };
+        fallbackPracticeRef.current = next;
+        return next;
+      }
+    } catch (reason) {
+      if (isNativeMobile) throw reason;
+    }
+    const prev = fallbackPracticeRef.current;
+    const next: PracticeState = {
+      loop: args.enabled === false ? null : args.enabled && current
+        ? { trackId: current.id, start: args.start ?? 0, end: args.end ?? 10 }
+        : prev.loop,
+      rate: args.rate ?? prev.rate,
+    };
+    fallbackPracticeRef.current = next;
+    return next;
+  }, [state.playback.track]);
   const presentationProps={
     tracks:songs,selectedId:songs[selected]?.id,currentId:songs.find(song=>containsTrack(song,player.track?.id))?.id,
     playing:player.playWhenReady??player.playing,compact:true,cardScale:presentation.cardScale,motionLevel:settings.motion,
@@ -210,20 +257,20 @@ export default memo(function StickerSpace({ assistantView, songs:providedSongs, 
       {songs[selected]?.id===song.id&&<TrackVersions track={song} selected={displayedChoice(song)} sources={state.sources} select={candidate=>setChosenVariants(previous=>({...previous,[song.id]:candidate.id}))} load={loadSourceDiagnostics}/>}
     </>,
   };
-  return <><section className={`mobile-space ${moving ? 'is-panning' : ''} ${suspended ? 'is-suspended' : ''}`} aria-hidden={suspended} onPointerDownCapture={showCaption} onPointerUpCapture={hideCaptionLater} onPointerCancelCapture={hideCaptionLater}>
-    <div className={`space-caption glass ${captionVisible ? "is-visible" : "is-hidden"}`} aria-hidden={!captionVisible}><span>{player.track ? `${player.playing ? "正在播放" : "已暂停"} · ${player.track.title}` : label}</span><button tabIndex={captionVisible ? 0 : -1} aria-label="聚焦当前歌曲" onClick={() => { const index = songs.findIndex(song => song.id === player.track?.id); if(showStickers)focus(index >= 0 ? index : selected);else if(index>=0){if(index!==selected)presentationFocus.current=songs[index].id;setSelected(index);} }}><Crosshair /></button></div>
+  return <><section className={`mobile-space ${moving ? 'is-panning' : ''} ${suspended ? 'is-suspended' : ''}`} aria-hidden={suspended}>
     <div className="mobile-space-presentation-shell"><div className="mobile-space-presentation-toolbar">{presentation.error&&<div className="space-presentation-error" role="alert"><span>{presentation.error}</span><button aria-label="关闭展示偏好错误" onClick={presentation.dismissError}>×</button></div>}
     {(settings.zones.length>0||restored)&&<nav className="zenix-space-zones" aria-label="音乐空间分区"><button aria-pressed={!activeZone} onClick={()=>setZone('')}>全部歌曲</button>{settings.zones.map(item=><button key={item.id} data-space-zone={item.id} aria-pressed={zone===item.id} onClick={()=>setZone(item.id)}>{item.name}</button>)}{showStickers&&<button aria-pressed={zoneEditing} onClick={()=>setZoneEditing(value=>!value)}>{zoneEditing?'完成整理':'拖动贴纸归类'}</button>}{restored&&<button onClick={()=>{setRestored(undefined);setZone('');}}>返回原空间</button>}</nav>}
-    </div>{!showStickers&&!suspended&&<div className="mobile-space-presentation-stage"><SimpleSongList {...presentationProps}/></div>}</div>
+    </div>{!showStickers&&!suspended&&<div className="mobile-space-presentation-stage"><SimpleSongList {...presentationProps}/>
+      {hasMore && <button type="button" className="load-more space-more" onClick={onLoadMore}>{songs.length ? '加载更多歌曲' : '重试加载歌曲'}</button>}</div>}</div>
     {zoneEditing&&showStickers&&<p className="zenix-space-empty">将贴纸拖到上方分区按钮，松开即可归类。</p>}
     {!songs.length&&showStickers&&<p className="zenix-space-empty">分区内没有当前空间中的歌曲，可以从工作台加入聚焦歌曲。</p>}
     <div ref={viewport} className="space-viewport" aria-hidden={!showStickers} style={{visibility:showStickers?undefined:'hidden',pointerEvents:showStickers?undefined:'none'}} onPointerDownCapture={event => {
-      if(!showStickers)return;
+      if(!showStickers || !songs.length)return;
       if(zoneEditing){const sticker=(event.target as Element).closest<HTMLElement>('[data-song-id]');if(sticker?.dataset.songId){zoneDrag.current={id:sticker.dataset.songId,pointer:event.pointerId};dragged.current=true;event.currentTarget.setPointerCapture(event.pointerId);event.preventDefault();}return;}
       if(suspended||event.button!==0)return;
       if(!gesture.current.count){
         dragged.current=false;
-        if((event.target as Element).closest('.sticker-corner-actions,.sticker-play-fab,.sticker-toolbar,input,.focused-lyrics')){
+        if((event.target as Element).closest('.sticker-corner-actions,.sticker-play-fab,.sticker-toolbar,input,.focused-lyrics,.space-more')){
           if((event.target as Element).closest('.sticker-corner-actions,.sticker-play-fab'))stop();
           return;
         }
@@ -245,7 +292,7 @@ export default memo(function StickerSpace({ assistantView, songs:providedSongs, 
       // the viewport takes over is a handoff, not cancellation of the camera.
       if(event.target===event.currentTarget&&gesture.current.has(event.pointerId)&&!event.currentTarget.hasPointerCapture(event.pointerId))cancelGesture();
     }} onClickCapture={event=>{if(dragged.current&&event.detail!==0){dragged.current=false;event.preventDefault();event.stopPropagation();}}}>
-      <motion.div className="space-plane" style={{ x, y, scale,transformOrigin:'0 0' }}>{showStickers&&visibleIndexes.map(index => {
+      <motion.div className="space-plane" style={{ x: rects.length ? x : 0, y: rects.length ? y : 0, scale: rects.length ? scale : 1, width: rects.length ? bounds.left + bounds.right : size.width, transformOrigin:'0 0' }}>{showStickers&&visibleIndexes.map(index => {
         const song=songs[index],choice=displayedChoice(song);
         const rect = rects[index], current = index === currentTrackIndex, focused = index === selected;
         const choiceCurrent = choice.id === player.track?.id || current && !chosenVariants[song.id];
@@ -258,11 +305,37 @@ export default memo(function StickerSpace({ assistantView, songs:providedSongs, 
           </div>}
           <AnimatePresence initial={false}>{focused && <motion.div className="sticker-toolbar" initial={{ opacity: 0, y: reduced ? 0 : 11 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: reduced ? 0 : 4 }} transition={{ duration: reduced ? 0 : .3, delay: focused && !reduced ? .19 : 0 }}>
             {actions(choice)}
-            <TrackVersions track={song} selected={choice} sources={state.sources} select={candidate=>setChosenVariants(previous=>({...previous,[song.id]:candidate.id}))} load={loadSourceDiagnostics}/>
+            <div className="sticker-toolbar-right">
+              <PlaybackQuickControl
+                mobile
+                compact
+                currentTrack={player.track}
+                position={player.position}
+                duration={player.duration}
+                queueCount={player.queue.length}
+                shuffle={player.shuffle}
+                repeat={player.repeat}
+                volume={player.volume}
+                onOpenQueue={() => onOpenQueue?.()}
+                onSetShuffle={next => { void (act ? act('mode', { shuffle: next }) : command('mode', { shuffle: next }).catch(() => {})); }}
+                onSetRepeat={next => { void (act ? act('mode', { repeat: next }) : command('mode', { repeat: next }).catch(() => {})); }}
+                onVolumeChange={value => { void (act ? act('volume', { value }) : command('volume', { value }).catch(() => {})); }}
+                readPractice={readMobilePractice}
+                applyPractice={applyMobilePractice}
+                getLivePosition={() => {
+                  const live = readMobilePlaybackProgress();
+                  return live.trackId === player.track?.id ? live.position : player.position;
+                }}
+              />
+              <TrackVersions track={song} selected={choice} sources={state.sources} select={candidate=>setChosenVariants(previous=>({...previous,[song.id]:candidate.id}))} load={loadSourceDiagnostics}/>
+            </div>
           </motion.div>}</AnimatePresence>
 
         </MosaicSticker>;
-      })}</motion.div>
+      })}
+        {showStickers && hasMore && <button type="button" className="load-more space-more space-more--inline"
+          style={{top: gridBottom + 18}} onClick={onLoadMore}>{songs.length ? '加载更多歌曲' : '重试加载歌曲'}</button>}
+      </motion.div>
     </div>
   </section><SpaceDisplayOnboarding open={presentation.needsOnboarding&&!suspended} error={presentation.error} onChoose={mode=>presentation.change({mode})}/></>;
 }, (previous,next) => Boolean(previous.suspended && next.suspended));

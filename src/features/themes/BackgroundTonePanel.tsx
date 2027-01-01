@@ -10,6 +10,7 @@ import {
 type Props = {
   background: BackgroundMedia;
   onPickBackground: () => void;
+  onEditBackgroundCrop?: () => void;
   onClearBackground: () => void;
   busy?: boolean;
 };
@@ -29,6 +30,7 @@ const CLARITIES: Array<{ id: BackgroundClarity; label: string; desc: string }> =
 export default function BackgroundTonePanel({
   background,
   onPickBackground,
+  onEditBackgroundCrop,
   onClearBackground,
   busy = false,
 }: Props) {
@@ -49,6 +51,7 @@ export default function BackgroundTonePanel({
           <ImagePlus size={16} />
           {background ? '更换背景图片' : '选择背景图片'}
         </button>
+        {background && onEditBackgroundCrop && <button type="button" disabled={busy} onClick={onEditBackgroundCrop}>调整画面构图</button>}
         {background && (
           <button type="button" disabled={busy} onClick={onClearBackground}>
             恢复默认背景

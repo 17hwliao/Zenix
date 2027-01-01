@@ -1,5 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { version as appVersion, zenixBuild } from '../../package.json';
+import {
+  resolveBootConsolePalette,
+  useBackgroundTone,
+  type BootConsolePalette,
+} from '../features/themes/backgroundTone';
 import './ZenixIntro.css';
 
 export type BootStage = {
@@ -45,11 +50,19 @@ const DEFAULT_STAGES: BootStage[] = [
   { id: 'workspace', label: 'sticker space & session restore', done: true },
 ];
 
-function buildBootScript(platform: 'desktop' | 'mobile'): ScriptLine[] {
+function buildBootScript(platform: 'desktop' | 'mobile', palette: BootConsolePalette): ScriptLine[] {
   const isMobile = platform === 'mobile';
   const dpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1).toFixed(2) : '1.00';
   const vp = typeof window !== 'undefined' ? `${window.innerWidth}x${window.innerHeight}` : '1280x800';
   const runtimeLabel = isMobile ? 'capacitor-android-webview / media3' : 'electron-chromium / wasapi-audio';
+  const themeLine =
+    palette.source === 'auto'
+      ? `├─ theme: adaptive background-tone tokens (#05070c / ${palette.hex} · auto)`
+      : palette.source === 'custom'
+        ? `├─ theme: custom accent tokens (#05070c / ${palette.hex} · custom)`
+        : palette.source === 'mono'
+          ? `├─ theme: monochrome tokens (#05070c / ${palette.hex} · mono)`
+          : `├─ theme: loading neon-noir tokens (#05070c / ${palette.hex})`;
 
   return [
     { delayMs: 40, tag: '[KERN]', message: `Initializing Zenix audio-core v${appVersion} (build r${zenixBuild})`, kind: 'kern' },
@@ -57,7 +70,7 @@ function buildBootScript(platform: 'desktop' | 'mobile'): ScriptLine[] {
 
     { delayMs: 155, tag: '', message: ':: [1/4] runtime & display probe', kind: 'section' },
     { delayMs: 205, tag: '[INFO]', message: '├─ display: calibrating viewport geometry & safe-area bounds', kind: 'tree' },
-    { delayMs: 255, tag: '[INFO]', message: '├─ theme: loading neon-noir tokens (#05070c / #e63946)', kind: 'tree' },
+    { delayMs: 255, tag: '[INFO]', message: themeLine, kind: 'tree' },
     { delayMs: 305, tag: '[INFO]', message: '├─ keymap: binding transport, search & quick-action shortcuts', kind: 'tree' },
     { delayMs: 355, tag: '[ OK ]', message: '└─ display & input subsystems online', kind: 'ok' },
 
@@ -100,7 +113,16 @@ export default function ZenixIntro({
   const effectivePlatform: 'desktop' | 'mobile' = platform
     || (typeof window !== 'undefined' && !window.yzqxy && window.innerWidth <= 900 ? 'mobile' : 'desktop');
   const effectiveStages = stages && stages.length ? stages : DEFAULT_STAGES;
-  const scriptLines = useMemo(() => buildBootScript(effectivePlatform), [effectivePlatform]);
+  const { settings: toneSettings, extractedColor } = useBackgroundTone();
+  const bootPalette = useMemo(
+    () => resolveBootConsolePalette(toneSettings, extractedColor),
+    [toneSettings, extractedColor],
+  );
+  const initialPaletteRef = useRef(bootPalette);
+  const scriptLines = useMemo(
+    () => buildBootScript(effectivePlatform, initialPaletteRef.current),
+    [effectivePlatform],
+  );
 
   const [leaving, setLeaving] = useState(false);
   const [typedLength, setTypedLength] = useState(0);
@@ -318,6 +340,8 @@ export default function ZenixIntro({
   return (
     <div
       className={`zenix-intro${leaving ? ' is-leaving' : ''}`}
+      data-boot-tone={bootPalette.source}
+      style={bootPalette.vars as CSSProperties}
       role="status"
       aria-label="Zenix 正在启动"
       onClick={handleSkip}

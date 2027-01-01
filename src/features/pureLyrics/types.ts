@@ -30,6 +30,7 @@ export type RhythmChart = {
   sections?: RhythmSection[]; speedCurve?: Array<{timeMs: number; multiplier: number}>;
 };
 export type PureLyricsPrefs = {
+  mobileFullLyricsLayout: 'swipe' | 'inline';
   fxMode: PureLyricsFxId;
   difficulty: RhythmDifficulty;
   keys: Record<RhythmDifficulty, string[]>;

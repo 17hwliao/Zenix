@@ -82,6 +82,11 @@ app.whenReady().then(async () => {
     assert(event.sender === host.webContents);
     return model.invoke(args);
   });
+  // Chat suggestions now use actual user history instead of a fixed example.
+  ipcMain.handle('personal:load', () => ({
+    liked: [], favorites: [], playlists: [],
+    history: [{track: {id:'fixture-butterfly',source:'local',title:'Butter-Fly',artist:'和田光司',duration:240}}],
+  }));
   ipcMain.handle('companion:invoke', (_event, args) => {
     operations.push(args);
     if (args.action === 'timerSet') return {minutes: args.minutes};
@@ -107,10 +112,11 @@ app.whenReady().then(async () => {
     const parts=rig.manifest.parts.length;rig.dispose();canvas.remove();
     return {motions:frames.length,variants:new Set(frames).size,expressions:window.ZenixZenbot.expressions.length,parts};
   })()`);
-  assert.deepEqual({motions: visuals.motions, expressions: visuals.expressions, parts: visuals.parts}, {motions: 15, expressions: 19, parts: 19});
+  assert.deepEqual({motions: visuals.motions, expressions: visuals.expressions, parts: visuals.parts}, {motions: 17, expressions: 19, parts: 19});
   assert(visuals.variants >= 12, 'motion transforms change rendered pixels: ' + JSON.stringify(visuals));
   await wait(host, '!!document.querySelector(".zenix-chat-input textarea")');
   await wait(host, 'document.querySelector(".zenix-chat-welcome-portrait canvas")?.dataset.renderer==="rig"');
+  await wait(host, 'document.querySelector(".zenix-chat-suggestions button")?.textContent.includes("Butter-Fly")');
   await evaluate(host, `document.querySelector('.zenix-chat-suggestions button').click()`);
   await wait(host, 'window.zenbotTest.session.getSnapshot().chat.draft.text.includes("Butter-Fly")');
   assert.equal(requests, 0, 'suggestion fills a draft without a model call or music action');

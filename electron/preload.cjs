@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('yzqxy', {
     cancel:id=>ipcRenderer.invoke('karaoke:lyrics-cancel',id)},
   assistantModel: { invoke: args => ipcRenderer.invoke('assistant-model:invoke', args), onDelta: callback => subscribe('assistant-model:delta', callback) },
   desktop: { invoke: args => ipcRenderer.invoke('desktop:invoke', args), onCommand: callback => subscribe('desktop:command', callback) },
+  clipboard: { readText: () => ipcRenderer.invoke('clipboard:read'), writeText: text => ipcRenderer.invoke('clipboard:write', text) },
   companion: { invoke: args => ipcRenderer.invoke('companion:invoke', args), onVoice: callback => subscribe('assistant:utterance', callback), onVoiceStart: callback => subscribe('assistant:voice-start', callback) },
   updates: { invoke: (args) => ipcRenderer.invoke('updates:invoke', args) },
   desktopLyrics: {

@@ -1,5 +1,5 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { mergeSearchGroups } from '../core/searchGroups';
+import { mergeSearchGroups, normalizeSearchText, rankSearchGroups } from '../core/searchGroups';
 import type { InstalledSource } from '../core/types';
 import type { TrackView } from './types';
 import { sourceRequest } from '../core/sourceDeadline';
@@ -70,16 +70,17 @@ export function useMusicSearch(query: string, active: boolean, localTracks: Trac
   }, [active, sourcesLoaded, requestKey]);
 
   const hasKeyword = keyword.length > 0;
-  const localIndex = useMemo(() => hasKeyword ? localTracks.map(track => ({ track, text: `${track.title} ${track.artist} ${track.album ?? ''}`.toLocaleLowerCase() })) : [], [localTracks, hasKeyword]);
+  const localIndex = useMemo(() => hasKeyword ? localTracks.map(track => ({ track, text: normalizeSearchText([track.title, track.artist, track.album].join(' ')) })) : [], [localTracks, hasKeyword]);
   const localResults = useMemo(() => {
     if (!keyword) return [];
-    const query = keyword.toLocaleLowerCase();
+    const query = normalizeSearchText(keyword);
+    if (!query) return [];
+    const terms = query.split(' ');
     const matches: TrackView[] = [];
     for (const item of localIndex) {
-      if (item.text.includes(query)) matches.push(item.track);
-      if (matches.length === 50) break;
+      if (terms.every(term => item.text.includes(term))) matches.push(item.track);
     }
-    return matches;
+    return rankSearchGroups(matches, keyword).slice(0, 50);
   }, [localIndex, keyword]);
   const selectedSources = enabled.filter(source => selected === 'all' || selected === source.id);
   const groups = useRef<{key:string;tracks:TrackView[]}>({key:'',tracks:[]});
@@ -89,7 +90,7 @@ export function useMusicSearch(query: string, active: boolean, localTracks: Trac
     const candidates = selected === 'all' || selected === 'local' ? [...sourceTracks, ...localResults] : sourceTracks;
     const key = `${requestKey}\0${keyword}\0${selected}`;
     const previous = groups.current.key === key ? groups.current.tracks : [];
-    groups.current = {key, tracks: mergeSearchGroups(previous, candidates)};
+    groups.current = {key, tracks: mergeSearchGroups(previous, candidates, keyword)};
     return groups.current.tracks;
   }, [keyword, selected, currentResults, enabled, results, localResults]);
   const playableTracks = useMemo(() => visibleTracks.filter(track => track.source !== 'custom' || (track.searchAlternatives || [track]).some(candidate => enabled.some(source => source.id === candidate.providerId && source.manifest.capabilities.includes('resolvePlayback')))), [enabled, visibleTracks]);

@@ -8,7 +8,7 @@
   color: rgba(255, 255, 255, .92);
   background: rgba(5, 5, 8, .67);
   backdrop-filter: blur(22px);
-  font-family: Inter, 'Segoe UI', 'Noto Sans SC', sans-serif;
+  font-family: var(--zx-font-sans, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
 }
 
 .yz-pl-dialog {

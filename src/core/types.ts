@@ -231,6 +231,7 @@ export interface DesktopBridge {
     respond(value: {id: string; value?: unknown; error?: string}): void;
   };
   desktop: {invoke<T=unknown>(args:Record<string,unknown>):Promise<T>;onCommand(callback:(request:{action:string;value?:number})=>void):()=>void;};
+  clipboard?: { readText(): Promise<string>; writeText(text: string): Promise<boolean>; };
   companion?: { invoke(args: Record<string, unknown>): Promise<unknown>; onVoiceStart?(callback:()=>void):()=>void; onVoice?(callback:(value:{transcript:string;confidence?:number})=>void):()=>void };
   updates: { invoke(args: import('./updates').UpdateRequest): Promise<import('./updates').UpdateState | string> };
   cache: {

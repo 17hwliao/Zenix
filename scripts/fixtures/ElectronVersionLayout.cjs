@@ -1,3 +1,4 @@
+const captureOffscreen = require('./captureOffscreen.cjs');
 const {app, BrowserWindow} = require('electron');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -70,13 +71,14 @@ app.whenReady().then(async () => {
     await sleep(850);
     await wait(`!!document.querySelector(${JSON.stringify(mode === 'mobile' ? '.space-sticker.is-expanded .track-versions-trigger' : '.yz-sticker.is-expanded .track-versions-trigger')})`);
     const layout = await measure();
+    if (mode === 'desktop') await require('./checkStickerControls.cjs')(evaluate, current);
     const failed = [];
     for (const key of ['textClipped','overlapsOther','overlapsTitle']) if (layout[key]) failed.push(key);
     for (const key of ['insideSticker','insideViewport','insideContainer','centerReachable']) if (!layout[key]) failed.push(key);
     assert.deepEqual(failed, [], `${mode} version controls at ${width}x${height} (${current ? 'current' : 'not-current'}): ${JSON.stringify(layout)}`);
     assert.equal(layout.text, '版本与来源 (4)');
     const shot = path.join(userData, `${mode}-version-controls-${width}x${height}-${current ? 'current' : 'not-current'}.png`);
-    await fs.writeFile(shot, (await window.webContents.capturePage(undefined, {stayHidden: true, stayAwake: true})).toPNG());
+    await fs.writeFile(shot, await captureOffscreen(window.webContents));
   };
 
   await window.loadURL(process.env.ZENIX_TEST_UI_URL);
@@ -89,7 +91,7 @@ app.whenReady().then(async () => {
     }
   } else {
     await wait('!!document.querySelector(".yz-sticker.is-expanded .track-versions-trigger")');
-    for (const [width, height] of [[526, 330], [760, 620], [320, 620]]) {
+    for (const [width, height] of [[526, 330], [760, 620], [320, 620], [360, 720], [390, 800], [430, 860], [1200, 800]]) {
       await checkCase(width, height, false);
       await checkCase(width, height, true);
     }

@@ -1,3 +1,4 @@
+import MobileLyricsLayout from './MobileLyricsLayout';
 import {useEffect,useRef,useState} from 'react';
 import {ArrowRight,Captions,Database,Disc3,FolderOpen,ImagePlus,Keyboard,Mic2,MonitorSmartphone,Search,Settings2,Sparkles,Swords,Trash2,Volume2,X} from 'lucide-react';
 import {version as appVersion} from '../../package.json';
@@ -38,7 +39,7 @@ type Entry = SearchableSetting & {
 
 const categoryIds = new Set<Category>(['playback','sources','space','assistant','devices','data']);
 const entries:readonly Entry[] = [
-  {title:'界面外观',category:'音乐空间',description:'调整明暗模式、五种外观风格、强调色与页面切换动效',keywords:'主题 外观 风格 颜色 明暗 强调色 动效 Neon Glass Paper Sharp 经典 霓虹 玻璃 纸质 锐利',key:'space',target:'application-style'},
+  {title:'界面外观',category:'音乐空间',description:'调整明暗模式、外观风格、字体风格、强调色与页面切换动效',keywords:'字体 字体风格 系统字体 自定义字体 霞鹜文楷 得意黑 站酷小薇 站酷快乐 思源黑体 思源宋体 楷体 仿宋 等宽 主题 外观 风格 颜色 明暗 强调色 动效 Neon Glass Paper Sharp 经典 霓虹 玻璃 纸质 锐利',key:'space',target:'application-style'},
   {title:'音乐源管理',category:'音乐源',description:'导入、分享和排列音乐源',keywords:'HTTP 网络 配置 平台 打包 来源',key:'sources',target:''},
   {title:'播放品质与缓存',category:'播放',description:'音质、完整缓存、容量及离线播放',keywords:'无损 flac 音质 自动 下载 清理 缓存',key:'playback',target:'cache'},
   {title:'均衡器与声音预设',category:'播放',description:'原声、人声、低音及自定义频段',keywords:'EQ 声音 音效',key:'playback',target:'eq',android:true},
@@ -63,6 +64,7 @@ const entries:readonly Entry[] = [
 ];
 
 type Props = {
+  onEditBackgroundCrop?: () => void;
   state:MobileSnapshot;
   category:string;
   setCategory:(value:string)=>void;
@@ -75,6 +77,7 @@ type Props = {
 };
 
 export default function MobileSettings({
+  onEditBackgroundCrop,
   state,
   category,
   setCategory,
@@ -95,6 +98,10 @@ export default function MobileSettings({
   const player = state.playback;
   const background = state.appearance?.background;
   const [lyric,changeLyric] = useLyricDisplay(player.track,profile.lyricSize || 26);
+  const [lyricSizeDraft,setLyricSizeDraft] = useState<number | null>(null);
+  const [overlaySizeDraft,setOverlaySizeDraft] = useState<number | null>(null);
+  const shownLyricSize = lyricSizeDraft ?? (profile.lyricSize || 26);
+  const shownOverlaySize = overlaySizeDraft ?? (state.overlay?.fontSize || 20);
   const [karaokeSettings,updateKaraokeSettings] = useAndroidKaraokeSettings();
   const karaokeModeMeta = androidKaraokeModeMeta(karaokeSettings.analysisMode);
 
@@ -225,17 +232,18 @@ export default function MobileSettings({
         </section>}
         <section className="settings-card" data-mobile-setting="pure-lyrics">
           <div className="mobile-setting-heading"><div><h3>纯歌词</h3><p>当前句与前后各两句；越远越小并降低透明度。</p></div><span>五句景深</span></div>
+          <MobileLyricsLayout/>
           <div className="mobile-setting-row"><div><strong>当前句</strong><small>居中滚动，切句时可中断上一段过渡。</small></div><Captions size={19}/></div>
         </section>
         <section className="settings-card" data-mobile-setting="lyric-display">
           <div className="mobile-setting-heading"><div><h3>歌词显示</h3><p>{player.track ? `当前歌曲：${player.track.title}` : '播放歌曲后可校正当前版本。'}</p></div><Captions size={19}/></div>
           {player.track && <LyricControls value={lyric} change={lyrics}/>}
-          <label>默认字体大小<input type="range" min={18} max={38} value={profile.lyricSize || 26} onChange={event => void act('profile',{...profile,lyricSize:+event.target.value})}/></label>
+          <label className="mobile-range-field"><span>默认字体大小 <output className="mobile-range-value">{shownLyricSize}px</output></span><TouchRangeSlider ariaLabel="默认字体大小" min={18} max={38} step={1} value={shownLyricSize} onPreview={setLyricSizeDraft} onCommit={size => { setLyricSizeDraft(null); if (player.track && lyric.customSize) changeLyric({fontSize:undefined}); void act('profile',{...profile,lyricSize:size}); }}/></label>
           <label>歌词颜色<input type="color" value={profile.lyricColor || '#c5e9ff'} onChange={event => void act('profile',{...profile,lyricColor:event.target.value})}/></label>
         </section>
         {supportsOverlay && <details className="mobile-settings-advanced" data-mobile-setting="overlay">
           <summary><span><strong>悬浮歌词</strong><small>在其他应用上方显示歌词</small></span><span>{state.overlay?.enabled ? '已开启' : '已关闭'}</span></summary>
-          <p>锁图标会随悬浮歌词一起移动；锁定后背景完全透明无黑底，白锁 2.5 秒后自动隐藏，轻触歌词可唤出白锁并点击解锁（也可在通知栏或此处解锁）。</p>
+          <p>锁定后背景完全透明，触摸穿透，不影响下方操作。白锁将在 2.5 秒后隐藏，可下拉通知栏或在此解锁、关闭歌词。</p>
           <div className="mobile-settings-actions">
             <button type="button" className="pill" onClick={async () => {
               if (!state.overlay?.enabled) await act('notifications');
@@ -243,7 +251,7 @@ export default function MobileSettings({
             }}><Captions/>{state.overlay?.enabled ? '关闭悬浮歌词' : state.overlay?.permitted ? '打开悬浮歌词' : '授权并打开悬浮歌词'}</button>
             {state.overlay?.enabled && <button type="button" className="pill" onClick={() => void act('overlayConfigure',{locked:!state.overlay?.locked})}>{state.overlay?.locked ? '解锁悬浮歌词' : '锁定悬浮歌词'}</button>}
           </div>
-          <label>字号<input aria-label="悬浮歌词字号" type="range" min={14} max={30} value={state.overlay?.fontSize || 20} onChange={event => void act('overlayConfigure',{fontSize:+event.target.value})}/></label>
+          <label className="mobile-range-field"><span>字号 <output className="mobile-range-value">{shownOverlaySize}px</output></span><TouchRangeSlider ariaLabel="悬浮歌词字号" min={14} max={30} step={1} value={shownOverlaySize} onPreview={setOverlaySizeDraft} onCommit={fontSize => { setOverlaySizeDraft(null); void act('overlayConfigure',{fontSize}); }}/></label>
           <label>颜色<input aria-label="悬浮歌词颜色" type="color" value={state.overlay?.color || '#c5e9ff'} onChange={event => void act('overlayConfigure',{color:event.target.value})}/></label>
           <div className="mobile-settings-field"><span>字体</span><GlassSelect label="悬浮歌词字体" value={state.overlay?.font || 'sans-serif-medium'} options={[{value:'sans-serif-medium',label:'无衬线'},{value:'serif',label:'衬线'},{value:'monospace',label:'等宽'}]} onChange={font => void act('overlayConfigure',{font})}/></div>
           <div className="mobile-settings-field"><span>方向</span><GlassSelect label="悬浮歌词方向" value={state.overlay?.vertical || state.overlay?.orientation === 'vertical' ? 'vertical' : 'horizontal'} options={[{value:'horizontal',label:'横排'},{value:'vertical',label:'竖排'}]} onChange={orientation => void act('overlayConfigure',{vertical:orientation === 'vertical',orientation})}/></div>
@@ -261,7 +269,7 @@ export default function MobileSettings({
 
       {activeCategory === 'space' && <>
         <MobileHomeLayoutCard/>
-        <BackgroundTonePanel
+        <BackgroundTonePanel onEditBackgroundCrop={onEditBackgroundCrop}
           background={background}
           onPickBackground={() => void act('pickBackground')}
           onClearBackground={() => void act('clearBackground')}
@@ -306,6 +314,95 @@ export default function MobileSettings({
       </>}
     </div>}
   </section>;
+}
+
+function TouchRangeSlider({
+  ariaLabel,
+  min,
+  max,
+  step = 1,
+  value,
+  onPreview,
+  onCommit,
+}: {
+  ariaLabel: string;
+  min: number;
+  max: number;
+  step?: number;
+  value: number;
+  onPreview: (next: number) => void;
+  onCommit: (next: number) => void;
+}) {
+  const dragging = useRef(false);
+  const latest = useRef(value);
+  const pointerId = useRef<number | null>(null);
+  latest.current = value;
+
+  const valueFromClientX = (input: HTMLInputElement, clientX: number) => {
+    const rect = input.getBoundingClientRect();
+    if (rect.width <= 0) return latest.current;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const snapped = Math.round((min + ratio * (max - min)) / step) * step;
+    return Math.max(min, Math.min(max, Number(snapped.toFixed(4))));
+  };
+
+  const finishDrag = (input: HTMLInputElement) => {
+    if (!dragging.current) return;
+    dragging.current = false;
+    if (pointerId.current !== null) {
+      try { input.releasePointerCapture(pointerId.current); } catch { /* ignore */ }
+      pointerId.current = null;
+    }
+    onCommit(latest.current);
+  };
+
+  return <input
+    aria-label={ariaLabel}
+    type="range"
+    className="mobile-touch-range"
+    min={min}
+    max={max}
+    step={step}
+    value={value}
+    onPointerDown={event => {
+      if (!event.isPrimary || event.button !== 0 || pointerId.current !== null) return;
+      dragging.current = true;
+      pointerId.current = event.pointerId;
+      event.stopPropagation();
+      try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+      const next = valueFromClientX(event.currentTarget, event.clientX);
+      latest.current = next;
+      onPreview(next);
+    }}
+    onPointerMove={event => {
+      if (!dragging.current || pointerId.current !== event.pointerId) return;
+      event.stopPropagation();
+      const next = valueFromClientX(event.currentTarget, event.clientX);
+      if (next !== latest.current) {
+        latest.current = next;
+        onPreview(next);
+      }
+    }}
+    onPointerUp={event => {
+      if (pointerId.current !== event.pointerId) return;
+      event.stopPropagation();
+      finishDrag(event.currentTarget);
+    }}
+    onPointerCancel={event => {
+      if (pointerId.current !== event.pointerId) return;
+      event.stopPropagation();
+      finishDrag(event.currentTarget);
+    }}
+    onLostPointerCapture={event => {
+      if (pointerId.current === event.pointerId) finishDrag(event.currentTarget);
+    }}
+    onChange={event => {
+      const next = +event.target.value;
+      latest.current = next;
+      if (dragging.current) onPreview(next);
+      else onCommit(next);
+    }}
+  />;
 }
 
 function MobileHomeLayoutCard() {

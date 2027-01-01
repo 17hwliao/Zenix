@@ -725,13 +725,12 @@ html:not([data-bento-style="sharp"]) .zenix-mobile .transport .primary-play {
 }
 
 html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .queue-open,
-html[data-bento-style]:not([data-bento-style="sharp"]) .zenix-mobile .floating-lyric-toggle,
-html:not([data-bento-style="sharp"]) .zenix-mobile .queue-open,
-html:not([data-bento-style="sharp"]) .zenix-mobile .floating-lyric-toggle {
+html:not([data-bento-style="sharp"]) .zenix-mobile .queue-open {
   border: 1px solid var(--craft-border) !important;
   border-radius: 999px !important;
   background: var(--craft-surface-2) !important;
-  box-shadow: none !important;
+  color: var(--zx-text) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
 }
 
 /* Sticker space cards & FABs follow monochrome / dynamic tone cleanly */
@@ -744,6 +743,18 @@ html:not([data-bento-style="sharp"]) .zenix-mobile .space-sticker.is-expanded .s
   border: 1px solid var(--craft-border);
   border-radius: 18px;
   background: rgba(14, 16, 22, 0.86);
+  padding: 4px;
+  gap: 5px;
+  color: #f6f7fc;
+}
+
+html[data-theme="light"]:not([data-bento-style="sharp"]) .zenix-mobile .space-sticker.is-expanded .sticker-toolbar button:not(.liked,.favorite,[aria-pressed="true"],.is-active) {
+  color: #f6f7fc;
+}
+
+html:not([data-bento-style="sharp"]) .zenix-mobile .space-sticker.is-expanded .sticker-toolbar .playback-quick-trigger,
+html:not([data-bento-style="sharp"]) .zenix-mobile .space-sticker.is-expanded .sticker-toolbar .track-versions-trigger {
+  border-radius: 13px;
 }
 
 html[data-bento-style][data-button-style]:not([data-bento-style="sharp"]) .zenix-mobile .space-sticker .sticker-play-fab,

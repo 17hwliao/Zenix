@@ -146,8 +146,70 @@ public class ZenixNativePlugin extends Plugin {
                 replacementTask=new java.util.concurrent.FutureTask<>(()->{try{java.util.function.BooleanSupplier cancel=()->Thread.currentThread().isInterrupted();result(call,action.equals("replacementEdit")?runtime.store.personal("batchPlaylist",args,cancel):runtime.sources.inspectReplacement(args,cancel,song->runtime.service!=null&&runtime.service.completeCachedForInspection(song)));runtime.emit();}catch(Exception error){call.reject(Json.message(error));}return null;});replacementWork.execute(replacementTask);
             }return;
         }
+        if(action.equals("clipboardRead")){
+            if(getActivity()==null){result(call,"");return;}
+            getActivity().runOnUiThread(()->{
+                try{
+                    android.content.ClipboardManager cm=(android.content.ClipboardManager)getContext().getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                    String text="";
+                    if(cm!=null&&cm.hasPrimaryClip()&&cm.getPrimaryClip()!=null&&cm.getPrimaryClip().getItemCount()>0){
+                        CharSequence raw=cm.getPrimaryClip().getItemAt(0).coerceToText(getContext());
+                        if(raw!=null)text=raw.toString();
+                    }
+                    if(text.length()>8192)text=text.substring(0,8192);
+                    result(call,text);
+                }catch(Exception error){call.reject("无法读取系统剪贴板");}
+            });
+            return;
+        }
+        if(action.equals("clipboardWrite")){
+            if(getActivity()==null){call.reject("界面未就绪");return;}
+            String text=args.optString("text","");
+            String bounded=text.length()>8192?text.substring(0,8192):text;
+            getActivity().runOnUiThread(()->{
+                try{
+                    android.content.ClipboardManager cm=(android.content.ClipboardManager)getContext().getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                    if(cm==null)throw new Exception("系统剪贴板不可用");
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Zenix",bounded));
+                    result(call,true);
+                }catch(Exception error){call.reject("无法写入系统剪贴板");}
+            });
+            return;
+        }
         if(action.equals("remote")){try{remoteWork.execute(()->{try{result(call,remoteClient.invoke(args));}catch(Exception error){call.reject(Json.message(error));}});}catch(java.util.concurrent.RejectedExecutionException error){call.reject("遥控正在处理请求，请稍后重试");}return;}
-        if(action.equals("collaboration")){try{remoteWork.execute(()->{try{JSONObject request=Json.copy(args);String operation=args.optString("action");Json.put(request,"operation",java.util.Set.of("connect","status","disconnect").contains(operation)?operation:"collaboration");result(call,remoteClient.invoke(request));}catch(Exception error){call.reject(Json.message(error));}});}catch(java.util.concurrent.RejectedExecutionException error){call.reject("连接正在处理请求，请稍后重试");}return;}
+        if(action.equals("collaboration")){try{remoteWork.execute(()->{try{
+            String operation=args.optString("action");
+            if(operation.equals("uploadWallpaper")){
+                JSONObject appearance=runtime.store.object("appearance");
+                JSONObject bg=appearance==null?null:appearance.optJSONObject("background");
+                if(bg==null||bg.optString("url").isEmpty())throw new IOException("本机尚未设置自定义壁纸");
+                File file=new File(bg.optString("url"));
+                if(!file.isFile())throw new IOException("本机壁纸文件不存在");
+                String kind=bg.optString("kind","image");
+                String name=bg.optString("name",kind.equals("video")?"同步视频壁纸.mp4":"同步图片壁纸.jpg");
+                String ext=detectWallpaperExt(file,kind,name);
+                result(call,remoteClient.uploadWallpaper(file,kind,name,ext));
+                return;
+            }
+            if(operation.equals("downloadWallpaper")){
+                String mediaId=args.optString("mediaId");
+                String kind=args.optString("kind","image");
+                if(!kind.equals("image")&&!kind.equals("video"))throw new IOException("壁纸类型无效");
+                String ext=args.optString("extension",kind.equals("video")?".mp4":".jpg").toLowerCase(java.util.Locale.ROOT);
+                if(!java.util.Set.of(".jpg",".jpeg",".png",".webp",".gif",".mp4",".m4v",".webm",".ogv").contains(ext))ext=kind.equals("video")?".mp4":".jpg";
+                String name=args.optString("name","同步壁纸"+ext);
+                if(name.length()>120)name=name.substring(0,120);
+                File directory=new File(getContext().getFilesDir(),"background");directory.mkdirs();
+                File file=new File(directory,"backdrop-"+System.currentTimeMillis()+ext);
+                remoteClient.downloadWallpaper(mediaId,file);
+                JSONObject background=Json.obj("kind",kind,"name",name,"url",file.getAbsolutePath());
+                runtime.companion.backup.replaceBackground(background,file);
+                runtime.emit();
+                result(call,background);
+                return;
+            }
+            JSONObject request=Json.copy(args);Json.put(request,"operation",java.util.Set.of("connect","status","disconnect").contains(operation)?operation:"collaboration");result(call,remoteClient.invoke(request));
+        }catch(Exception error){call.reject(Json.message(error));}});}catch(java.util.concurrent.RejectedExecutionException error){call.reject("连接正在处理请求，请稍后重试");}return;}
         if(action.equals("handoffPrepare")){runtime.main.post(()->{try{if(runtime.service==null)throw new Exception("播放器正在启动");runtime.service.prepareHandoff(args);result(call,true);}catch(Exception error){call.reject(Json.message(error));}});return;}
         if(action.equals("playbackFeature")){runtime.main.post(()->{try{PlaybackService player=runtime.service;if(player==null)throw new Exception("播放器正在启动，请稍后重试");result(call,player.playbackFeature(args));runtime.emit();}catch(Exception error){call.reject(Json.message(error));}});return;}
         if(action.equals("cacheClear")){runtime.main.post(()->{PlaybackService service=runtime.service;if(service==null||service.state().optBoolean("playWhenReady")){call.reject("请先暂停播放再清理缓存");return;}runtime.work.execute(()->{try{runtime.offlineTasks.pauseForCacheClear().get();runtime.main.post(()->{try{service.clearCache(error->{runtime.offlineTasks.endCacheClear();if(error!=null)call.reject(Json.message(error));else result(call,true);});}catch(Exception error){runtime.offlineTasks.endCacheClear();call.reject(Json.message(error));}});}catch(Exception error){runtime.offlineTasks.endCacheClear();call.reject(Json.message(error));}});});return;}
@@ -292,6 +354,26 @@ public class ZenixNativePlugin extends Plugin {
         }catch(Exception e){call.reject(Json.message(e));}});
     }
     private String displayName(Uri uri){try(Cursor cursor=getContext().getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(cursor!=null&&cursor.moveToFirst())return cursor.getString(0);}catch(Exception ignored){}return "用户文件";}
+    private String detectWallpaperExt(File file,String kind,String name){
+        String lowerName=name==null?"":name.toLowerCase(java.util.Locale.ROOT);
+        for(String candidate:kind.equals("video")?new String[]{".mp4",".m4v",".webm",".ogv"}:new String[]{".jpg",".jpeg",".png",".webp",".gif"}){
+            if(lowerName.endsWith(candidate))return candidate;
+        }
+        String lowerFile=file.getName().toLowerCase(java.util.Locale.ROOT);
+        for(String candidate:kind.equals("video")?new String[]{".mp4",".m4v",".webm",".ogv"}:new String[]{".jpg",".jpeg",".png",".webp",".gif"}){
+            if(lowerFile.endsWith(candidate))return candidate;
+        }
+        try(InputStream in=new FileInputStream(file)){
+            byte[] h=new byte[16];int n=in.read(h);
+            if(n>=8&&h[0]==(byte)0x89&&h[1]==0x50&&h[2]==0x4E&&h[3]==0x47)return ".png";
+            if(n>=3&&h[0]==(byte)0xFF&&h[1]==(byte)0xD8&&h[2]==(byte)0xFF)return ".jpg";
+            if(n>=6&&h[0]=='G'&&h[1]=='I'&&h[2]=='F'&&h[3]=='8')return ".gif";
+            if(n>=12&&h[0]=='R'&&h[1]=='I'&&h[2]=='F'&&h[3]=='F'&&h[8]=='W'&&h[9]=='E'&&h[10]=='B'&&h[11]=='P')return ".webp";
+            if(n>=4&&h[0]==0x1A&&h[1]==0x45&&h[2]==(byte)0xDF&&h[3]==(byte)0xA3)return ".webm";
+            if(n>=4&&h[0]=='O'&&h[1]=='g'&&h[2]=='g'&&h[3]=='S')return ".ogv";
+        }catch(Exception ignored){}
+        return kind.equals("video")?".mp4":".jpg";
+    }
 
     @ActivityCallback private void sourceBundleSaved(PluginCall call,ActivityResult returned) {
         if(call==null)return;Intent data=returned.getData();

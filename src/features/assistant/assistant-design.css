@@ -129,36 +129,42 @@ html[data-theme="light"] .zenix-assistant-panel :is(.zenix-figure-settings, .zen
 
 .zenix-figure-stage {
   position: relative;
-  min-height: 280px;
+  min-height: 292px;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding: 32px 12px 24px;
+  padding: 36px 14px 26px;
   overflow: hidden;
-  border: 1px solid var(--companion-line);
-  border-radius: 18px;
-  background: radial-gradient(ellipse at 50% 106%, color-mix(in srgb, var(--companion-accent) 22%, transparent), transparent 64%),
-    var(--companion-fill);
+  border: 2px solid color-mix(in srgb, var(--companion-ink) 70%, var(--companion-accent));
+  border-radius: 4px;
+  box-shadow: 5px 5px 0 rgba(7, 10, 18, 0.55);
+  background:
+    radial-gradient(color-mix(in srgb, var(--companion-ink) 14%, transparent) 1px, transparent 1.35px) 0 0 / 10px 10px,
+    radial-gradient(ellipse at 50% 106%, color-mix(in srgb, var(--companion-accent) 26%, transparent), transparent 64%),
+    color-mix(in srgb, rgb(var(--companion-surface)) 86%, transparent);
 }
 
 .zenix-figure-stage::before {
   content: "";
   position: absolute;
   inset: 0;
-  background-image: radial-gradient(color-mix(in srgb, var(--companion-ink) 12%, transparent) 0.7px, transparent 0.7px);
-  background-size: 18px 18px;
-  opacity: 0.45;
+  background: color-mix(in srgb, var(--companion-accent) 13%, transparent);
+  clip-path: polygon(0 66%, 72% 14%, 58% 40%, 100% 22%, 100% 48%, 26% 96%, 44% 66%, 0 98%);
+  opacity: 0.72;
   pointer-events: none;
 }
 
 .zenix-figure-stage-caption {
   position: absolute;
-  left: 14px;
+  left: 12px;
   top: 12px;
+  padding: 3px 11px;
+  clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+  background: var(--companion-ink);
+  color: var(--companion-on-ink);
   font-size: 11px;
-  font-weight: 550;
-  color: var(--companion-faint);
-  letter-spacing: 0.04em;
+  font-weight: 850;
+  letter-spacing: 0.08em;
 }
 
 .zenix-figure-preview {

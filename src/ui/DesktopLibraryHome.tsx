@@ -1,3 +1,4 @@
+import HomeGlassWidgets from '../features/homeWidgets/HomeGlassWidgets';
 import {RhythmMedalsShelf} from '../features/pureLyrics/RhythmMedalsShelf';
 import {ArrowRight, ChevronRight, Compass, Download, FolderOpen, Heart, History, Home, Layers, ListMusic, Mic2, MonitorSmartphone, Pause, Play, Plus, Search, Swords, Upload, Settings2, Sparkles} from 'lucide-react';
 import {recordFeatureUsage, useFeatureUsageOrder} from '../core/usageFrequency';
@@ -154,6 +155,7 @@ export default function DesktopLibraryHome(props: HomeProps) {
           <button type="button" className="zx-action" onClick={onOpenAssistant}><Sparkles size={15}/>让星音找歌</button>
         </div>
       </section>
+      <HomeGlassWidgets variant="desktop-home" personal={personal} currentTrack={currentTrack} tracks={localTracks} playing={playing} onTogglePlay={onTogglePlay} onPlay={song=>onPlay(song,[song])}/>
       <RhythmMedalsShelf variant="desktop-home" tracks={()=>[...localTracks,...history,...personal.liked,...personal.favorites,...personal.playlists.flatMap(list=>list.tracks)]} onPlay={song=>onPlay(song,[song])}/>
       <div className="zx-home-collections"><DesktopLibraryCollections {...props} actions={actions}/></div>
       <section className="bento-card card--ns zx-home-tools">

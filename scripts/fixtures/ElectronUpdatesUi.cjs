@@ -1,3 +1,4 @@
+const captureOffscreen = require('./captureOffscreen.cjs');
 const { app, BrowserWindow } = require('electron');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -32,6 +33,6 @@ app.whenReady().then(async () => {
     assert(rects[1].width > 80); assert(rects[0].left >= 0); assert(rects[3].right <= width);
   }
   window.setContentSize(390,780); await sleep(400);
-  await fs.writeFile(path.join(app.getPath('userData'),'mobile-search.png'), (await window.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG());
+  await fs.writeFile(path.join(app.getPath('userData'),'mobile-search.png'), await captureOffscreen(window.webContents));
   window.hide(); process.stdout.write('UPDATES_SEARCH_UI_PASS\n'); app.exit(0);
 }).catch(error => { console.error(error); app.exit(1); });

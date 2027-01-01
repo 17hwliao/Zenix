@@ -45,4 +45,9 @@
 .zenix-manager-picker-list strong{font-size:11px}
 .zenix-manager-picker-list small{margin-top:3px;color:#ffffff94;font-size:10px}
 .zenix-manager-picker-list>p{color:#ffffff9a;font-size:11px}
+.zenix-manager-track-actions{display:flex;align-items:center;flex:none;gap:4px;padding-right:4px}
+.zenix-manager-track-actions .zenix-manager-delete{display:grid;place-items:center;width:32px;height:32px;min-width:32px;min-height:32px;padding:0;border:0;border-radius:50%;background:transparent;color:rgba(255,255,255,.64);transition:background-color .16s ease,color .16s ease}
+.zenix-manager-track-actions .zenix-manager-delete:hover,.zenix-manager-track-actions .zenix-manager-delete:focus-visible{background:rgba(255,120,137,.16);color:#ff7889}
+html[data-theme="light"] .zenix-manager-track-actions .zenix-manager-delete{color:rgba(15,23,42,.56)}
+html[data-theme="light"] .zenix-manager-track-actions .zenix-manager-delete:hover{background:rgba(225,29,72,.1);color:#e11d48}
 @media(max-width:760px){.zenix-manager{grid-template-columns:170px minmax(0,1fr)}.zenix-manager aside{padding:32px 10px}.zenix-manager main{padding:36px 20px 20px}.zenix-manager-toolbar{margin-top:16px}.zenix-manager-toolbar button{flex:1}}

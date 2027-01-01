@@ -57,6 +57,9 @@ export interface ZenixShellProps {
   appearanceBackground?: AppearanceBackground | null;
   interactionLocked?: boolean;
   appearanceBusy?: boolean;
+  cropOpen?: boolean;
+  onCloseBackgroundCrop?: () => void;
+  onEditBackgroundCrop?: () => void;
   onChooseBackground?: () => void | Promise<void>;
   onClearBackground?: () => void | Promise<void>;
   tracks: TrackView[];
@@ -86,6 +89,7 @@ export interface ZenixShellProps {
   onToggleMute?: () => void;
   onToggleShuffle?: () => void;
   onCycleRepeat?: () => void;
+  onSetRepeat?: (repeat: RepeatMode) => void;
   onImportFolder: () => void | Promise<void>;
   onAddFiles?: () => void | Promise<void>;
   onImportPlaylist?: () => void | Promise<void>;

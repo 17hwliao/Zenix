@@ -11,7 +11,7 @@ export type SettingSearchEntry = {
 };
 
 export const settingEntries: readonly SettingSearchEntry[] = Object.freeze([
-  {title:'界面外观',category:'音乐空间',description:'调整明暗模式、五种外观风格、强调色与页面切换动效',tab:'space',target:'[data-setting="application-style"]',keywords:'主题 外观 风格 颜色 明暗 强调色 动效 Neon Glass Paper Sharp 经典 霓虹 玻璃 纸质 锐利'},
+  {title:'界面外观',category:'音乐空间',description:'调整明暗模式、外观风格、字体风格、强调色与页面切换动效',tab:'space',target:'[data-setting="application-style"]',keywords:'字体 字体风格 系统字体 自定义字体 霞鹜文楷 得意黑 站酷小薇 站酷快乐 思源黑体 思源宋体 楷体 仿宋 等宽 主题 外观 风格 颜色 明暗 强调色 动效 Neon Glass Paper Sharp 经典 霓虹 玻璃 纸质 锐利'},
   {title:'输出设备',category:'播放',description:'选择声卡、耳机或系统默认输出',tab:'playback',target:'.listening-output',keywords:'扬声器 蓝牙 HDMI 音频 声音 output'},
   {title:'均衡器与声音预设',category:'播放',description:'原声、人声、低音、流行及自定义频段',tab:'playback',target:'.listening-audio details',keywords:'EQ 音效 音质 高音 低音 频段'},
   {title:'睡眠定时器',category:'播放',description:'设置到时停止播放的任务',tab:'playback',target:'.yz-settings-quick-tools',keywords:'定时 关闭 倒计时'},

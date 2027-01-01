@@ -23,7 +23,7 @@
   color: var(--zk-text);
   color-scheme: dark;
   background: radial-gradient(circle at 12% 3%, rgba(230, 57, 70, .09), transparent 34rem), #03050a;
-  font-family: Inter, "Segoe UI", "Noto Sans SC", sans-serif;
+  font-family: var(--zx-font-sans, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
 }
 
 .karaoke-ui,
@@ -1333,7 +1333,7 @@
 
 .zenix-karaoke-result-summary > strong small {
   color: var(--zk-muted);
-  font: 600 10px/1.3 Inter, sans-serif;
+  font: 600 10px/1.3 var(--zx-font-sans, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
 }
 
 .zenix-karaoke-result-summary > span {

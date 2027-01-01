@@ -16,6 +16,8 @@ export type BackgroundMedia = {
 } | null | undefined;
 
 export const BACKGROUND_TONE_KEY = 'zenix.background-tone.v1';
+export const BACKGROUND_EXTRACTED_KEY = 'zenix.background-tone.extracted.v1';
+export const DEFAULT_BOOT_ACCENT = '#e63946';
 const EVENT_NAME = 'zenix:background-tone-changed';
 
 export const TONE_PRESETS = [
@@ -41,6 +43,111 @@ let cachedExtractedUrl = '';
 let cachedExtractedColor: string | null = null;
 let lastResolvedColor: string | null = null;
 const colorCache = new Map<string, string | null>();
+
+function readPersistedExtracted(): { key: string; color: string } | null {
+  try {
+    const raw = localStorage.getItem(BACKGROUND_EXTRACTED_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { key?: unknown; color?: unknown };
+    if (typeof parsed.color === 'string' && HEX_RE.test(parsed.color)) {
+      return { key: typeof parsed.key === 'string' ? parsed.key : '', color: parsed.color.toLowerCase() };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writePersistedExtracted(key: string, color: string | null) {
+  try {
+    if (color && HEX_RE.test(color)) {
+      localStorage.setItem(BACKGROUND_EXTRACTED_KEY, JSON.stringify({ key, color: color.toLowerCase() }));
+    } else {
+      localStorage.removeItem(BACKGROUND_EXTRACTED_KEY);
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+function hydrateExtractedCache() {
+  if (cachedExtractedColor || cachedExtractedUrl) return;
+  const saved = readPersistedExtracted();
+  if (saved) {
+    cachedExtractedUrl = saved.key;
+    cachedExtractedColor = saved.color;
+  }
+}
+
+export type BootConsolePalette = {
+  source: 'default' | 'auto' | 'custom' | 'mono';
+  hex: string;
+  brightHex: string;
+  vars: Record<string, string>;
+};
+
+export function resolveBootConsolePalette(
+  settings: BackgroundToneSettings,
+  extractedColor: string | null,
+): BootConsolePalette {
+  const buildVars = (
+    source: BootConsolePalette['source'],
+    accentHex: string,
+    brightHex: string,
+  ): BootConsolePalette => {
+    const [r, g, b] = hexToRgb(accentHex);
+    const lum = relativeLuminance(r, g, b);
+    const onHover = lum > 0.58 ? '#0d0e12' : '#ffffff';
+    return {
+      source,
+      hex: accentHex,
+      brightHex,
+      vars: {
+        '--boot-accent': accentHex,
+        '--boot-accent-bright': brightHex,
+        '--boot-accent-border': `rgba(${r}, ${g}, ${b}, 0.34)`,
+        '--boot-accent-border-soft': `rgba(${r}, ${g}, ${b}, 0.24)`,
+        '--boot-accent-border-strong': `rgba(${r}, ${g}, ${b}, 0.45)`,
+        '--boot-accent-bg-soft': `rgba(${r}, ${g}, ${b}, 0.10)`,
+        '--boot-accent-bg-hover': `rgba(${r}, ${g}, ${b}, 0.24)`,
+        '--boot-accent-glow': `rgba(${r}, ${g}, ${b}, 0.72)`,
+        '--boot-screen-tint': `radial-gradient(circle at 18% 12%, rgba(${r}, ${g}, ${b}, 0.09), transparent 58%)`,
+        '--boot-on-hover': onHover,
+      },
+    };
+  };
+
+  if (settings.mode === 'mono') {
+    return buildVars('mono', '#e8eaf0', '#ffffff');
+  }
+
+  const candidate =
+    settings.mode === 'custom'
+      ? settings.customColor
+      : extractedColor;
+
+  if (!candidate || !HEX_RE.test(candidate)) {
+    return buildVars('default', DEFAULT_BOOT_ACCENT, '#ff6b77');
+  }
+
+  const source: BootConsolePalette['source'] = settings.mode === 'custom' ? 'custom' : 'auto';
+  const [r, g, b] = hexToRgb(candidate);
+  const [h, s, l] = rgbToHsl(r, g, b);
+
+  if (s < 0.08) {
+    const liftedL = clamp(l, 0.72, 0.92);
+    const accentHex = rgbToHex(...hslToRgb(h, s, liftedL));
+    const brightHex = rgbToHex(...hslToRgb(h, s, clamp(liftedL + 0.08, 0.84, 0.98)));
+    return buildVars(source, accentHex, brightHex);
+  }
+
+  // Calibrate saturation and lightness for high legibility on the dark #05070c boot console.
+  const sat = clamp(s, 0.44, 0.90);
+  const baseL = clamp(l, 0.56, 0.68);
+  const accentHex = rgbToHex(...hslToRgb(h, sat, baseL));
+  const brightHex = rgbToHex(...hslToRgb(h, clamp(sat + 0.06, 0.44, 0.94), clamp(baseL + 0.12, 0.68, 0.82)));
+  return buildVars(source, accentHex, brightHex);
+}
 
 export function readBackgroundTone(): BackgroundToneSettings {
   try {
@@ -307,6 +414,11 @@ export function applyBackgroundToneToRoot(
         ? extractedColor
         : null;
 
+  const bootPalette = resolveBootConsolePalette(settings, extractedColor);
+  for (const [name, value] of Object.entries(bootPalette.vars)) {
+    root.style.setProperty(name, value);
+  }
+
   lastResolvedColor = activeHex;
 
   if (!activeHex || !HEX_RE.test(activeHex)) {
@@ -379,6 +491,7 @@ export function clearBackgroundToneFromRoot(root: HTMLElement) {
 }
 
 export function useBackgroundTone() {
+  hydrateExtractedCache();
   const [settings, setSettings] = useState<BackgroundToneSettings>(() => readBackgroundTone());
   const [extractedColor, setExtractedColor] = useState<string | null>(() => cachedExtractedColor);
 
@@ -406,7 +519,7 @@ export function useBackgroundTone() {
   return { settings, extractedColor, activeColor: lastResolvedColor, update };
 }
 
-export function useBackgroundToneSync(background: BackgroundMedia) {
+export function useBackgroundToneSync(background: BackgroundMedia, backgroundReady = true) {
   const { settings } = useBackgroundTone();
   const bgUrl = background?.url || '';
   const bgKind = background?.kind || 'image';
@@ -415,27 +528,36 @@ export function useBackgroundToneSync(background: BackgroundMedia) {
   useEffect(() => {
     let active = true;
     const root = document.documentElement;
+    hydrateExtractedCache();
 
     const applyCurrent = (extracted: string | null) => {
       if (!active) return;
-      applyBackgroundToneToRoot(root, readBackgroundTone(), extracted, hasBg);
+      applyBackgroundToneToRoot(root, readBackgroundTone(), extracted, hasBg || (!backgroundReady && Boolean(extracted)));
     };
 
     const run = async () => {
       let extracted: string | null = null;
       if (bgUrl) {
-        if (cachedExtractedUrl === `${bgKind}:${bgUrl}`) {
+        const key = `${bgKind}:${bgUrl}`;
+        if (cachedExtractedUrl === key && cachedExtractedColor) {
           extracted = cachedExtractedColor;
         } else {
+          // Keep the last persisted color painted while the new background samples.
+          if (cachedExtractedColor) applyCurrent(cachedExtractedColor);
           extracted = await extractDominantColor(bgUrl, bgKind);
           if (!active) return;
-          cachedExtractedUrl = `${bgKind}:${bgUrl}`;
+          cachedExtractedUrl = key;
           cachedExtractedColor = extracted;
+          writePersistedExtracted(key, extracted);
           window.dispatchEvent(new Event(EVENT_NAME));
         }
-      } else {
+      } else if (backgroundReady) {
         cachedExtractedUrl = '';
         cachedExtractedColor = null;
+        writePersistedExtracted('', null);
+        window.dispatchEvent(new Event(EVENT_NAME));
+      } else {
+        extracted = cachedExtractedColor;
       }
       applyCurrent(extracted);
     };
@@ -454,5 +576,5 @@ export function useBackgroundToneSync(background: BackgroundMedia) {
       window.removeEventListener(EVENT_NAME, onAppearanceChanged);
       observer.disconnect();
     };
-  }, [bgUrl, bgKind, hasBg, settings.mode, settings.customColor]);
+  }, [bgUrl, bgKind, hasBg, backgroundReady, settings.mode, settings.customColor]);
 }

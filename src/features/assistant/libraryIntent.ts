@@ -5,7 +5,7 @@ const unquote=(value:string)=>value.trim().replace(/^[《“"「]|[》”"」]$/
 export function libraryIntent(text:string,confidence:number):Intent|null{
  const action=(id:string,reply:string,args:Record<string,unknown>={}):Intent=>({kind:confidence>=.62?'action':'confirm',action:id,args,reply});
  const query=songQueryIntent(text,confidence);if(query)return query;
- if(/^(?:返回|回到|打开|回|进入)(?:软件)?(?:主界面|主页面|主页|首页)$/.test(text))return action('home','返回主界面');
+ if(/^(?:返回|回到|打开|回|进入|去|到|前往|切到|切换到)(?:软件)?(?:主界面|主页面|主页|首页|发现)$/.test(text))return action('home','返回主界面');
  if(/(?:当前|现在|这首|正在播放|正在听|当前听歌)/.test(text)&&/(?:歌手|谁唱的|演唱者)/.test(text)&&!/(?:搜索|找歌|删除|收藏)/.test(text))return action('now-artist','查看当前歌曲的歌手');
  if((/^(?:查看|显示|告诉我|返回)?(?:完整)?歌词(?:是什么)?$/.test(text)||/(?:当前|这首|现在|正在听|正在播放)/.test(text)&&/歌词/.test(text))&&!/(?:搜索|找歌|删除|收藏)/.test(text))return action('now-lyrics',text.includes('这句')?'查看当前一句歌词':'查看当前歌曲的歌词',{lineOnly:/这句|唱到|哪一句/.test(text)});
  if(/听过|听歌历史|最近播放|播放记录/.test(text)&&!/(删除|清空)/.test(text))return action('recent-songs','查看最近听过的十首歌曲');

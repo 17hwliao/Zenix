@@ -80,7 +80,7 @@ function geometry() {
 }
 
 app.whenReady().then(async () => {
-  const win = new BrowserWindow({show:false,frame:false,width:1440,height:900,useContentSize:true,
+  const win = new BrowserWindow({show:false,skipTaskbar:true,frame:false,width:1440,height:900,useContentSize:true,
     webPreferences:{offscreen:true,sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});
   const wc = win.webContents;
   wc.setAudioMuted(true);
@@ -136,6 +136,46 @@ app.whenReady().then(async () => {
   const open = async () => {await click('.island-title');await visible('.island-expanded');await sleep(475);};
   const tab = name => click('.island-toolbar [role=tab]',name);
   const action = name => click('#island-hub button', name);
+  const move = (y,buttons=0,x='Math.min(innerWidth/2,innerWidth-184)') =>
+    js("window.dispatchEvent(new PointerEvent('pointermove',{clientX:"+x+",clientY:"+y+",buttons:"+buttons+"}))");
+  const hiddenPill = async () => {
+    await visible('#island-hub[data-proximity=true][data-revealed=false][inert][aria-hidden=true]');
+    await visible('.zenix-island-proximity-hint[aria-hidden=true]');
+    await gone('.zenix-desktop-nav,.yz-lattice-search-zone,.island-expanded');
+    await wait("getComputedStyle(document.querySelector('.zenix-dynamic-island-anchor')).opacity==='0'");
+    assert.ok(await js("getComputedStyle(document.querySelector('.zenix-dynamic-island-anchor')).pointerEvents==='none'"));
+    assert.ok(await js("!document.elementFromPoint(innerWidth/2,60).closest('#island-hub,.zenix-dynamic-island-anchor')"));
+  };
+  const reveal = async () => {
+    await move(72);
+    await visible('#island-hub[data-revealed=true]:not([inert]) .island-pill--proximity');
+    await wait("getComputedStyle(document.querySelector('.zenix-dynamic-island-anchor')).opacity==='1'");
+    await gone('.zenix-island-proximity-hint');
+  };
+  const jump = async () => {
+    await reveal(); await click('.island-jump-trigger');
+    await visible('.island-expanded #island-tab-1[aria-selected=true]');
+  };
+  const checkActions = async (selector,avoid) => {
+    const inspect = (selector,avoid) => {
+      const overlaps = (a,b) => a.left<b.right && b.left<a.right && a.top<b.bottom && b.top<a.bottom;
+      const area = document.querySelector(selector);
+      const rect = area.getBoundingClientRect();
+      const blocked = [...document.querySelectorAll(avoid)].filter(node => overlaps(rect,node.getBoundingClientRect()));
+      const buttons = [...area.querySelectorAll('button')];
+      const missed = buttons.filter((button,index) => {
+        const r = button.getBoundingClientRect();
+        return r.left<0 || r.right>innerWidth || !button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)) ||
+          button.scrollWidth>button.clientWidth || [...button.querySelectorAll('span,kbd')].some(n=>n.scrollWidth>n.clientWidth) ||
+          buttons.slice(0,index).some(other => overlaps(r,other.getBoundingClientRect()));
+      });
+      return {width:innerWidth,rect:rect.toJSON(),blocked:blocked.map(n=>n.className),missed:missed.map(n=>n.ariaLabel)};
+    };
+    const m = await js('('+inspect+')('+JSON.stringify(selector)+','+JSON.stringify(avoid)+')');
+    measurements[selector+'-'+m.width]=m;
+    assert.deepEqual(m.blocked,[],JSON.stringify(m));
+    assert.deepEqual(m.missed,[],JSON.stringify(m));
+  };
   const tour = name => click('.zenix-island-tour button',name);
   const workspace = async (id,method) => {
     await visible('[data-workspace="'+id+'"]'); await sleep(450);
@@ -200,13 +240,61 @@ app.whenReady().then(async () => {
       assert.ok(await js("document.activeElement.matches('.island-title')"));
     }
     await open(); await tab('曲库'); await action('音乐空间');
-    await visible('.yz-player'); await gone('#island-hub,.zenix-desktop-nav');
+    await visible('.yz-player'); await gone('.zenix-desktop-nav');
     assert.equal(await js("getComputedStyle(document.querySelector('.yz-shell')).getPropertyValue('--desktop-nav-width').trim()"),'0px');
     // First use of the existing music space has its own display chooser.
-    await visible('.space-display-onboarding-dialog');
+    await visible('.space-display-onboarding-dialog'); await gone('#island-hub');
     await key('Escape'); await gone('.space-display-onboarding-dialog');
-    await visible('.yz-player .yz-lattice-back'); await sleep(550); await shot('space');
-    await key('Escape'); await visible('.island-title');
+    await visible('.yz-player .yz-lattice-back'); await sleep(550); await hiddenPill(); await shot('space');
+    await move(72,1); await move(24); await move(72,0,'innerWidth-80'); await sleep(100); await hiddenPill();
+    // Dispatch from the actual tile under the cursor, not just the window.
+    await js("document.elementFromPoint(innerWidth/2,72).dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientX:innerWidth/2,clientY:72}))");
+    await visible('#island-hub[data-revealed=true] .island-search-trigger');
+    for (const [width,height] of [[1440,900],[1000,720],[620,680],[430,680],[390,680],[360,680],[320,680],[820,680]]) {
+      win.setContentSize(width,height);
+      await wait('innerWidth==='+width); await reveal();
+      const pill = await measure(width===820?'space-proximity-pill':'space-pill-'+width);
+      assert.equal(pill.island.height,42);
+      await checkActions('.island-pill--proximity','.yz-window-controls-zone,.yz-lattice-back');
+      assert.equal(await js("document.querySelector('.island-search-trigger kbd').offsetWidth>0"),width>620);
+    }
+    await move(320); await sleep(80); await visible('[data-revealed=true] .island-jump-trigger');
+    await hiddenPill(); await reveal();
+    await click('.island-search-trigger'); await visible('.yz-search-layer'); await gone('#island-hub');
+    await key('Escape'); await gone('.yz-search-layer'); await visible('.yz-player'); await hiddenPill();
+    await jump(); await move(450);
+    await measure('space-hub-expanded');
+    assert.equal(await js("document.querySelector('.island-grid [data-current=true]')?.textContent"),'音乐空间');
+    await key('Escape'); await hiddenPill(); await visible('.yz-player');
+    await jump(); await action('音乐漫游'); await hiddenPill(); await reveal();
+    assert.equal(await js("document.querySelector('.island-jump-trigger > span:last-of-type').textContent"),'音乐漫游');
+    await jump();
+    assert.equal(await js("document.querySelector('.island-grid [data-current=true]')?.textContent"),'音乐漫游');
+    await js("document.querySelector('.zenix-island-backdrop').click()"); await hiddenPill();
+    await jump(); await action('音乐空间'); await hiddenPill();
+    await jump(); await action('本地曲库');
+    await visible('[data-workspace="library:library"]'); await gone('.island-expanded'); await sleep(500);
+    await open(); await tab('曲库');
+    assert.equal(await js("document.querySelector('.island-grid [data-current=true]')?.textContent"),'本地曲库');
+    await action('音乐空间'); await visible('.yz-player'); await hiddenPill();
+    await sleep(480);
+    await js("document.querySelector('.yz-lattice-mini-focus').click()");
+    await sleep(70); await js("document.querySelector('.yz-lattice-mini-focus').click()");
+    await visible('.yz-lattice.is-immersive .yz-immersive-top-actions'); await sleep(480);
+    await gone('#island-hub,.zenix-island-proximity-hint');
+    await checkActions('.yz-immersive-top-actions','.yz-pure-pages,.yz-window-controls-zone');
+    await shot('cover-actions');
+    await click('.yz-immersive-top-actions button','切换模式与歌单');
+    await visible('.island-expanded #island-tab-1[aria-selected=true]');
+    await key('Escape'); await gone('#island-hub'); await visible('.yz-lattice.is-immersive');
+    await click('.yz-pure-pages button','纯净歌词'); await visible('.is-pure-lyrics'); await gone('.yz-page-grid-mask');
+    await gone('.yz-immersive-top-actions,#island-hub,.zenix-island-proximity-hint');
+    await click('.pure-side-handle'); await sleep(450); await shot('pure-actions');
+    await click('.pure-side-actions button','切换模式与歌单'); await visible('.island-expanded');
+    await key('Escape'); await gone('#island-hub'); await visible('.is-pure-lyrics');
+    await click('.pure-side-handle'); await sleep(400); await click('.pure-side-actions button','切换模式与歌单');
+    await action('音乐空间'); await gone('.is-immersive,.island-expanded'); await hiddenPill();
+    await key('Escape'); await gone('.yz-player'); await visible('.island-title'); await sleep(500);
     await open(); await tab('曲库'); await action('本地曲库'); await workspace('library:library','key');
     await open(); await tab('曲库'); await action('我的歌单'); await workspace('collection:playlists','crumb');
     await open(); await tab('曲库'); await action('慢慢听'); await workspace('collection:personal-list','home');
@@ -247,6 +335,12 @@ app.whenReady().then(async () => {
     await wc.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
     await wait("getComputedStyle(document.querySelector('.island-meter i')).animationName==='none'");
     await open(); await key('Escape'); await gone('.island-expanded');
+    await open(); await tab('曲库'); await action('音乐空间'); await hiddenPill();
+    assert.equal(await js("getComputedStyle(document.querySelector('.zenix-dynamic-island-anchor')).transitionDuration"),'0s');
+    win.setContentSize(320,680); await wait('innerWidth===320'); await jump();
+    await measure('space-expanded-320');
+    await key('Escape'); await hiddenPill();
+    win.setContentSize(820,680); await wait('innerWidth===820');
     wc.debugger.detach();
     await win.loadURL(url+'?cold');
     await visible('.island-title'); await gone('.zenix-island-tour');

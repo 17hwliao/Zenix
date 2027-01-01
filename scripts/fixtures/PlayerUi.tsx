@@ -2,13 +2,15 @@ import React from 'react';
 import {requestAssistantUi} from '../../src/features/assistant/controlUi';
 import {createRoot} from 'react-dom/client';
 import ZenixShell from '../../src/ui/ZenixShell';
+import AssistantCornerCharacter from '../../src/features/assistant/AssistantCornerCharacter';
+import '../../src/features/assistant/conversation.css';
 import LatticePlayer from '../../src/ui/LatticePlayer';
 
 const noop = () => {};
 const root = createRoot(document.getElementById('root')!);
 const personal = {liked: [], favorites: [], history: [], playlists: []};
 const track = (id: string) => ({id, title: `Fixture ${id}`, artist: 'Regression Artist', album: 'Fixture', source: 'local' as const, path: '', audioUrl: '', duration: 120});
-const songs = [track('A'), track('B')];
+const songs = [{...track('A'),coverUrl:'/scripts/fixtures/local-cover.svg'}, track('B')];
 const versionCandidates = Array.from({length: 4}, (_, index) => ({
   id: `version-${index}`,
   title: 'IRIS OUT · 超长标题用于验证版本来源按钮不会挤压贴纸底部控制区',
@@ -29,7 +31,8 @@ const versionTracks = versionCandidates.map((candidate, index) => ({
 
 const fixture = {
   assistantUi: requestAssistantUi,
-  renderLyrics: () => root.render(<LatticePlayer
+  lyricSeeks: [] as number[],
+  renderLyrics: () => root.render(<><LatticePlayer
     track={songs[0]}
     expandRequest={1}
     hasPlayback
@@ -48,19 +51,22 @@ const fixture = {
       {time: 0, text: '第一句歌词'},
       {time: 20, text: '当前播放歌词'},
       {time: 60, text: '下一句歌词'},
+      ...Array.from({length:15}, (_, i) => ({time:64+i*3, text:'测试歌词 '+(i+4)})),
     ]}
     onPlayTrack={item => fixture.plays.push(item.id)}
     onBack={noop}
     onTogglePlay={() => fixture.toggles++}
     onPrevious={noop}
     onNext={noop}
-    onSeek={noop}
+    onSeek={seconds => fixture.lyricSeeks.push(seconds)}
     onVolumeChange={noop}
     onOpenQueue={noop}
     onExpandPlayer={noop}
     onOpenSettings={noop}
     onOpenSearch={noop}
-  />),
+  /><aside className="assistant-conversation" data-open="false" data-phase="idle">
+    <AssistantCornerCharacter phase="idle" invoke={async () => { throw Error('unexpected assistant invocation'); }} onOpen={noop}/>
+  </aside></>),
   toggles: 0,
   replays: 0,
   plays: [] as string[],
