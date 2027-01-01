@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-pf-scene="reading">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://raw.githubusercontent.com https://img.shields.io data:; style-src 'self'; script-src 'self'; base-uri 'self'; form-action 'none';" />
+  <title>Zenix Music Player — Windows &amp; Android 开源个性化音乐空间</title>
+  <meta name="description" content="Zenix 是一款面向 Windows x64 与 Android 的开源本地音乐播放器与可扩展插件宿主（Apache-2.0）：零内置音源、360° 全向 3D 棱镜卡片、灵动岛画布、系统自适应多字体、纯净歌词音游、K 歌练唱与局域网跨端同步接力。" />
+  <meta name="keywords" content="Zenix,开源音乐播放器,本地音乐播放器,Windows音乐播放器,Android音乐播放器,桌面悬浮歌词,3D音乐卡片,零内置音源,Electron,Capacitor,Apache-2.0" />
+  <link rel="canonical" href="https://17hwliao.github.io/Zenix/" />
+  <link rel="icon" type="image/svg+xml" href="assets/readme-mark.svg" />
+
+  <!-- Open Graph & Twitter Card SEO -->
+  <meta property="og:type" content="website" />
+  <meta property="og:locale" content="zh_CN" />
+  <meta property="og:title" content="Zenix Music Player · Windows &amp; Android 开源个性化音乐空间" />
+  <meta property="og:description" content="零内置音源、360° 3D 棱镜卡片、灵动岛画布、自定义字体、纯净歌词音游与局域网跨端同步接力（Apache-2.0）。" />
+  <meta property="og:url" content="https://17hwliao.github.io/Zenix/" />
+  <meta property="og:image" content="https://raw.githubusercontent.com/17hwliao/Zenix/main/docs/assets/social-preview.png" />
+  <meta property="og:image:width" content="1280" />
+  <meta property="og:image:height" content="640" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Zenix Music Player · Open-Source Local Music Space" />
+  <meta name="twitter:description" content="Local-first music player &amp; plugin host for Windows and Android with zero bundled sources, 3D prism cards, lyrics, karaoke, and LAN handoff." />
+  <meta name="twitter:image" content="https://raw.githubusercontent.com/17hwliao/Zenix/main/docs/assets/social-preview.png" />
+
+  <!-- Structured Data (JSON-LD) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Zenix Music Player",
+    "applicationCategory": "MultimediaApplication",
+    "operatingSystem": "Windows 10/11 (x64), Android",
+    "softwareVersion": "1.5.0",
+    "license": "https://www.apache.org/licenses/LICENSE-2.0",
+    "isAccessibleForFree": true,
+    "url": "https://github.com/17hwliao/Zenix",
+    "downloadUrl": "https://github.com/17hwliao/Zenix/releases/latest",
+    "description": "Open-source local-first music player and extensible plugin host for Windows and Android with zero bundled commercial sources, 360-degree 3D prism cards, Dynamic Island canvas, lyrics, karaoke, and LAN handoff."
+  }
+  </script>
+
+  <link rel="stylesheet" href="site/tokens.css" />
+  <link rel="stylesheet" href="site/route-transition.css" />
+  <link rel="stylesheet" href="site/showcase.css" />
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳到正文内容</a>
+
+  <div class="site-shell">
+    <header class="topbar">
+      <a class="brand" href="#overview" data-jump-view="overview">
+        <img class="brand-mark" src="assets/readme-mark.svg" width="40" height="40" alt="Zenix 标志" />
+        <span class="brand-text">
+          <span class="brand-name">Zenix</span>
+          <span class="brand-sub pf-num">v1.5.0 · r84 · Apache-2.0</span>
+        </span>
+      </a>
+
+      <nav class="primary-nav" aria-label="主视图导航">
+        <button type="button" class="pf-button pf-button--ghost" data-nav-view="overview" aria-current="page">项目概览</button>
+        <button type="button" class="pf-button pf-button--ghost" data-nav-view="features">3D 卡片与特性</button>
+        <button type="button" class="pf-button pf-button--ghost" data-nav-view="downloads">下载与构建</button>
+        <button type="button" class="pf-button pf-button--ghost" data-nav-view="compliance">合规与 FAQ</button>
+      </nav>
+
+      <div class="topbar-tools">
+        <button type="button" id="sound-toggle" class="pf-icon-button" aria-pressed="true" aria-label="关闭按钮轻触音效" title="按钮轻触声：已开启">
+          <svg class="sound-on" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M11 5L6 9H3v6h3l5 4V5z"></path>
+            <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+            <path d="M18.5 6a8.5 8.5 0 0 1 0 12"></path>
+          </svg>
+          <svg class="sound-off" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M11 5L6 9H3v6h3l5 4V5z"></path>
+            <path d="M22 9l-6 6"></path>
+            <path d="M16 9l6 6"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="scene-strip">
+      <div class="scene-group" role="group" aria-label="切换展示页配色场景">
+        <span class="scene-label">展示配色：</span>
+        <button type="button" class="pf-button pf-button--secondary" data-scene-btn="reading" aria-pressed="true">编辑纸</button>
+        <button type="button" class="pf-button pf-button--secondary" data-scene-btn="studio" aria-pressed="false">暗色音乐棚</button>
+        <button type="button" class="pf-button pf-button--secondary" data-scene-btn="showcase" aria-pressed="false">展示志</button>
+      </div>
+      <div id="live-status" class="status-banner" role="status" aria-live="polite"></div>
+    </div>
+
+    <main id="main-content">
+      <!-- VIEW 1: OVERVIEW -->
+      <section id="view-overview" class="view-section" data-view="overview">
+        <div class="hero-grid">
+          <article class="hero-copy" data-pf-fold="panel" data-pf-fold-variant="0">
+            <span class="eyebrow-tag">ZERO BUNDLED SOURCES · WINDOWS x64 &amp; ANDROID</span>
+            <h1 class="hero-title">把音乐放进你自己的开源空间</h1>
+            <p class="hero-lead">
+              Zenix 是一款开源、本地优先的双端音乐播放器与插件宿主：默认 0 内置商业音源，融合 360° 全向 3D 棱镜音乐卡片、灵动岛壁纸画布、系统自适应多字体、纯净歌词音游、K 歌练唱与局域网跨端无缝接力。
+            </p>
+            <div class="cta-row">
+              <a class="pf-button pf-button--primary" href="https://github.com/17hwliao/Zenix/releases/latest" target="_blank" rel="noopener noreferrer">下载 v1.5.0（r84）</a>
+              <button type="button" class="pf-button pf-button--secondary" data-jump-view="features">体验 3D 棱镜卡片</button>
+              <a class="pf-button pf-button--ghost" href="https://github.com/17hwliao/Zenix" target="_blank" rel="noopener noreferrer">GitHub 源码</a>
+            </div>
+            <div class="stats-strip">
+              <div class="stat-item">
+                <span class="stat-val pf-num">0</span>
+                <span class="stat-key">内置商业音源</span>
+              </div>
+              <div class="stat-item">
+                <span class="stat-val pf-num">360°</span>
+                <span class="stat-key">四元数 3D 旋转</span>
+              </div>
+              <div class="stat-item">
+                <span class="stat-val pf-num">5 款</span>
+                <span class="stat-key">SIL OFL 内置字体</span>
+              </div>
+              <div class="stat-item">
+                <span class="stat-val pf-num">2 端</span>
+                <span class="stat-key">Windows / Android</span>
+              </div>
+            </div>
+          </article>
+
+          <aside class="hero-visual">
+            <figure class="cover-frame">
+              <img src="assets/social-preview.png" width="1280" height="640" alt="Zenix Music Player 1280x640 产品概览封面：零内置音源、3D 棱镜卡片、灵动岛画布与跨端接力" />
+              <figcaption class="cover-caption">
+                <span>Open Graph 1280×640 官方门面卡片</span>
+                <span class="pf-num">v1.5.0 · r84</span>
+              </figcaption>
+            </figure>
+            <div data-pf-fold="bubble-left" data-pf-fold-variant="1">
+              <span class="bubble-role">合规声明摘要 · DISCLAIMER.md</span>
+              <p>纯开源本地播放器与插件宿主，无广告、无账号、无商业平台抓取回退。全部曲库、统计与配置由你本地掌控。</p>
+            </div>
+          </aside>
+        </div>
+
+        <h2 data-pf-fold="ribbon" data-pf-fold-variant="0">双端核心体验矩阵</h2>
+
+        <div class="bento-grid">
+          <article class="bento-card" data-pf-fold="panel" data-pf-fold-variant="1">
+            <span class="card-tag">3D PRISM CARD</span>
+            <h3>全向 360° 棱镜音乐卡片</h3>
+            <p>单位四元数 Trackball 自由旋转、帧率无关阻尼惯性与动态投影防越界，金属立体边厚 + 背面全息光泽，工坊正反面联动导出。</p>
+          </article>
+
+          <article class="bento-card" data-pf-fold="panel" data-pf-fold-variant="2">
+            <span class="card-tag">TYPOGRAPHY &amp; TOUCH</span>
+            <h3>系统自适应多字体与流畅触控</h3>
+            <p>默认自动跟随手机与 Windows 原生字体，内置 5 款 SIL OFL 1.1 免费商用字体与自定义导入；移动端歌词滑块支持直接拖拽与多指隔离。</p>
+          </article>
+
+          <article class="bento-card" data-pf-fold="panel" data-pf-fold-variant="0">
+            <span class="card-tag">LYRICS &amp; RHYTHM</span>
+            <h3>灵动岛画布、悬浮词与音游</h3>
+            <p>全屏图片/视频壁纸裁剪取色、10 套纯净歌词视效、五句景深桌面悬浮词、Android 快捷磁贴与 3K/4K/6K 自动节拍音游。</p>
+          </article>
+
+          <article class="bento-card" data-pf-fold="panel" data-pf-fold-variant="1">
+            <span class="card-tag">PLAYBACK CONTROLS</span>
+            <h3>播放快捷面板与系统级控制</h3>
+            <p>A-B 循环（切歌自动重置）、倍速、定时关闭、桌面托盘浮窗、Android 通知栏收藏/悬浮词真实状态回执与蓝牙断连自动暂停。</p>
+          </article>
+
+          <article class="bento-card" data-pf-fold="panel" data-pf-fold-variant="2">
+            <span class="card-tag">LAN SYNC &amp; BACKUP</span>
+            <h3>局域网跨端接力与完整备份</h3>
+            <p>无云端账号依赖，局域网配对即享播放接力与发送前预裁剪的选择性隐私同步，本地备份恢复完整保留按小时听歌统计。</p>
+          </article>
+
+          <article class="bento-card" data-pf-fold="panel" data-pf-fold-variant="0">
+            <span class="card-tag">LOCAL-FIRST HOST</span>
+            <h3>离线本地库与零内置插件宿主</h3>
+            <p>原生解析 FLAC/MP3/WAV/M4A/Opus 与 M3U/`.zenixlist`，本地智能漫游不调用外部推荐 API，可导入用户自备合规源脚本。</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- VIEW 2: FEATURES & 3D CARD PLAYGROUND -->
+      <section id="view-features" class="view-section" data-view="features" hidden>
+        <h2 data-pf-fold="ribbon" data-pf-fold-variant="1">3D 棱镜卡片互动演示与技术规格</h2>
+
+        <div class="prism-lab" data-pf-fold="panel" data-pf-fold-variant="0">
+          <div>
+            <div id="prism-demo-stage" class="prism-stage" role="region" aria-label="3D 棱镜卡片拖拽体验区">
+              <div id="prism-demo-rotor" class="prism-rotor">
+                <div class="prism-face prism-face--front">
+                  <div class="prism-face__top">
+                    <span>ZENIX · PRISM</span>
+                    <span class="pf-num">360°</span>
+                  </div>
+                  <div class="prism-face__disc">TRACKBALL</div>
+                  <div class="prism-face__meta">
+                    <h3>Your Own Universe</h3>
+                    <p>在卡片边界内按住拖拽，或点击翻转正反面</p>
+                  </div>
+                </div>
+                <div class="prism-face prism-face--back">
+                  <div class="prism-face__top">
+                    <span>HOLO BACK</span>
+                    <span class="pf-num">r84</span>
+                  </div>
+                  <div class="prism-face__disc">QUAT</div>
+                  <div class="prism-face__meta">
+                    <h3>Zenix v1.5.0</h3>
+                    <p>Windows x64 · Android · Apache-2.0 · Zero Bundled Sources</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="hero-copy">
+            <h3>在卡片矩形边界内实现自由全向立体旋转</h3>
+            <p>
+              应用内 <code>PrismFlashCard</code> 采用单位四元数 Trackball 数学引擎（<code>card3dMath.ts</code>），彻底消除欧拉角万向节死锁；通过 <code>cardProjection</code> 实时计算旋转后的屏幕投影外接框并平滑缩放，确保斜转不冲出卡片可控边界。
+            </p>
+            <p id="prism-demo-readout" class="status-banner pf-num">当前朝向：正面（曲目棱镜面）</p>
+            <div class="prism-controls">
+              <button type="button" id="prism-demo-flip" class="pf-button pf-button--primary">翻转正反面</button>
+              <button type="button" id="prism-demo-reset" class="pf-button pf-button--secondary">重置角度</button>
+              <button type="button" class="pf-button pf-button--ghost" data-jump-view="downloads">查看双端下载</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bento-grid">
+          <article class="bento-card" data-pf-fold="panel" data-pf-fold-variant="1">
+            <span class="card-tag">FONTS · SIL OFL 1.1</span>
+            <h3>5 款内置高颜值字体 + 本地导入</h3>
+            <p>内置霞鹜文楷 Lite、得意黑 Smiley Sans、站酷快乐体、站酷小薇体与 JetBrains Mono，默认跟随系统/手机原生字体，支持实时预览与自由回退。</p>
+          </article>
+          <article class="bento-card" data-pf-fold="panel" data-pf-fold-variant="2">
+            <span class="card-tag">DESKTOP TRAY &amp; ANDROID SHADE</span>
+            <h3>双端系统级播放入口</h3>
+            <p>桌面端支持托盘迷你控制浮窗与透明五句悬浮歌词；Android 原生服务提供通知栏收藏/悬浮词真实回执指令与下拉快捷磁贴。</p>
+          </article>
+          <article class="bento-card" data-pf-fold="panel" data-pf-fold-variant="0">
+            <span class="card-tag">REVIEWED · 13/13 FIXED</span>
+            <h3>双端深度 Review 加固</h3>
+            <p>已修复选择性同步隐私预裁剪、壁纸上传流错误处理、分时统计备份、PC 角色切换工单隔离、多网卡超时误判与多指滑块隔离等 13 项缺陷。</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- VIEW 3: DOWNLOADS & DEVELOPMENT -->
+      <section id="view-downloads" class="view-section" data-view="downloads" hidden>
+        <h2 data-pf-fold="ribbon" data-pf-fold-variant="2">发行版下载、完整性校验与源码构建</h2>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>目标平台</th>
+                <th>当前版本</th>
+                <th>分发说明</th>
+                <th>官方下载</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Windows x64</strong></td>
+                <td class="pf-num">v1.5.0 · r84</td>
+                <td>NSIS 安装包（未商业签名，请核对 SHA-256）</td>
+                <td><a class="pf-button pf-button--primary" href="https://github.com/17hwliao/Zenix/releases/download/v1.5.0/Zenix-Setup-1.5.0-x64.exe" target="_blank" rel="noopener noreferrer">下载 EXE</a></td>
+              </tr>
+              <tr>
+                <td><strong>Android</strong></td>
+                <td class="pf-num">v1.5.0 · r84</td>
+                <td>正式固定签名 APK，支持保留数据覆盖升级</td>
+                <td><a class="pf-button pf-button--primary" href="https://github.com/17hwliao/Zenix/releases/download/v1.5.0/Zenix-Android-1.5.0-r84.apk" target="_blank" rel="noopener noreferrer">下载 APK</a></td>
+              </tr>
+              <tr>
+                <td><strong>校验清单</strong></td>
+                <td class="pf-num">SHA-256</td>
+                <td>与发行版配套发布的哈希核验文件</td>
+                <td><a class="pf-button pf-button--secondary" href="https://github.com/17hwliao/Zenix/releases/download/v1.5.0/SHA256SUMS-r84.txt" target="_blank" rel="noopener noreferrer">查看 SHA256SUMS</a></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <article class="hero-copy" data-pf-fold="panel" data-pf-fold-variant="1">
+          <h3>PowerShell 本地校验与源码构建命令</h3>
+          <pre id="verify-cmd-text" class="code-block">Get-FileHash .\Zenix-Setup-1.5.0-x64.exe -Algorithm SHA256
+# 或从源码本地构建（Node.js 22.12+）
+git clone https://github.com/17hwliao/Zenix.git
+cd Zenix &amp;&amp; npm ci &amp;&amp; npm run build &amp;&amp; npm start</pre>
+          <div class="cta-row">
+            <button type="button" id="copy-verify-cmd" class="pf-button pf-button--secondary">复制校验与构建命令</button>
+            <a class="pf-button pf-button--ghost" href="https://github.com/17hwliao/Zenix/releases" target="_blank" rel="noopener noreferrer">查看全部历史版本</a>
+            <button type="button" class="pf-button pf-button--secondary" disabled aria-disabled="true">Linux / macOS（暂未提供）</button>
+          </div>
+        </article>
+      </section>
+
+      <!-- VIEW 4: COMPLIANCE & FAQ -->
+      <section id="view-compliance" class="view-section" data-view="compliance" hidden>
+        <h2 data-pf-fold="ribbon" data-pf-fold-variant="0">开源合规边界与常见问题（FAQ）</h2>
+
+        <div class="bubble-stack">
+          <article class="bubble-q" data-pf-fold="bubble-left" data-pf-fold-variant="0">
+            <span class="bubble-role">Q1 · 音源与版权边界</span>
+            <p><strong>Zenix 为什么不内置在线音乐源，打开后如何开始听歌？</strong></p>
+          </article>
+          <article class="bubble-a" data-pf-fold="bubble-right" data-pf-fold-variant="1">
+            <span class="bubble-role">Zenix 答复</span>
+            <p>Zenix 以 Apache-2.0 协议开源，默认零内置、零推荐任何第三方商业音源脚本。你可以直接导入本地音频文件夹（MP3/FLAC/WAV/M4A/Opus 等）离线播放，或在「播放器设置 → 音乐源」中导入自行准备的合规自定义脚本。</p>
+          </article>
+
+          <article class="bubble-q" data-pf-fold="bubble-left" data-pf-fold-variant="2">
+            <span class="bubble-role">Q2 · 跨端同步与隐私</span>
+            <p><strong>Windows 和 Android 之间不需要账号也能同步数据吗？</strong></p>
+          </article>
+          <article class="bubble-a" data-pf-fold="bubble-right" data-pf-fold-variant="0">
+            <span class="bubble-role">Zenix 答复</span>
+            <p>是的。双端在同一局域网配对后即可选择性同步歌单、外观或接力播放，未勾选的隐私项在发送前即被裁剪过滤；也可导出含分时听歌统计与撤销快照的本地备份文件离线迁移。</p>
+          </article>
+
+          <article class="bubble-q" data-pf-fold="bubble-left" data-pf-fold-variant="1">
+            <span class="bubble-role">Q3 · 正式版升级保障</span>
+            <p><strong>Android 覆盖安装新版会丢失歌单和喜欢记录吗？</strong></p>
+          </article>
+          <article class="bubble-a" data-pf-fold="bubble-right" data-pf-fold-variant="2">
+            <span class="bubble-role">Zenix 答复</span>
+            <p>不会。v1.0.0 及之后的正式版始终沿用固定发行签名身份与递增构建号，安装前会核验清单签名与 SHA-256，覆盖升级保留全部本地歌单、统计与配置。</p>
+          </article>
+        </div>
+
+        <article class="hero-copy" data-pf-fold="panel" data-pf-fold-variant="2">
+          <h3>合规核验与本地演示偏好控制</h3>
+          <p>本展示页仅在浏览器本地保存你的展示配色与按钮静音开关，不采集任何个人数据或访问凭据。</p>
+          <div class="cta-row">
+            <button type="button" id="open-compliance-dialog" class="pf-button pf-button--secondary">查看零内置音源合规清单</button>
+            <button type="button" id="reset-local-prefs" class="pf-button pf-button--danger">清空本地展示页偏好</button>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <span>Copyright © 2026 17hwliao · Zenix Music Player (Apache-2.0)</span>
+      <div class="footer-links">
+        <a href="https://github.com/17hwliao/Zenix" target="_blank" rel="noopener noreferrer">Repository</a>
+        <a href="https://github.com/17hwliao/Zenix/blob/main/DISCLAIMER.md" target="_blank" rel="noopener noreferrer">DISCLAIMER.md</a>
+        <a href="https://github.com/17hwliao/Zenix/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">Third-Party Notices</a>
+        <a href="https://github.com/17hwliao/Zenix/issues/new/choose" target="_blank" rel="noopener noreferrer">Report Issue</a>
+      </div>
+    </footer>
+  </div>
+
+  <dialog id="compliance-dialog" class="pf-dialog" aria-labelledby="compliance-dialog-title">
+    <div class="dialog-head">
+      <h2 id="compliance-dialog-title">Zenix 开源合规核验清单</h2>
+      <button type="button" id="close-compliance-dialog" class="pf-icon-button" aria-label="关闭合规清单弹窗">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M18 6L6 18"></path>
+          <path d="M6 6l12 12"></path>
+        </svg>
+      </button>
+    </div>
+    <p>以下规则由仓库内置自动化脚本 <code>scripts/Test-ComplianceClean.cjs</code> 在每次提交与 CI 中强制校验：</p>
+    <ul class="dialog-list">
+      <li>零内置商业音源预设，无付费解锁、DRM 绕过或商业平台直连回退。</li>
+      <li>完整随包附带双语 <code>DISCLAIMER.md</code>、<code>LICENSE</code>（Apache-2.0）与 <code>THIRD_PARTY_NOTICES.md</code>。</li>
+      <li><code>tools/release_guard.py</code> 在发版打包前强制拦截 <code>sk-*</code>、<code>ghp_*</code>、私钥块并生成双层 <code>SHA256SUMS.txt</code>。</li>
+    </ul>
+    <div class="cta-row">
+      <a class="pf-button pf-button--primary" href="https://github.com/17hwliao/Zenix/blob/main/DISCLAIMER.md" target="_blank" rel="noopener noreferrer">阅读完整 DISCLAIMER.md</a>
+    </div>
+  </dialog>
+
+  <script src="site/folded-frame.js" defer></script>
+  <script src="site/route-transition.js" defer></script>
+  <script src="site/showcase.js" defer></script>
+</body>
+</html>

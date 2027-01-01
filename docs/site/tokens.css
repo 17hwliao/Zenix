@@ -1,0 +1,99 @@
+/* Zenix Showcase — Personal Frontend Semantic Tokens
+ * Abstract Manga / Dynamic Zine visual grammar paired with music-editorial palettes.
+ */
+
+:root {
+  --pf-border-width: 2px;
+  --pf-border-width-strong: 2.5px;
+  --pf-shadow-offset-x: 4px;
+  --pf-shadow-offset-y: 4px;
+  --pf-duration-feedback: 130ms;
+  --pf-duration-enter: 280ms;
+  --pf-font: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --pf-mono: "Cascadia Code", "JetBrains Mono", Consolas, ui-monospace, monospace;
+  --pf-gap: 18px;
+  --pf-panel-pad: 22px;
+  --pf-page-pad: 24px;
+  --pf-dot: rgb(23 32 30 / 10%);
+
+  /* Default scene: Editorial Paper tuned to Zenix Emerald */
+  color-scheme: light;
+  --pf-ground: #f3f0e8;
+  --pf-surface: #fffdf9;
+  --pf-raised: #ffffff;
+  --pf-active: #dff2eb;
+  --pf-border: #17201e;
+  --pf-rule: #d5cfc3;
+  --pf-text: #141c1a;
+  --pf-muted: #4b5754;
+  --pf-primary: #18745a;
+  --pf-on-primary: #ffffff;
+  --pf-accent: #0f766e;
+  --pf-accent-soft: #e0f4ee;
+  --pf-positive: #14634b;
+  --pf-positive-bg: #dcfce7;
+  --pf-negative: #b91c1c;
+  --pf-negative-bg: #fee2e2;
+  --pf-focus: #0f4f3d;
+  --pf-shadow: var(--pf-shadow-offset-x) var(--pf-shadow-offset-y) 0 var(--pf-border);
+  --pf-mask-seam: rgb(23 32 30 / 26%);
+  --pf-mask-sheen: none;
+}
+
+/* Scene: Dark Audio Studio */
+[data-pf-scene="studio"] {
+  color-scheme: dark;
+  --pf-ground: #181c20;
+  --pf-surface: #222830;
+  --pf-raised: #2a313b;
+  --pf-active: #1f3d35;
+  --pf-border: #dce6e2;
+  --pf-rule: #3a4450;
+  --pf-text: #f2f7f5;
+  --pf-muted: #a6b4b0;
+  --pf-primary: #34d399;
+  --pf-on-primary: #0b1b15;
+  --pf-accent: #a78bfa;
+  --pf-accent-soft: #28353b;
+  --pf-negative: #ef4444;
+  --pf-focus: #6ee7b7;
+  --pf-dot: rgb(220 230 226 / 12%);
+  --pf-mask-seam: rgb(220 230 226 / 24%);
+}
+
+/* Scene: Pop Editorial Showcase */
+[data-pf-scene="showcase"] {
+  color-scheme: light;
+  --pf-ground: #f7e16d;
+  --pf-surface: #fdf7ef;
+  --pf-raised: #ffffff;
+  --pf-active: #dff4ee;
+  --pf-border: #171614;
+  --pf-rule: #e4d8c4;
+  --pf-text: #161514;
+  --pf-muted: #524d45;
+  --pf-primary: #146c53;
+  --pf-on-primary: #ffffff;
+  --pf-accent: #2563eb;
+  --pf-accent-soft: #e3efff;
+  --pf-negative: #b91c1c;
+  --pf-focus: #161514;
+  --pf-dot: rgb(22 21 20 / 12%);
+  --pf-mask-seam: rgb(22 21 20 / 28%);
+}
+
+:focus-visible {
+  outline: 3px solid var(--pf-focus);
+  outline-offset: 3px;
+}
+
+.pf-num {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 680px) {
+  :root {
+    --pf-page-pad: 14px;
+    --pf-panel-pad: 18px;
+  }
+}
