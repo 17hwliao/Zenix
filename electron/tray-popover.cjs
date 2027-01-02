@@ -1,5 +1,6 @@
 const path = require('node:path');
-const SIZE = { width: 356, height: 164 };
+const SIZE = { width: 376, height: 204 };
+const EXPANDED_SIZE = { width: 376, height: 356 };
 const HOVER_DWELL_MS = 65;
 const HOVER_WATCH_MS = 80;
 const HOVER_LEAVE_MS = 260;
@@ -104,6 +105,36 @@ function safeCover(value) {
   return '';
 }
 
+function safeTrayMediaUrl(value, kind) {
+  if (typeof value !== 'string' || /[\x00-\x1f\\]/.test(value)) return '';
+  if (kind !== 'video' && /^data:image\/(?:png|jpeg|webp|gif|avif);base64,[a-z0-9+/]+=*$/i.test(value)) return value;
+  // Reject traversal before URL parsing collapses literal and encoded dot segments.
+  if (/^yzqxy:\/\/tray-background\/[a-z0-9_-][a-z0-9._-]*\.(?:png|jpe?g|webp|gif|avif|mp4|m4v|webm|ogv)(?:\?v=\d+)?$/i.test(value)) return value;
+  if (!/^file:\/\/\/[^/]/i.test(value) || /%(?:2f|5c|00)/i.test(value)) return '';
+  try {
+    const raw = decodeURIComponent(value.split(/[?#]/, 1)[0]);
+    if (raw.split('/').some(segment => segment === '..' || segment === '.')) return '';
+    const url = new URL(value);
+    if (!url.host && /\.(?:png|jpe?g|webp|gif|avif|mp4|m4v|webm|ogv)$/i.test(url.pathname)) return url.href;
+  } catch {}
+  return '';
+}
+
+function normalizeTrayBackground(value) {
+  if (!value || typeof value !== 'object') return null;
+  const kind = value.kind === 'video' ? 'video' : value.kind === 'image' ? 'image' : '';
+  if (!kind) return null;
+  const url = safeTrayMediaUrl(value.url, kind);
+  if (!url) return null;
+  const fit = ['cover', 'contain', 'fill'].includes(value.fit) ? value.fit : 'cover';
+  const zoom = Number.isFinite(Number(value.zoom)) ? Math.round(clamp(Number(value.zoom), 0.5, 2.5) * 100) / 100 : 1;
+  const x = Number.isFinite(Number(value.x)) ? Math.round(clamp(Number(value.x), 0, 100)) : 50;
+  const y = Number.isFinite(Number(value.y)) ? Math.round(clamp(Number(value.y), 0, 100)) : 50;
+  const opacity = Number.isFinite(Number(value.opacity)) ? Math.round(clamp(Number(value.opacity), 0.2, 1) * 100) / 100 : 0.78;
+  const name = typeof value.name === 'string' && value.name.trim() ? value.name.trim().slice(0, 120) : '托盘背景';
+  return { kind, name, url, fit, zoom, x, y, opacity };
+}
+
 // The app protocol also serves audio and backgrounds. Only request cover routes.
 async function readAppCover(url) {
   if (new URL(url).href !== url) return '';
@@ -116,12 +147,16 @@ async function readAppCover(url) {
 }
 
 class TrayPopover {
-  constructor({ BrowserWindow, screen, show, broadcast, readCover = readAppCover }) {
-    Object.assign(this, { BrowserWindow, screen, show, broadcast, readCover });
+  constructor({ BrowserWindow, screen, show, broadcast, readCover = readAppCover, appearance = null }) {
+    Object.assign(this, { BrowserWindow, screen, show, broadcast, readCover, appearance });
     this.lastBlurAt = -Infinity;
     this.lastShownAt = -Infinity;
     this.open = false;
     this.openMode = null;
+    this.bgPanelOpen = false;
+    this.pickingFile = false;
+    this.presentation = 0;
+    this.trayBackground = null;
     this.trayRect = null;
     this.popoverRect = null;
     this.hoverTimer = null;
@@ -129,6 +164,9 @@ class TrayPopover {
     this.outsideSince = null;
     this.pendingHover = null;
     this.update({});
+  }
+  activeSize() {
+    return this.bgPanelOpen ? EXPANDED_SIZE : SIZE;
   }
   resolveAnchor(bounds, cursorPoint) {
     let trayRect;
@@ -143,16 +181,18 @@ class TrayPopover {
       trayRect = { x: point.x - 16, y: point.y - 16, width: 32, height: 32 };
       ({ workArea } = this.screen.getDisplayNearestPoint(point));
     }
-    return { trayRect, workArea, popoverRect: computePopoverBounds(trayRect, workArea) };
+    return { trayRect, workArea, popoverRect: computePopoverBounds(trayRect, workArea, this.activeSize()) };
   }
-  position({ trayRect, popoverRect }) {
+  position({ trayRect, popoverRect }, force = false) {
     this.trayRect = trayRect;
     this.outsideSince = null;
-    if (this.open && this.popoverRect &&
+    if (!force && this.open && this.popoverRect &&
+        this.popoverRect.width === popoverRect.width &&
+        this.popoverRect.height === popoverRect.height &&
         Math.abs(popoverRect.x - this.popoverRect.x) <= HOVER_MOVE_THRESHOLD &&
         Math.abs(popoverRect.y - this.popoverRect.y) <= HOVER_MOVE_THRESHOLD) return;
     this.popoverRect = popoverRect;
-    this.window.setBounds(popoverRect);
+    this.window?.setBounds?.(popoverRect);
   }
   clearHoverTimer() {
     if (this.hoverTimer) {
@@ -193,6 +233,11 @@ class TrayPopover {
     }, HOVER_WATCH_MS);
     this.hoverWatchTimer.unref?.();
   }
+  setTrayBackground(value) {
+    this.trayBackground = normalizeTrayBackground(value);
+    this.state = { ...this.state, trayBackground: this.trayBackground };
+    this.send();
+  }
   update(state) {
     const text = value => typeof value === 'string' ? value.slice(0, 1024) : '';
     const seconds = value => Number.isFinite(value) ? Math.max(0, value) : 0;
@@ -201,11 +246,20 @@ class TrayPopover {
       this.cover = safeCover(this.source);
       this.coverRequest = null;
     }
+    if ('trayBackground' in state) {
+      this.trayBackground = normalizeTrayBackground(state.trayBackground);
+    }
     this.state = {
       trackId: text(state.trackId), title: text(state.title), artist: text(state.artist),
       playing: !!state.playing, position: seconds(state.position), duration: seconds(state.duration),
       volume: Number.isFinite(state.volume) ? clamp(state.volume, 0, 1) : .75,
+      repeat: ['one', 'off', 'all'].includes(state.repeat) ? state.repeat : 'all',
+      shuffle: state.shuffle === true, roamingActive: state.roamingActive === true,
+      roamingPhase: ['searching', 'playing', 'paused', 'exhausted', 'failed'].includes(state.roamingPhase)
+        ? state.roamingPhase : 'idle',
       liked: !!state.liked, desktopLyricsVisible: !!state.desktopLyricsVisible,
+      trayBackground: this.trayBackground,
+      bgPanelOpen: this.bgPanelOpen,
     };
     this.send();
   }
@@ -240,7 +294,7 @@ class TrayPopover {
     win.webContents.on('will-navigate', event => event.preventDefault());
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.on('blur', () => {
-      if (this.window !== win || !this.open) return;
+      if (this.window !== win || !this.open || this.pickingFile) return;
       if (this.openMode === 'hover') {
         const cursor = this.screen?.getCursorScreenPoint?.();
         if (cursor && isCursorInHoverZone(cursor, this.trayRect, this.popoverRect, HOVER_ZONE_PAD)) return;
@@ -260,6 +314,10 @@ class TrayPopover {
         this.clearHoverTimer();
         this.stopHoverWatch();
         this.window = null;
+        this.presentation++;
+        this.pickingFile = false;
+        this.bgPanelOpen = false;
+        this.state = { ...this.state, bgPanelOpen: false };
         this.ready = this.open = false;
         this.openMode = null;
       }
@@ -333,12 +391,46 @@ class TrayPopover {
     this.openMode = 'click';
     if (this.ready) this.present('click');
   }
+  setBackgroundPanelOpen(nextOpen) {
+    const next = Boolean(nextOpen);
+    this.bgPanelOpen = next;
+    if (this.state) this.state = { ...this.state, bgPanelOpen: next };
+    if (next && this.openMode === 'hover') {
+      this.openMode = 'click';
+      this.stopHoverWatch();
+      this.lastShownAt = Date.now();
+      this.window?.focus?.();
+    }
+    if (this.open && this.window && !this.window.isDestroyed?.() && this.screen) {
+      this.position(this.resolveAnchor(this.trayRect), true);
+    }
+    this.send();
+  }
+  openBackgroundSettings(bounds) {
+    this.clearHoverTimer();
+    this.stopHoverWatch();
+    this.bgPanelOpen = true;
+    if (this.state) this.state = { ...this.state, bgPanelOpen: true };
+    if (!this.window || this.window.isDestroyed?.()) this.create();
+    this.position(this.resolveAnchor(bounds), true);
+    this.open = true;
+    this.openMode = 'click';
+    if (this.ready) this.present('click');
+  }
   hide() {
+    this.presentation++;
     this.clearHoverTimer();
     this.stopHoverWatch();
     this.open = false;
     this.openMode = null;
-    if (this.window && !this.window.isDestroyed?.()) this.window.hide();
+    if (this.bgPanelOpen) {
+      this.bgPanelOpen = false;
+      if (this.state) this.state = { ...this.state, bgPanelOpen: false };
+    }
+    if (this.window && !this.window.isDestroyed?.()) {
+      if (this.ready) this.window.webContents.send('tray-popover:hidden');
+      this.window.hide();
+    }
   }
   action(event, request) {
     if (!this.window || event.sender !== this.window.webContents ||
@@ -352,9 +444,50 @@ class TrayPopover {
         if (!Number.isFinite(value)) return false;
         this.broadcast('desktop:command', { action: type, value: clamp(value, 0, type === 'seek' ? this.state.duration : 1) });
         break;
-      case 'toggle-like': case 'lyrics':
+      case 'toggle-like': case 'lyrics': case 'toggle-roaming': case 'cycle-play-mode':
         this.broadcast('desktop:command', { action: type });
         break;
+      case 'toggle-bg-panel':
+        this.setBackgroundPanelOpen(typeof value === 'boolean' ? value : !this.bgPanelOpen);
+        break;
+      case 'choose-bg': {
+        if (!this.appearance?.chooseTrayBackground || this.pickingFile) return false;
+        this.pickingFile = true;
+        this.openMode = 'click';
+        this.stopHoverWatch();
+        const owner = this.window, presentation = this.presentation;
+        return Promise.resolve().then(() => {
+          if (this.window !== owner || owner.isDestroyed?.() || presentation !== this.presentation) return null;
+          return this.appearance.chooseTrayBackground(owner);
+        }).then(picked => {
+          if (this.window !== owner || owner.isDestroyed?.()) return false;
+          if (picked) this.setTrayBackground(picked);
+          return Boolean(picked);
+        }).finally(() => {
+          if (this.window !== owner) return;
+          this.pickingFile = false;
+          if (this.open && presentation === this.presentation && !owner.isDestroyed?.()) this.present('click');
+        });
+      }
+      case 'update-bg-config': {
+        if (!this.trayBackground || !value || typeof value !== 'object' || this.pickingFile) return false;
+        if (this.appearance?.updateTrayBackgroundConfig) {
+          return this.appearance.updateTrayBackgroundConfig(value).then(updated => {
+            this.setTrayBackground(updated);
+            return Boolean(this.trayBackground);
+          });
+        }
+        const { fit, zoom, x, y, opacity } = { ...this.trayBackground, ...value };
+        this.setTrayBackground({ ...this.trayBackground, fit, zoom, x, y, opacity });
+        break;
+      }
+      case 'clear-bg': {
+        if (this.pickingFile) return false;
+        return Promise.resolve(this.appearance?.clearTrayBackground?.()).then(() => {
+          this.setTrayBackground(null);
+          return true;
+        });
+      }
       case 'open-app': this.hide(); this.show(); break;
       case 'hide': this.hide(); break;
       default: return false;
@@ -366,7 +499,9 @@ class TrayPopover {
     this.stopHoverWatch();
     this.open = false;
     this.openMode = null;
+    this.bgPanelOpen = false;
+    this.pickingFile = false;
     if (this.window && !this.window.isDestroyed?.()) this.window.destroy();
   }
 }
-module.exports = { TrayPopover, computePopoverBounds, isCursorInHoverZone, safeCover };
+module.exports = { TrayPopover, computePopoverBounds, isCursorInHoverZone, safeCover, safeTrayMediaUrl, normalizeTrayBackground, SIZE, EXPANDED_SIZE };

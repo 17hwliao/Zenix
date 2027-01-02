@@ -1,4 +1,5 @@
-import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {RotateCcw} from 'lucide-react';
+import {type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {TrackView, LyricLineView} from '../../ui/types';
 import {flushSync} from 'react-dom';
 import {drawPlaylistGrid} from '../../ui/playlistTransition';
@@ -6,6 +7,9 @@ import {activeLyricIndex} from '../../core/lyrics';
 import {analyzeTrack, type AnalysisStage} from './audioAnalysis';
 import {recordingFor, recordingIdentity} from '../recording';
 import {
+  MANGA_THEME_PRESETS,
+  type MangaTheme,
+  type MangaShotSpec,
   type RhythmLiveState,
   type RhythmAudioAnalysis,
   type RhythmChart,
@@ -187,7 +191,7 @@ export function PureLyricsStage(props: StageProps) {
     platform,
     track,
     lines,
-    prefs: {fxMode},
+    prefs: {fxMode, mangaTheme},
     position,
     lyricOffset,
     reduced,
@@ -197,6 +201,7 @@ export function PureLyricsStage(props: StageProps) {
   const id = recordingIdentity(track as Parameters<typeof recordingIdentity>[0]);
   const line = lines[index];
   const caption = line?.text || track.title;
+  const shot = fxMode === 'manga' ? selectMangaShot(index) : undefined;
   const [system, setSystem] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
   useEffect(() => {
     const query = matchMedia('(prefers-reduced-motion: reduce)'),
@@ -205,8 +210,16 @@ export function PureLyricsStage(props: StageProps) {
     return () => query.removeEventListener('change', update);
   }, []);
   return (
-    <div className={'fx-stage ' + platform} data-effect={fxMode} data-reduced={system || reduced}>
-      {fxMode === 'rhythm' ? (
+    <div className={'fx-stage ' + platform} data-effect={fxMode} data-reduced={system || reduced}
+      data-layout={shot?.layout} data-direction={shot?.dir} data-playing={shot && playing}
+      style={shot && mangaStyle(mangaTheme, shot)}>
+      {shot ? (
+        <>
+          <MangaColorBar theme={mangaTheme}/>
+          <MangaPage key={id + '/' + index} theme={mangaTheme} shot={shot} caption={caption}
+            translation={props.translation !== false ? line?.translation : undefined}/>
+        </>
+      ) : fxMode === 'rhythm' ? (
         <RhythmGame key={id + recordingIdentity(recordingFor(track as Parameters<typeof recordingFor>[0]))} {...props} id={id} caption={caption} reduced={system || reduced} />
       ) : (
         <Visual
@@ -230,6 +243,307 @@ function bolt(a: Point, b: Point, depth: number): Point[] {
     noise = (Math.random() - 0.5) * 0.64;
   const mid: Point = [a[0] + dx * 0.5 + noise * dy, a[1] + dy * 0.5 - noise * dx];
   return [...bolt(a, mid, depth - 1), ...bolt(mid, b, depth - 1).slice(1)];
+}
+
+const mangaShots: readonly MangaShotSpec[] = [
+  {layout: 'slash-band', dir: 'from-left', angleDeg: -10, focus: [.84, .24], enterX: -70, enterY: 12, enterScale: 1},
+  {layout: 'reverse-slash', dir: 'from-right', angleDeg: 10, focus: [.16, .26], enterX: 70, enterY: 12, enterScale: 1},
+  {layout: 'stepped-split', dir: 'from-top', angleDeg: -5, focus: [.36, .68], enterX: 0, enterY: -56, enterScale: .95},
+  {layout: 'corner-wedge', dir: 'from-bottom-right', angleDeg: 13, focus: [.87, .86], enterX: 44, enterY: 38, enterScale: .76},
+  {layout: 'cinema-impact', dir: 'zoom-slam', angleDeg: 0, focus: [.5, .5], enterX: 0, enterY: 0, enterScale: 1.55},
+  {layout: 'dive-cut', dir: 'from-top-right', angleDeg: -13, focus: [.13, .78], enterX: 58, enterY: -52, enterScale: .9},
+  {layout: 'z-fold', dir: 'from-bottom-left', angleDeg: 7, focus: [.73, .32], enterX: -50, enterY: 40, enterScale: .86},
+  {layout: 'starburst-plaque', dir: 'split-open', angleDeg: -4, focus: [.5, .49], enterX: 0, enterY: 0, enterScale: .08},
+];
+
+export function selectMangaShot(index: number) {
+  return mangaShots[Math.max(0, Math.trunc(index) || 0) % mangaShots.length];
+}
+
+function mangaStyle(theme: MangaTheme, shot: MangaShotSpec) {
+  return {
+    '--manga-bg': theme.bg, '--manga-accent': theme.accent,
+    '--manga-ink': theme.ink, '--manga-paper': theme.paper,
+    '--manga-angle': shot.angleDeg + 'deg',
+    '--manga-enter-x': shot.enterX + 'cqw', '--manga-enter-y': shot.enterY + 'cqh',
+    '--manga-enter-scale': shot.enterScale,
+  } as CSSProperties;
+}
+
+const paletteNames = ['炽红热血', '电光钴蓝', '紫电暗潮', '疾风翠刃', '烈阳金闪', '极简墨韵'];
+function MangaColorBar({theme}: {theme: MangaTheme}) {
+  const [error, setError] = useState('');
+  function choose(mangaTheme: MangaTheme) {
+    try {
+      savePrefs({mangaTheme});
+      setError('');
+    } catch {
+      setError('配色未保存，请检查本地存储空间或权限');
+    }
+  }
+  return (
+    <div className="manga-color-bar" role="group" aria-label="漫画配色">
+      <div className="manga-presets">
+        {MANGA_THEME_PRESETS.map((item, i) => (
+          <FxButton key={item.presetId} variant="icon" data-preset={item.presetId}
+            aria-label={paletteNames[i]} title={paletteNames[i]} aria-pressed={theme.presetId === item.presetId}
+            onClick={() => choose(item)}>
+            <span style={{background: 'linear-gradient(135deg,' + item.accent + ' 38%,' + item.bg + ' 39%)'}}/>
+          </FxButton>
+        ))}
+      </div>
+      <div className="manga-edit">
+        {(['bg', 'accent'] as const).map(key => (
+          <label key={key}>
+            <span style={{background: theme[key]}}/>
+            {key === 'bg' ? '背景' : '高光'}
+            <input type="color" aria-label={key === 'bg' ? '背景色' : '强调色'} value={theme[key]}
+              onChange={event => choose({...theme, presetId: 'custom', [key]: event.currentTarget.value})}/>
+          </label>
+        ))}
+        <FxButton variant="ghost" aria-label="恢复默认配色" onClick={() => choose(MANGA_THEME_PRESETS[0])}>
+          <RotateCcw size={15} aria-hidden="true"/>重置
+        </FxButton>
+      </div>
+      {error && <span role="alert">{error}</span>}
+    </div>
+  );
+}
+
+// Draw in CSS pixels. The fixed print layer and moving cutout only repaint on
+// changes of shot, text metrics, viewport or palette, never on playback ticks.
+function drawManga(back: HTMLCanvasElement, plate: HTMLCanvasElement, text: HTMLElement,
+  theme: MangaTheme, shot: MangaShotSpec) {
+  const w = back.clientWidth, h = back.clientHeight;
+  if (!w || !h) return;
+  const scale = Math.min(devicePixelRatio, 2, 2000 / Math.max(w, h));
+  const {bg, accent, ink, paper} = theme;
+  const a = back.getContext('2d'), b = plate.getContext('2d');
+  if (!a || !b) return;
+  for (const ctx of [a, b]) {
+    ctx.canvas.width = Math.ceil(w * scale);
+    ctx.canvas.height = Math.ceil(h * scale);
+    ctx.scale(scale, scale);
+  }
+  const r = Math.min(w, h), diagonal = Math.hypot(w, h), turn = Math.PI * 2;
+  const polygon = (ctx: CanvasRenderingContext2D, color: string, points: Point[]) => {
+    ctx.beginPath();
+    for (const point of points) ctx.lineTo(...point);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  };
+  const {layout, focus: [fx, fy]} = shot;
+  a.fillStyle = bg;
+  a.fillRect(0, 0, w, h);
+  // Offset colour fields with a graduated screen-tone in opposing corners.
+  const mirror = fx < .5;
+  a.save();
+  if (mirror) { a.translate(w, 0); a.scale(-1, 1); }
+  polygon(a, accent, [[0, 0], [w * .64, 0], [w * .22, h * .27], [w * .34, h * .26], [0, h * .48]]);
+  polygon(a, ink, [[w, h], [w * .28, h], [w, h * .71]]);
+  const pitch = Math.max(8, r / 66);
+  for (const corner of [0, 1]) {
+    a.beginPath();
+    for (let y = 0; y < h * .39; y += pitch) {
+      for (let x = 0; x < w * .55; x += pitch) {
+        const size = pitch * .44 * (1 - x / (w * .55) - y / (h * .39));
+        if (size < .5) continue;
+        const dx = corner ? w - x : x, dy = corner ? h - y : y;
+        a.moveTo(dx + size, dy);
+        a.arc(dx, dy, size, 0, turn);
+      }
+    }
+    a.fillStyle = corner ? accent : ink;
+    a.fill();
+  }
+  a.restore();
+  a.save();
+  a.translate(w * fx, h * fy);
+  const rays = layout === 'stepped-split' || layout === 'z-fold' ? 26 : 88;
+  for (let i = 0; i < rays; i++) {
+    a.rotate(turn / rays);
+    const start = r * (.075 + ((i * 37) % 19) / 55);
+    const tip = diagonal * (.56 + (i % 7) * .08);
+    const edge = tip * (i % 6 === 0 ? .042 : .004 + (i % 5) * .003);
+    polygon(a, i % 7 === 0 ? paper : i % 3 ? ink : accent, [[start, 0], [tip, -edge], [tip, 0]]);
+  }
+  if (layout === 'cinema-impact') {
+    for (const radius of [.39, .42]) {
+      a.strokeStyle = paper;
+      a.lineWidth = radius === .39 ? 7 : 2;
+      a.beginPath();
+      a.arc(0, 0, r * radius, 0, turn);
+      a.stroke();
+    }
+  }
+  a.restore();
+
+  b.translate(w / 2, h / 2);
+  b.rotate(shot.angleDeg * Math.PI / 180);
+  const d = Math.max(r * .125, text.offsetHeight / 2 + 16);
+  const cut = Math.max(9, r * .035);
+  const strip = (color: string, y: number, height: number) => {
+    b.fillStyle = color;
+    b.fillRect(-diagonal, y, diagonal * 2, height);
+  };
+  const band = (color: string, points: Point[]) => polygon(b, color, points);
+  const L = w * .58;
+  switch (layout) {
+    case 'slash-band':
+      for (const sign of [-1, 1]) {
+        b.save();
+        b.scale(sign, sign);
+        strip(paper, d, cut);
+        strip(ink, d + cut, 4);
+        band(paper, [[-L, d + cut * 1.6], [L, d + cut * 1.2], [L, d + cut * 1.5], [-L, d + cut * 2.7]]);
+        b.restore();
+      }
+      break;
+    case 'reverse-slash':
+      band(paper, [[-L,-d-cut*3], [L,-d-cut*.4], [L,d+cut*2], [-L,d+cut*.45]]);
+      band(accent, [[-L,-d-cut*2], [L,-d], [-L,-d]]);
+      band(ink, [[-L,d+cut*3], [L,d+cut*2.3], [L,d+cut*3.8]]);
+      break;
+    case 'stepped-split':
+      for (const sign of [1, -1]) {
+        b.save();
+        b.scale(sign, sign);
+        const step: Point[] = [[-L,d-2], [-L,d+cut*3], [-w*.12,d+cut*3], [-w*.06,d+cut],
+          [w*.25,d+cut], [w*.3,d+cut*2], [L,d+cut*2], [L,d-2]];
+        b.translate(0, cut*.45);
+        band(paper, step);
+        b.translate(0, -cut*.45);
+        band(ink, step);
+        b.restore();
+      }
+      break;
+    case 'corner-wedge':
+      band(paper, [[-L,-d-cut*4], [L,-d-cut*.2], [L,d+cut*.2], [-L,d+cut*4]]);
+      band(ink, [[-L,-d-cut*3], [L,-d], [L,d], [-L,d+cut*3]]);
+      for (let i = 0; i < 5; i++) {
+        const x = w * (.35 - i * .17);
+        band(i % 2 ? paper : accent, [[x,d+cut*2], [x-cut,d+cut*3], [x-w*.35,d+cut*(4+i)]]);
+      }
+      break;
+    case 'cinema-impact':
+      for (const sign of [1,-1]) {
+        const teeth: Point[] = [[-L,sign*d]];
+        for (let i = 0; i <= 48; i++)
+          teeth.push([L * (i / 24 - 1), sign * (d + cut * (i%2 ? 1 : 2 + i%5))]);
+        teeth.push([L,sign*d]);
+        band(paper, teeth);
+        strip(ink, sign*d-cut*.6, cut*1.2);
+        strip(accent, sign*d-2, 4);
+      }
+      break;
+    case 'dive-cut':
+      for (const sign of [-1,1]) {
+        b.save();
+        b.scale(sign, sign);
+        strip(paper, d, cut*2);
+        strip(ink, d+cut*.5, cut*.8);
+        strip(ink, d+cut*2, 5);
+        for (let i = 0; i < 7; i++) {
+          const y = d + cut * (2.6 + i*.53);
+          band(i%2 ? accent : paper, [[L,y], [L,y+cut*.32], [w*(i*.11-.4),y]]);
+        }
+        b.restore();
+      }
+      break;
+    case 'z-fold':
+      for (const sign of [1,-1]) {
+        b.save();
+        b.scale(sign, sign);
+        const fold: Point[] = [[-L,d-1], [L,d-1], [L,d+cut], [-w*.12,d+cut],
+          [w*.2,d+cut*5], [-L,d+cut*2.5], [-w*.08,d+cut*3], [-w*.35,d+cut*.5]];
+        b.translate(0, cut*.75);
+        band(ink, fold);
+        b.translate(0, -cut*.35);
+        band(accent, fold);
+        b.translate(0, -cut*.4);
+        band(paper, fold);
+        b.restore();
+      }
+      break;
+    case 'starburst-plaque': {
+      for (const [color, size] of [[ink,1], [paper,.94], [accent,.84]] as const) {
+        const spikes: Point[] = [];
+        for (let i = 0; i < 40; i++) {
+          const theta = turn * i / 40, reach = size * (i%2 ? .51 : .8 + (i%7)*.04);
+          spikes.push([Math.cos(theta)*reach*w*.61, Math.sin(theta)*reach*(d+r*.31)]);
+        }
+        band(color, spikes);
+      }
+      const half = w * .47;
+      band(paper, [[-half,-d], [half,-d-cut], [half-cut,d], [-half,d+cut]]);
+      band(ink, [[-half+4,-d+4], [half-5,-d-cut+5], [half-cut-4,d-4], [-half+4,d+cut-5]]);
+      return;
+    }
+  }
+  strip(ink, -d, d*2);
+}
+
+function MangaPage({theme, shot, caption, translation}: {
+  theme: MangaTheme; shot: MangaShotSpec; caption: string; translation?: string;
+}) {
+  const back = useRef<HTMLCanvasElement>(null);
+  const plate = useRef<HTMLCanvasElement>(null);
+  const text = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const canvas = back.current!, cutout = plate.current!, lyric = text.current!;
+    const stage = canvas.parentElement!;
+    const bar = stage.querySelector<HTMLElement>('.manga-color-bar')!;
+    const tilt = Math.abs(Math.sin(shot.angleDeg * Math.PI / 180));
+    const draw = () => {
+      if (document.hidden || !canvas.clientHeight) return;
+      const h = canvas.clientHeight;
+      const top = bar.offsetTop + bar.offsetHeight + 8;
+      const available = Math.max(1, h - top - 8);
+      // Reserve room for the rotated corners even in short landscape windows.
+      const width = Math.min(canvas.clientWidth * .76, tilt ? available * .55 / tilt : Infinity);
+      lyric.style.width = width + 'px';
+      lyric.style.maxHeight = Math.min(h * .42, available - width * tilt) + 'px';
+      const extent = (lyric.offsetHeight + width * tilt) / 2;
+      const shift = Math.max(0, top + extent - h / 2);
+      stage.style.setProperty('--manga-shift', shift + 'px');
+      drawManga(canvas, cutout, lyric, theme, shot);
+    };
+    let frame = 0;
+    const schedule = () => {
+      if (!document.hidden && !frame) frame = requestAnimationFrame(() => {
+        frame = 0;
+        draw();
+      });
+    };
+    const visibility = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      stage.dataset.hidden = String(document.hidden);
+      draw();
+    };
+    const observer = new ResizeObserver(schedule);
+    observer.observe(canvas);
+    observer.observe(bar);
+    observer.observe(lyric);
+    document.addEventListener('visibilitychange', visibility);
+    visibility();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      document.removeEventListener('visibilitychange', visibility);
+      delete stage.dataset.hidden;
+      stage.style.removeProperty('--manga-shift');
+    };
+  }, [theme, shot]);
+  return <>
+    <canvas ref={back} aria-hidden="true"/>
+    <canvas ref={plate} className="manga-plate" aria-hidden="true"/>
+    <div className="fx-caption" ref={text} data-long={caption.length > 24 || (translation?.length ?? 0) > 32}>
+      {caption}
+      {translation && <small>{translation}</small>}
+    </div>
+  </>;
 }
 
 function Visual({
@@ -677,58 +991,6 @@ function Visual({
             path(points, '#d0f6ffbb');
             c.restore();
           }
-        } else if (mode === 'manga') {
-          c.translate(x, y);
-          // Kinetic manga speedlines with anime-style frame jitter & rushing energy streaks
-          const stepJitter = reduced ? 0 : Math.floor(t * 12);
-          c.save();
-          c.rotate(t * 0.16);
-          for (let i = 0; i < seeds.length; i++) {
-            const [a, b, d, e] = seeds[i];
-            const pulseLen = r * (0.14 + b * 0.32 + 0.08 * Math.sin(stepJitter * 1.7 + i));
-            c.rotate(a * turn);
-            path(
-              [
-                [length, 0],
-                [pulseLen, 0],
-                [length, 3 + d * 34 + (stepJitter + i) % 3 * 2.5],
-              ],
-              b > 0.82 ? '#fff' : '#090810',
-              1,
-              true
-            );
-            if (e > 0.68) {
-              const rush = ((e + t * (0.85 + d * 0.9)) % 1);
-              const startR = r * 0.16 + rush * length * 0.65;
-              c.globalAlpha = Math.sin(rush * Math.PI) * 0.85;
-              path(
-                [
-                  [startR, 0],
-                  [startR + 22 + d * 36, 0],
-                ],
-                '#fff',
-                2 + d * 2
-              );
-              c.globalAlpha = 1;
-            }
-          }
-          c.restore();
-          c.rotate(-0.14 + Math.sin(t * 2.4) * 0.008);
-          c.translate((index % 2 ? 1 : -1) * w * burst, 0);
-          for (const side of [-1, 1])
-            path(
-              [
-                [-w, side * r * 0.21],
-                [w, side * r * 0.25],
-                [w, side * r * 0.36],
-                [-w, side * r * 0.31],
-              ],
-              '#fff',
-              1,
-              true
-            );
-          c.fillStyle = '#090810';
-          c.fillRect(-w, -r * 0.18, w * 2, r * 0.36);
         }
         c.restore();
         if (!reduced && !document.hidden) frame = requestAnimationFrame(draw);

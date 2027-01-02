@@ -10,6 +10,7 @@ import {trackCoverUrl} from '../core/trackCover';
 import {recordFeatureUsage, useFeatureUsageOrder} from '../core/usageFrequency';
 import {usePlaybackPosition} from '../core/usePlaybackClock';
 import {TONE_PRESETS, useBackgroundTone} from '../features/themes/backgroundTone';
+import RadialPlayModeButton from './RadialPlayModeButton';
 import CoverArt from './CoverArt';
 import {useDesktopLayoutMode, writeDesktopLayoutMode} from './desktopLayoutMode';
 import {formatTime} from './formatTime';
@@ -74,7 +75,7 @@ function playback(shell: ZenixShellProps) {
   return {song, toggle, playing: !!currentTrack && shell.playing};
 }
 
-function PlaybackPanel({shell, loadingHidden, onRecallLoading, onSearch, onSettings, onQueue, onSpace}: HubProps) {
+function PlaybackPanel({shell, loadingHidden, onRecallLoading, onSearch, onSettings, onQueue, reduced}: HubProps) {
   const {song, toggle, playing} = playback(shell);
   const {personal, currentTrack, onToggleSaved} = shell;
   if (!song) return <div className="island-grid island-cold">
@@ -103,7 +104,10 @@ function PlaybackPanel({shell, loadingHidden, onRecallLoading, onSearch, onSetti
             disabled={!onToggleSaved} onClick={() => onToggleSaved?.('favorites', song)}/>
           <Action label="桌面歌词" icon={Captions} pressed={!!shell.desktopLyricsVisible} onClick={shell.onToggleDesktopLyrics}/>
           <Action label="播放队列" icon={ListMusic} onClick={onQueue}/>
-          <Action label="进入音乐空间" icon={Disc3} onClick={onSpace}/>
+          <RadialPlayModeButton variant="desktop" reduced={reduced}
+            shuffle={!!shell.shuffle} repeat={shell.repeat ?? 'off'}
+            disabled={!shell.onSetPlaybackMode}
+            onSelectMode={next => shell.onSetPlaybackMode?.(next.shuffle, next.repeat)}/>
         </div>
       </div>
     </div>

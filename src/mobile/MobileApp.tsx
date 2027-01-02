@@ -662,6 +662,7 @@ const settingsContent = useMemo(() => (page === 'settings' && <MobileSettings on
       onExpand={setIslandExpanded}
       onHome={() => setPage('home')}
       onSearch={openSearch}
+      onSetPlaybackMode={next => void act('mode', next)}
       onSpace={track ? openPlayingSpace : historyTracks.length ? enter : library}
       onRoaming={() => void startRoaming()}
       onSources={sources}

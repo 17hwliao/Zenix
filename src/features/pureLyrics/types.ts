@@ -29,7 +29,30 @@ export type RhythmChart = {
   lanes: number; notes: RhythmNote[]; bpm?: number; source?: 'audio' | 'lyric' | 'imported';
   sections?: RhythmSection[]; speedCurve?: Array<{timeMs: number; multiplier: number}>;
 };
+export type MangaTheme = {presetId: string; bg: string; accent: string; ink: string; paper: string};
+export const MANGA_THEME_PRESETS: readonly MangaTheme[] = [
+  {presetId: 'crimson', bg: '#dd0824', accent: '#ff2b4a', ink: '#090810', paper: '#ffffff'},
+  {presetId: 'cobalt', bg: '#1646d8', accent: '#38bdf8', ink: '#070d1f', paper: '#f8fbff'},
+  {presetId: 'cyber', bg: '#6d28d9', accent: '#f472b6', ink: '#0c0716', paper: '#fdfaff'},
+  {presetId: 'emerald', bg: '#047857', accent: '#34d399', ink: '#051410', paper: '#f3fffb'},
+  {presetId: 'amber', bg: '#d97706', accent: '#fde047', ink: '#160d04', paper: '#fffdf5'},
+  {presetId: 'ink', bg: '#27272a', accent: '#f43f5e', ink: '#09090b', paper: '#fafafa'},
+];
+
+export type MangaShotSpec = {
+  layout: 'slash-band' | 'reverse-slash' | 'stepped-split' | 'corner-wedge' |
+    'cinema-impact' | 'dive-cut' | 'z-fold' | 'starburst-plaque';
+  dir: 'from-left' | 'from-right' | 'from-top' | 'from-bottom-right' |
+    'zoom-slam' | 'from-top-right' | 'from-bottom-left' | 'split-open';
+  angleDeg: number;
+  focus: [number, number];
+  enterX: number;
+  enterY: number;
+  enterScale: number;
+};
+
 export type PureLyricsPrefs = {
+  mangaTheme: MangaTheme;
   mobileFullLyricsLayout: 'swipe' | 'inline';
   fxMode: PureLyricsFxId;
   difficulty: RhythmDifficulty;

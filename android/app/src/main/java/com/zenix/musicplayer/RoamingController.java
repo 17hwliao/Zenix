@@ -136,6 +136,15 @@ final class RoamingController implements AutoCloseable {
         runtime.main.post(preloadTick);
     }
     boolean isActive(){return active;}
+    void cancelPendingStart() {
+        if (!startRequested) return;
+        startRequested = false;
+        if (!active && "searching".equals(phase)) {
+            phase = "idle";
+            message = "";
+            runtime.emit();
+        }
+    }
     boolean needsRetry(){return active&&(phase.equals("failed")||phase.equals("exhausted")||paused&&listening==null);}
     boolean pending(){return active&&!paused&&(waiting||phase.equals("searching")&&listening==null);}
     void userPause(){if(!active)return;sample();selection++;paused=true;phase="paused";message="漫游已暂停";save();runtime.emit();}
@@ -174,8 +183,8 @@ final class RoamingController implements AutoCloseable {
         active=true;paused=false;waiting=true;phase="searching";message=hasPreferred?"正在按你指定的歌手与风格寻找新歌曲":"正在根据你的听歌习惯寻找新歌曲";save();runtime.emit();next(false);
     }
     void retry(){retryAt=0;if(!initialized){start();return;}if(!active||queries.isEmpty()){start();return;}generation++;selection++;searching=false;failures=0;searchFailures=0;emptySearches=0;for(Query query:queries.values())if(query.done){query.done=false;if(query.cursor.equals("null"))query.cursor="";}paused=false;waiting=true;phase="searching";message="正在继续寻找新歌曲";runtime.emit();next(false);}
-    void stop(){retryAt=0;branch=null;generation++;selection++;searching=false;waiting=false;finish("interrupted");active=false;paused=false;phase="idle";message="";replay.clear();service.leaveRoaming();save();runtime.emit();}
-    void normalQueue(){if(active)stop();else finish("skip");}
+    void stop(){cancelPendingStart();retryAt=0;branch=null;generation++;selection++;searching=false;waiting=false;finish("interrupted");active=false;paused=false;phase="idle";message="";replay.clear();service.leaveRoaming();save();runtime.emit();}
+    void normalQueue(){cancelPendingStart();if(active)stop();else finish("skip");}
     void next(boolean ended){
         runtime.main.removeCallbacks(preloadTick);if(active)runtime.main.post(preloadTick);
         if(active&&!ended){JSONObject forward=replay.next(listening==null?"":listening.optString("id"));if(forward!=null){playAgain(forward);return;}}
@@ -269,7 +278,7 @@ final class RoamingController implements AutoCloseable {
     }
     private void save(){if(affinity.length()>256){List<String> keys=new ArrayList<>();for(Iterator<String> it=affinity.keys();it.hasNext();)keys.add(it.next());keys.sort(Comparator.comparingLong(key->{JSONObject entry=affinity.optJSONObject(key);return entry==null?0:entry.optLong("updatedAt",entry.optLong("at"));}));for(int i=0;i<keys.size()-256;i++)affinity.remove(keys.get(i));}JSONObject value=persisted(),marks=Json.copy(dirtySeen);persistence.execute(()->{try{ledger.save(marks);runtime.store.set("roaming",value);runtime.main.post(()->acknowledge(marks));}catch(Exception error){persistenceFailed(error);}});}
     private void acknowledge(JSONObject marks){for(Iterator<String> keys=marks.keys();keys.hasNext();){String key=keys.next();JSONObject current=dirtySeen.optJSONObject(key),saved=marks.optJSONObject(key);if(current!=null&&saved!=null&&current.toString().equals(saved.toString()))dirtySeen.remove(key);}}
-    private void persistenceFailed(Exception error){runtime.main.post(()->{if(closed)return;if(!initialized)initializationError="无法迁移漫游记录，原记录已保留，请释放存储并重启";generation++;selection++;waiting=false;searching=false;paused=true;phase="failed";message="无法保存漫游记录，请检查设备存储后重试";service.waitForRoaming();runtime.emit();});}
+    private void persistenceFailed(Exception error){runtime.main.post(()->{if(closed)return;if(!initialized){startRequested=false;initializationError="无法迁移漫游记录，原记录已保留，请释放存储并重启";}generation++;selection++;waiting=false;searching=false;paused=true;phase="failed";message="无法保存漫游记录，请检查设备存储后重试";service.waitForRoaming();runtime.emit();});}
     static String normalize(String value){return value.toLowerCase(Locale.ROOT).replaceAll("[\\s\"'`“”‘’.,，。!！?？:：;；·•_\\-—()（）\\[\\]【】{}<>《》]","");}
     static List<String> artists(JSONObject song){TreeSet<String> names=new TreeSet<>();for(String name:song.optString("artist").split("(?i)\\s*(?:[/、&＋+]|\\b(?:feat\\.?|ft\\.?|featuring)\\b|\\s[xX]\\s)\\s*")){String value=normalize(name);if(!value.isEmpty()&&!value.matches("未知歌手|unknown|unknownartist|variousartists|群星"))names.add(value);}return new ArrayList<>(names);}
     static String identity(JSONObject song){String title=normalize(song.optString("title"));List<String> names=artists(song);String raw=!title.isEmpty()&&!names.isEmpty()?title+"|"+String.join("&",names):title+"|"+normalize(song.optString("artist"))+"|"+song.optString("remoteId",song.optString("path",song.optString("id")));int a=0x811c9dc5,b=5381;for(int i=0;i<raw.length();i++){a=(a^raw.charAt(i))*0x01000193;b=(b*33)^raw.charAt(i);}return "v1:"+String.format(Locale.ROOT,"%08x%08x",a,b);}

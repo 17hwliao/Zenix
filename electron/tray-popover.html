@@ -3,69 +3,122 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'self' 'sha256-Xe01MWyF//L/BQMLo488ZRw3Ry4Vz91x/kbRBB6cfUk='; img-src 'self' data: https: http: file: app-asset:; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'self' 'sha256-URD9H/0sSWa00fYOt1LR2Zsskm5Rd1Qh1AMCIxItqmE='; img-src 'self' data: https: http: file: app-asset: yzqxy:; media-src file: yzqxy:; font-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Zenix · 托盘歌曲条</title>
 <link rel="stylesheet" href="../dist/ui/native-style.css">
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;background:transparent;color:#f5f7ff;user-select:none;font:13px/1.4 "Segoe UI","Microsoft YaHei",sans-serif}
-main{position:relative;isolation:isolate;display:grid;grid-template-rows:54px 1fr 42px;height:100%;padding:14px 16px 12px;border:1px solid rgba(255,255,255,.16);border-radius:21px;overflow:hidden;background:linear-gradient(118deg,#252c3cf5,#121722f5 80%);backdrop-filter:blur(28px);box-shadow:inset 0 1px #ffffff14}
-main::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at 12% 0%,#86bdff24,transparent 63%),linear-gradient(126deg,#fff1,transparent 56%)}
-main.appear{animation:rise .16s ease-out}
-@keyframes rise{from{opacity:.6;transform:translateY(5px)}}
-#ambient{position:absolute;z-index:-2;left:-10%;top:-50%;width:115%;height:180%;object-fit:cover;opacity:.34;filter:blur(38px) saturate(1.35);mask-image:linear-gradient(135deg,black,transparent 85%)}
-header,.controls,.progress,.info,.actions,.sound{display:flex;align-items:center;min-width:0}
-header{gap:12px}
-.cover{flex:none;display:grid;place-items:center;width:54px;height:54px;border-radius:12px;background:linear-gradient(140deg,#646d84,#242b3c);box-shadow:0 3px 9px #0003,inset 0 0 0 1px #fff2;overflow:hidden}
+main{position:relative;isolation:isolate;display:grid;grid-template-rows:54px 28px 50px 44px;align-content:space-between;height:100%;padding:12px 15px 8px;border:1px solid #ffffff30;border-radius:21px;overflow:hidden;background:linear-gradient(122deg,#27364a,#121a2a 72%)}
+main.bg-open{grid-template-rows:54px 28px 50px 44px minmax(146px,1fr);row-gap:3px;align-content:stretch;overflow-y:auto}
+main::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at 9% 5%,#86bdff29,transparent 60%),linear-gradient(128deg,transparent 73%,#9edbff09 73%)}
+main.has-bg::before{opacity:.35}
+#ambient{position:absolute;z-index:-2;inset:0;width:100%;height:100%;object-fit:cover;opacity:.28;filter:blur(26px) saturate(1.35);mask-image:linear-gradient(135deg,black,transparent 88%)}
+main.has-bg #ambient{display:none}
+.bg-layer{position:absolute;inset:0;z-index:-2;overflow:hidden;pointer-events:none}
+.bg-media{width:100%;height:100%;display:block;object-fit:var(--bg-fit,cover);object-position:var(--bg-x,50%) var(--bg-y,50%);transform:scale(var(--bg-zoom,1));transform-origin:var(--bg-x,50%) var(--bg-y,50%);opacity:var(--bg-opacity,.78)}
+.bg-scrim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(12,18,30,.66),rgba(10,14,24,.72))}
+header,.controls,.progress,.info,.byline,.actions,.dock,.sound,.bg-bar,.bg-fits{display:flex;align-items:center;min-width:0}
+header{gap:10px}
+.cover{flex:none;display:grid;place-items:center;width:54px;height:54px;border-radius:13px;background:linear-gradient(140deg,#647590,#242b3c);box-shadow:0 0 0 1px #ffffff40;overflow:hidden}
+.playing .cover{box-shadow:0 0 0 1px #acffecaa,0 0 13px #89ffe438}
 .cover>*{grid-area:1/1}
 .cover svg{width:37px;height:37px;color:#e6edff}
 #art{width:54px;height:54px;object-fit:cover}
 .copy{min-width:0;flex:1}
-.info{gap:8px;margin-bottom:4px}
+.info,.byline{gap:7px}
+.info{margin-bottom:5px}
 #status{flex:none;width:6px;height:6px;border-radius:50%;background:#bcc5d3}
-.playing #status{background:#8cf6de;box-shadow:0 0 8px #68ffdbab}
+.playing #status{background:#90f8dc;animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 4px #90f8dc25}}
 #title,#artist{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #title{font-weight:650;font-size:16px}
-#artist{color:#d1d6e3}
-.actions{align-self:flex-start;margin:-3px -6px 0 0;gap:2px}
-button{display:grid;place-items:center;flex:none;color:inherit;border:0;padding:0;width:32px;height:32px;border-radius:50%;background:transparent;cursor:pointer;transition:background .14s,transform .12s,color .15s}
-button[data-variant=ghost]{width:29px;height:29px;color:#dae0ed}
-button[data-variant=secondary]{background:#ffffff12}
-button[data-variant=danger]{color:#ff94a5}
-button:enabled:hover{background:#ffffff21}
-button:enabled:active{transform:scale(.92)}
-:focus-visible{outline:2px solid #a3e6ff;outline-offset:1px}
+#artist{color:#d5dce9;font-size:12px}
+#badge{flex:none;padding:2px 7px;font-size:11px;line-height:16px;background:#ccdeff19;border-radius:10px;color:#dce6ff;white-space:nowrap}
+.roaming #badge{background:#6ff8da20;color:#a7ffe9}
+.actions{margin-right:-6px;align-self:flex-start;gap:1px}
+button{display:grid;place-items:center;flex:none;color:inherit;border:0;padding:0;width:44px;height:44px;border-radius:50%;background:transparent;cursor:pointer;transition:background .14s,transform .12s,color .15s;font:inherit}
+button[data-variant=ghost]{width:32px;height:32px;color:#dae0ed}
+button[data-variant=secondary]{background:#ffffff14}
+button[data-variant=danger]{color:#ff94a5;background:#ff7a9218}
+button:enabled:hover{background:#ffffff24}
+button:enabled:active{transform:scale(.94)}
+:focus-visible{outline:2px solid #a3e6ff;outline-offset:-2px}
 button:disabled,input:disabled,button[aria-busy=true]{opacity:.45;cursor:default}
-svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 .actions svg{width:16px;height:16px}
-.progress{gap:10px;font:11px "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:#d6dcea}
-input{appearance:none;min-width:0;width:100%;margin:0;cursor:pointer;height:24px;touch-action:none;background:linear-gradient(to right,#e6f6ff var(--fill,0%),#ffffff38 var(--fill,0%)) left center/100% 3px no-repeat}
-input::-webkit-slider-thumb{appearance:none;width:9px;height:9px;background:#fff;border-radius:50%;box-shadow:0 1px 4px #0004}
+#bgBtn[aria-pressed=true],main.has-bg #bgBtn{color:#a7ffe9;background:#6ff8da20}
+.progress{gap:10px;font:12px "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:#d6dcea}
+input{appearance:none;min-width:0;width:100%;margin:0;cursor:pointer;height:28px;touch-action:none;background:linear-gradient(to right,#abf5e1 var(--fill,0%),#ffffff38 var(--fill,0%)) left center/100% 4px no-repeat}
+input::-webkit-slider-thumb{appearance:none;width:10px;height:10px;background:#fff;border-radius:50%}
 input:enabled:hover::-webkit-slider-thumb{transform:scale(1.24)}
-.controls{justify-content:space-between;margin-left:-5px;gap:3px}
-button[data-variant=primary]{background:#f4f8ff;color:#161e2d;width:42px;height:42px;box-shadow:0 3px 12px #0003}
+.controls{justify-content:space-between;padding:0 3px}
+button[data-variant=primary]{background:#f4f8ff;color:#161e2d}
 button[data-variant=primary]:hover{background:#c9ecff}
 .solid,#like[aria-pressed=true] svg{fill:currentColor;stroke:none}
-#like[aria-pressed=true]{color:#ff8298}
-#lyrics[aria-pressed=true]{color:#9cffe3;background:#9cffe315}
-.sound{width:29%;padding-left:5px;border-left:1px solid #ffffff26}
-.sound svg{width:18px}
+#like[aria-pressed=true]{color:#ff90a6}
+.dock{gap:8px}
+.dock button[data-variant=secondary]{display:flex;justify-content:center;gap:6px;width:auto;padding:0 12px;height:36px;border-radius:18px;font-weight:600;font-size:12px;white-space:nowrap}
+.dock button[data-variant=secondary]:hover{box-shadow:inset 0 0 0 1px #ffffff66}
+.dock svg{width:17px;height:17px}
+#lyrics[aria-pressed=true]{color:#c7deff;background:#8ebafd26}
+#roam[aria-pressed=true]{color:#a7ffe9;background:linear-gradient(105deg,#68efce21 32%,#68efce47 50%,#68efce21 68%) 100% 0/240% 100%;animation:flow 4s ease-in-out infinite}
+@keyframes flow{60%,100%{background-position:0 0}}
+.sound{flex:1}
+#mute{width:36px}
+.bg-panel{display:grid;grid-template-rows:28px 26px 1fr;gap:4px;padding:6px 10px;border-radius:14px;background:rgba(10,16,28,.72);border:1px solid #ffffff24}
+.bg-bar{gap:6px}
+.bg-pill{display:inline-flex;align-items:center;justify-content:center;gap:4px;width:auto;height:26px;padding:0 10px;border-radius:13px;font-size:11px;font-weight:650;white-space:nowrap}
+#bgUpload{background:#90f8dc;color:#111c26}
+#bgUpload:enabled:hover{background:#b4ffea}
+#bgName{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:11px;color:#cfd7e6}
+.bg-fits{gap:5px;font-size:11px;color:#cfd7e6}
+.bg-fits>span{flex:none}
+.bg-fit-btn{width:auto;height:24px;padding:0 9px;border-radius:12px;font-size:11px;font-weight:600;background:#ffffff12;color:#dce4f2}
+.bg-fit-btn[aria-pressed=true]{background:#a7ffe92b;color:#a7ffe9;box-shadow:inset 0 0 0 1px #8cf6de80}
+.bg-sliders{display:grid;grid-template-columns:1fr 1fr;column-gap:12px;row-gap:2px;align-items:center}
+.bg-field{display:grid;grid-template-columns:auto 1fr;grid-template-rows:14px 20px;column-gap:6px;align-items:center;font-size:11px;color:#d6dcea}
+.bg-field b{font-weight:600}
+.bg-field span{justify-self:end;font-variant-numeric:tabular-nums;color:#a7ffe9}
+.bg-field input{grid-column:1/-1;height:18px}
 [hidden]{display:none}
-@media(max-width:335px){main{padding-inline:12px}header{gap:8px}.sound{padding-left:1px}}
-@media(prefers-reduced-motion:reduce){main.appear,button{animation:none;transition:none}}
+@media(max-width:355px){
+  main{padding-inline:10px}
+  header,.dock{gap:5px}
+  button[data-variant=ghost]{width:30px;height:30px}
+  .byline{gap:4px}
+  #badge{padding-inline:5px}
+  .dock button[data-variant=secondary]{padding-inline:8px;gap:4px}
+  .bg-panel{padding-inline:8px}
+  .bg-pill{padding-inline:7px}
+}
+@media(max-height:195px){
+  main{padding-block:5px;grid-template-rows:48px 24px 40px 36px}
+  .cover,#art{width:46px;height:46px}
+  .controls button{width:38px;height:38px}
+  .sound button,.dock button[data-variant=secondary]{height:34px}
+  input{height:24px}
+}
+@media(prefers-reduced-motion:reduce){.playing #status,#roam[aria-pressed=true],button{animation:none;transition:none}}
 </style>
 </head>
 <body>
 <main aria-label="托盘歌曲条">
   <img id="ambient" alt="" hidden>
+  <div id="bgLayer" class="bg-layer" hidden>
+    <img id="bgImage" class="bg-media" alt="" hidden>
+    <video id="bgVideo" class="bg-media" muted loop playsinline preload="metadata" hidden></video>
+    <div id="bgScrim" class="bg-scrim"></div>
+  </div>
   <header>
     <div class="cover">
       <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="#1c2333"/><circle cx="20" cy="20" r="6" fill="currentColor"/><circle cx="20" cy="20" r="2" fill="#273043" stroke="none"/><path d="M8 18a12 12 0 0 1 10-10m14 14a12 12 0 0 1-10 10"/></svg>
       <img id="art" alt="" hidden>
     </div>
-    <div class="copy"><div class="info"><strong id="title">还没有播放歌曲</strong><span id="status" role="img" aria-label="已暂停"></span></div><div id="artist">Zenix</div></div>
+    <div class="copy"><div class="info"><strong id="title">还没有播放歌曲</strong><span id="status" role="img" aria-label="已暂停"></span></div><div class="byline"><span id="artist">Zenix</span><span id="badge">列表循环</span></div></div>
     <div class="actions">
+      <button type="button" data-variant="ghost" data-action="toggle-bg-panel" id="bgBtn" aria-controls="bgPanel" aria-label="背景设置" aria-expanded="false" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-4.5-4.5L6 20"/></svg></button>
       <button type="button" data-variant="ghost" data-action="open-app" aria-label="打开 Zenix"><svg viewBox="0 0 24 24"><path d="M14 4h6v6m0-6L10 14M9 5H5v14h14v-4"/></svg></button>
       <button type="button" data-variant="ghost" data-action="hide" aria-label="收起"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
     </div>
@@ -76,12 +129,36 @@ button[data-variant=primary]:hover{background:#c9ecff}
     <button type="button" data-variant="icon" data-action="previous" aria-label="上一首"><svg viewBox="0 0 24 24" class="solid"><path d="M4 4h2.6v16H4zm4 8L20 4v16z"/></svg></button>
     <button type="button" data-variant="primary" data-action="play-pause" id="play" aria-label="播放"><svg viewBox="0 0 24 24" class="solid"><path id="playIcon" d="M6 2 22 12 6 22Z"/></svg></button>
     <button type="button" data-variant="icon" data-action="next" aria-label="下一首"><svg viewBox="0 0 24 24" class="solid"><path d="M17.4 4H20v16h-2.6zM16 12 4 4v16z"/></svg></button>
-    <button type="button" data-variant="icon" data-action="lyrics" id="lyrics" aria-label="悬浮歌词" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="4"/><path d="M6 10h12M6 14h5m3 0h4"/></svg></button>
+    <button type="button" data-variant="icon" data-action="cycle-play-mode" id="mode" aria-label="切换播放模式，当前列表循环"><svg viewBox="0 0 24 24"><path id="modeIcon" d="M3 10V9Q3 6 6 6H20M17 3l3 3-3 3M21 14v1q0 3-3 3H4m3-3-3 3 3 3"/></svg></button>
+  </div>
+  <div class="dock">
+    <button type="button" data-variant="secondary" data-action="lyrics" id="lyrics" aria-label="开启桌面歌词" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="4"/><path d="M6 10h12M6 14h5m3 0h4"/></svg>桌面歌词</button>
+    <button type="button" data-variant="secondary" data-action="toggle-roaming" id="roam" aria-label="开启音乐漫游" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M16.5 7.5l-3 6-6 3 3-6Z"/></svg>音乐漫游</button>
     <div class="sound">
       <button type="button" data-variant="icon" id="mute" aria-label="静音"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path id="waves" d="M16 9q3 3 0 6m3-9q6 6 0 12"/></svg></button>
       <input id="volume" aria-label="音量" type="range" min="0" max="1" step=".01" value=".75">
     </div>
   </div>
+  <section id="bgPanel" class="bg-panel" aria-label="托盘背景与播放大小配置" hidden>
+    <div class="bg-bar">
+      <button type="button" data-variant="secondary" data-action="choose-bg" id="bgUpload" class="bg-pill" aria-label="上传背景图片或视频">上传图片/视频</button>
+      <span id="bgName" role="status">未设置背景</span>
+      <button type="button" data-variant="secondary" id="bgReset" class="bg-pill" aria-label="重置背景构图" disabled>重置</button>
+      <button type="button" data-variant="danger" data-action="clear-bg" id="bgClear" class="bg-pill" aria-label="清除背景" disabled>清除</button>
+    </div>
+    <div class="bg-fits" role="group" aria-label="背景显示模式">
+      <span>显示</span>
+      <button type="button" class="bg-fit-btn" data-bg-fit="cover" aria-pressed="true" aria-label="铺满显示" disabled>铺满</button>
+      <button type="button" class="bg-fit-btn" data-bg-fit="contain" aria-pressed="false" aria-label="完整显示" disabled>完整</button>
+      <button type="button" class="bg-fit-btn" data-bg-fit="fill" aria-pressed="false" aria-label="拉伸填满" disabled>拉伸</button>
+    </div>
+    <div class="bg-sliders">
+      <label class="bg-field"><b>缩放</b><span id="bgZoomVal">100%</span><input id="bgZoom" type="range" min="0.5" max="2.5" step="0.01" value="1" aria-label="背景缩放大小" disabled></label>
+      <label class="bg-field"><b>透明</b><span id="bgOpacityVal">78%</span><input id="bgOpacity" type="range" min="0.2" max="1" step="0.01" value="0.78" aria-label="背景透明度" disabled></label>
+      <label class="bg-field"><b>水平</b><span id="bgPosXVal">50%</span><input id="bgPosX" type="range" min="0" max="100" step="1" value="50" aria-label="背景水平位置" disabled></label>
+      <label class="bg-field"><b>垂直</b><span id="bgPosYVal">50%</span><input id="bgPosY" type="range" min="0" max="100" step="1" value="50" aria-label="背景垂直位置" disabled></label>
+    </div>
+  </section>
 </main>
 </body>
 </html>
