@@ -8,19 +8,19 @@ test('collaboration uses separate grants, real HTTP inbox, explicit receipts and
   const pair=(await post({action:'pair',code:remote.status().code})).value(),token=pair.token;remote.approve(token,true);
   const request=extra=>post({action:'collaboration',token,request:extra});
   assert.equal((await request({action:'send',payload:{kind:'submission',track:song}})).status,400);
-  remote.collaborate({action:'permissions',id:token,permissions:{submission:true}});
+  await remote.collaborate({action:'permissions',id:token,permissions:{submission:true}});
   const submitted=(await request({action:'send',payload:{kind:'submission',track:song}})).value();assert.equal(submitted.status,'pending');assert.equal(commands.length,0,'submission cannot trigger media commands');
-  const state=remote.collaborate({action:'state'});assert.equal(state.tickets[0].payload.track.audioUrl,'');assert(!JSON.stringify(state).includes('secret'));assert(!JSON.stringify(state).includes('C:/private'));
+  const state=await remote.collaborate({action:'state'});assert.equal(state.tickets[0].payload.track.audioUrl,'');assert(!JSON.stringify(state).includes('secret'));assert(!JSON.stringify(state).includes('C:/private'));
   assert.equal((await request({action:'ack',id:submitted.id,accepted:true})).status,400,'sender cannot self-approve');
-  remote.collaborate({action:'ack',id:submitted.id,accepted:true});assert.equal((await request({action:'state'})).value().tickets[0].status,'accepted');
-  assert.throws(()=>remote.collaborate({action:'ack',id:submitted.id,accepted:true}),/已处理/);
+  await remote.collaborate({action:'ack',id:submitted.id,accepted:true});assert.equal((await request({action:'state'})).value().tickets[0].status,'accepted');
+  await assert.rejects(()=>remote.collaborate({action:'ack',id:submitted.id,accepted:true}),/已处理/);
   assert.equal((await request({action:'send',payload:{kind:'handoff',track:song,queue:[song],playing:true,position:42}})).status,400,'submission grant does not grant handoff');
-  remote.collaborate({action:'permissions',id:token,permissions:{handoff:true,sync:true}});
-  const transfer=remote.collaborate({action:'send',id:token,payload:{kind:'handoff',track:song,queue:[song],playing:true,position:42}});assert.equal(transfer.status,'pending');
-  remote.collaborate({action:'permissions',id:token,permissions:{handoff:false,sync:true}});assert.equal((await request({action:'ack',id:transfer.id,accepted:true})).status,400,'revoked grant prevents acceptance');
+  await remote.collaborate({action:'permissions',id:token,permissions:{handoff:true,sync:true}});
+  const transfer=await remote.collaborate({action:'send',id:token,payload:{kind:'handoff',track:song,queue:[song],playing:true,position:42}});assert.equal(transfer.status,'pending');
+  await remote.collaborate({action:'permissions',id:token,permissions:{handoff:false,sync:true}});assert.equal((await request({action:'ack',id:transfer.id,accepted:true})).status,400,'revoked grant prevents acceptance');
   assert.equal(commands.length,0,'only receiver playback adapter may start/stop audio');
   await post({action:'disconnect',token});assert.equal((await request({action:'state'})).status,400);
-  assert.equal(remote.collaborate({action:'state'}).tickets.length,0,'disconnect releases unconsumed private payloads');
+  assert.equal((await remote.collaborate({action:'state'})).tickets.length,0,'disconnect releases unconsumed private payloads');
 });
 test('sync carries selected portable metadata only and rejects unsafe local paths',()=>{
   const value=payload({kind:'sync',sections:['liked','preferences'],personal:{liked:[song],favorites:[song],playlists:[{name:'do not send',tracks:[song]}]},preferences:{version:{mode:'live',headers:{Authorization:'secret'}},roaming:{scope:'saved',password:'secret'}},headers:{Authorization:'secret'}});

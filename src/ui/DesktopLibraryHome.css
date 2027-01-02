@@ -8,9 +8,10 @@
 }
 
 .yz-shell--library.has-docked-player { --desktop-dock-height: 82px; }
+.yz-shell--library.is-nav-collapsed { --desktop-nav-width: 64px; }
 .yz-shell--library:has(.yz-lattice.is-immersive) { --desktop-nav-width: 0px; }
 .yz-shell--library:has(.yz-lattice.is-immersive) .zenix-desktop-nav { display: none; }
-.yz-shell--library .yz-page { left: var(--desktop-nav-width); }
+.yz-shell--library .yz-page { left: var(--desktop-nav-width); transition: left .22s cubic-bezier(.22, 1, .36, 1); }
 .yz-shell--library .yz-lattice-search-zone { padding-top: 37px; width: min(570px, calc(100% - 110px)); }
 .yz-shell--library .yz-lattice-back { top: 39px; }
 
@@ -36,18 +37,62 @@
   padding: 34px 14px 12px;
   border-right: 1px solid #ffffff14;
   background: #171e2bf2;
+  transition: width .22s cubic-bezier(.22, 1, .36, 1), padding .22s cubic-bezier(.22, 1, .36, 1);
+}
+
+.zenix-desktop-nav-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 4px 19px 8px;
+  min-height: 36px;
 }
 
 .zenix-desktop-brand {
   flex: none;
-  align-self: flex-start;
-  margin: 0 8px 19px;
+  margin: 0;
   padding: 0 8px;
   border: 0;
   background: none;
   font-size: 25px;
   font-weight: 770;
   letter-spacing: -.06em;
+}
+
+.zenix-desktop-nav-toggle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--zx-text-muted, #aab3c4);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition: background-color .16s, color .16s, transform .14s;
+}
+.zenix-desktop-nav-toggle:hover { background: var(--workspace-soft, #ffffff14); color: var(--zx-text, #f4f6fa); }
+.zenix-desktop-nav-toggle:active { transform: scale(.94); }
+.zenix-desktop-nav-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+
+.yz-shell--library.is-nav-collapsed .zenix-desktop-nav { padding-inline: 8px; }
+.yz-shell--library.is-nav-collapsed .zenix-desktop-nav-head { justify-content: center; margin-inline: 0; }
+.yz-shell--library.is-nav-collapsed .zenix-desktop-brand { display: none; }
+.yz-shell--library.is-nav-collapsed .zenix-desktop-nav-label { display: none; }
+.yz-shell--library.is-nav-collapsed .zenix-desktop-nav-group button { justify-content: center; padding-inline: 0; }
+.yz-shell--library.is-nav-collapsed .zenix-desktop-nav-group button span:not(.zenix-nav-active-surface) {
+  position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.yz-shell--library.yz-reduce-motion .zenix-desktop-nav,
+.yz-shell--library.yz-reduce-motion .yz-page { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .yz-shell--library .zenix-desktop-nav,
+  .yz-shell--library .yz-page { transition: none; }
 }
 
 .zenix-desktop-nav-scroll { min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: #69748d69 transparent; }
@@ -144,10 +189,12 @@
 @media (max-width: 800px) {
   .yz-shell--library { --desktop-nav-width: 64px; }
   .zenix-desktop-nav { padding-inline: 8px; }
+  .zenix-desktop-nav-head { justify-content: center; margin-inline: 0; }
+  .zenix-desktop-nav-toggle { display: none; }
   .zenix-desktop-nav-group button { justify-content: center; padding-inline: 0; }
   .zenix-desktop-brand { align-self: center; margin-inline: 0; padding: 0; font-size: 17px; }
   .zenix-desktop-nav-label { display: none; }
-  .zenix-desktop-nav-group button span { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .zenix-desktop-nav-group button span:not(.zenix-nav-active-surface) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .zenix-desktop-recent { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 

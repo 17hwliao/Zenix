@@ -42,6 +42,10 @@ if (!process.versions.electron) {
       });
       await command('Runtime.enable');
       await command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:width===1280?'no-preference':'reduce'}]});
+      const [aw,ah]=win.getContentSize();
+      if(aw!==width||ah!==height){
+        await command('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile});
+      }
     };
     const js=s=>web.executeJavaScript(s,true);
     const q=s=>'document.querySelector('+JSON.stringify(s)+')';
@@ -219,14 +223,13 @@ if (!process.versions.electron) {
         }
         await see('#settings-tab-data');await sleep(400);
         await click('#settings-tab-data');await sleep(350);
-        await click('[data-setting=music-tools] .zenix-tools-launch:last-of-type');
-        await see('.zenix-tools');await sleep(350);
-        await click('.zenix-tools nav button:nth-child(2)');
-        await click('.hw-launch');await ready(0);
-        await key('Escape');await gone('.hw-story');
-        await wait('document.activeElement.matches(".hw-launch")');
-        await click('.zenix-tools header button');await gone('.zenix-tools');
+        assert.equal(await js('!!document.querySelector("[data-setting=music-tools]")'),false,'legacy music-tools removed from settings');
         await key('Escape');await gone('.yz-settings-layer');
+        await click('.hw-toolbar [aria-label="插件配置"]');
+        await see('.hw-config[open]');await sleep(250);
+        await click('.hw-config [data-action="open-stats"]');
+        await see('.zenix-tools .tool-focused');await sleep(250);
+        await click('.zenix-tools [aria-label="关闭音乐工具"]');await gone('.zenix-tools');
       }else if(!island){
         await box('.mobile-home-hero',true);
         await box('.home-collections button',true);

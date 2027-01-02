@@ -23,8 +23,8 @@ test('19-part rig and seven complete skins expose only the 15 supported motions'
  for(const scheme of manifest.schemes){for(const item of [...manifest.parts,...Object.values(manifest.expressions)])await fs.access(path.join(base,scheme.dir,item.file));}
  await assert.rejects(fs.access(path.resolve('public/assistant/whale')),{code:'ENOENT'});await assert.rejects(fs.access(path.join(base,'_build')),{code:'ENOENT'});
  const {characterMotions,parseCharacterReply,validReaction}=load(path.resolve('src/features/assistant/companion-reactions.ts'));
- assert.deepEqual([...characterMotions],expected);
- for(const motion of ['dizzy','sleep','dance']){assert.equal(parseCharacterReply(`hello[[zenbot:happy:${motion}]]`).reaction,undefined);assert.equal(validReaction({id:'legacy',expression:'happy',motion,expiresAt:Date.now()+3000}),false);}
+ assert.deepEqual([...characterMotions],[...expected,'peek','dance']);
+ for(const motion of ['dizzy','sleep']){assert.equal(parseCharacterReply(`hello[[zenbot:happy:${motion}]]`).reaction,undefined);assert.equal(validReaction({id:'legacy',expression:'happy',motion,expiresAt:Date.now()+3000}),false);}
  const {companionLandingReaction,companionRestPolicy}=load(path.resolve('src/features/assistant/app-companion.ts'));assert.equal(companionRestPolicy.willSleep,false);assert.deepEqual(companionLandingReaction(700),{expression:'flustered',motion:'shiver'});assert.deepEqual(companionLandingReaction(150),{expression:'happy',motion:'hop'});
 });
 test('real Electron validates transparent margins, drag threshold, impacts and atomic skins',{skip:process.platform!=='win32'},async t=>{

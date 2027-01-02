@@ -434,7 +434,19 @@ html body #island-hub .island-pill {
   grid-template-columns: min(23vw, 164px) minmax(0, 1fr);
   gap: 22px;
   align-items: center;
-  & > .yz-cover { width: 100%; aspect-ratio: 1; height: auto; border-radius: 18px; box-shadow: 0 6px 18px #0003; }
+  & > .yz-cover, & > .island-cover-btn { width: 100%; aspect-ratio: 1; height: auto; border-radius: 18px; }
+  & > .yz-cover { box-shadow: 0 6px 18px #0003; }
+  & > .island-cover-btn {
+    padding: 0 !important;
+    min-height: 0 !important;
+    overflow: hidden;
+    background: transparent !important;
+    box-shadow: 0 6px 18px #0003 !important;
+    transition: transform .18s cubic-bezier(.22, 1, .36, 1), box-shadow .18s;
+    & .yz-cover { width: 100%; height: 100%; border-radius: inherit; }
+    &:hover:enabled { transform: scale(1.02); background: transparent !important; box-shadow: 0 10px 24px #0005, 0 0 0 1.5px var(--island-tint) !important; }
+    &:active:enabled { transform: scale(.98); }
+  }
   & :is(h2,p) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   & h2 { font-size: 23px; line-height: 1.4; letter-spacing: -.02em; }
   & p { color: var(--island-quiet); margin: 3px 0 12px; }
@@ -530,7 +542,7 @@ html body #island-hub {
 @media (max-width: 620px) {
   .zenix-dynamic-island-anchor { top: 40px; }
   .island-now { grid-template-columns: 1fr; }
-  .island-now > .yz-cover { width: 96px; }
+  .island-now > .yz-cover, .island-now > .island-cover-btn { width: 96px; }
   .island-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .island-toolbar [role=tablist] { flex-wrap: wrap; }
 }
@@ -634,4 +646,13 @@ html body #island-hub .island-pill--proximity {
     & .island-grid button { min-height: 58px; padding: 7px; gap: 5px; font-size: 12px; }
     & .island-lists button { padding-inline: 5px; font-size: 12px; }
   }
+}
+
+html body #island-hub button.radial-mode-trigger {
+  --radial-surface: var(--island-surface);
+  --radial-ink: var(--island-ink);
+  --radial-tint: var(--island-tint);
+  position: relative;
+  touch-action: manipulation;
+  &[aria-expanded=true] { background: var(--island-hover); color: var(--island-tint); }
 }

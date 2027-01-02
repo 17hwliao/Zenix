@@ -125,8 +125,10 @@ public final class PlaybackService extends MediaSessionService {
         PendingIntent launch=PendingIntent.getActivity(this,0,intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         queuePlayer = new QueuePlayer(player);
         session=new MediaSession.Builder(this,queuePlayer).setSessionActivity(launch).setCallback(new OverlayCallback()).build();
+        roaming=new RoamingController(runtime,this);
+        runtime.attach(this);
         refreshOverlayAction();
-        roaming=new RoamingController(runtime,this);runtime.attach(this);runtime.emit();
+        runtime.emit();
         sleepEndsAt=runtime.store.readKeys("sleepEndsAt").optLong("sleepEndsAt");listenClock=SystemClock.elapsedRealtime();main.post(listeningTick);MusicWidget.updateAll(this);
         audioManager=(AudioManager)getSystemService(AUDIO_SERVICE);
         if(audioManager!=null)audioManager.registerAudioDeviceCallback(audioDeviceCallback,main);
@@ -158,6 +160,29 @@ public final class PlaybackService extends MediaSessionService {
         @Override public void removeListener(Player.Listener listener) {
             observers.remove(listener);
             super.removeListener(listener);
+        }
+        // The delegate decodes one item at a time. Queue traversal belongs to the service.
+        @Override public int getRepeatMode() {
+            return "one".equals(repeat) ? REPEAT_MODE_ONE : "all".equals(repeat) ? REPEAT_MODE_ALL : REPEAT_MODE_OFF;
+        }
+        @Override public boolean getShuffleModeEnabled() { return shuffle; }
+        @Override public void setRepeatMode(int value) {
+            mode(Json.obj("repeat", value == REPEAT_MODE_ONE ? "one" : value == REPEAT_MODE_ALL ? "all" : "off",
+                    "shuffle", value != REPEAT_MODE_ONE && shuffle));
+        }
+        @Override public void setShuffleModeEnabled(boolean enabled) {
+            mode(Json.obj("shuffle", enabled, "repeat", enabled && "one".equals(repeat) ? "all" : repeat));
+        }
+        void publishModes(boolean repeatChanged, boolean shuffleChanged) {
+            FlagSet.Builder flags = new FlagSet.Builder();
+            if (repeatChanged) flags.add(EVENT_REPEAT_MODE_CHANGED);
+            if (shuffleChanged) flags.add(EVENT_SHUFFLE_MODE_ENABLED_CHANGED);
+            Player.Events events = new Player.Events(flags.build());
+            for (Player.Listener listener : new ArrayList<>(observers)) {
+                if (repeatChanged) listener.onRepeatModeChanged(getRepeatMode());
+                if (shuffleChanged) listener.onShuffleModeEnabledChanged(shuffle);
+                listener.onEvents(this, events);
+            }
         }
         @Override public MediaMetadata getMediaMetadata() {
             return track == null ? super.getMediaMetadata() : notificationMetadata();
@@ -215,6 +240,7 @@ public final class PlaybackService extends MediaSessionService {
         MediaMetadata.Builder metadata = new MediaMetadata.Builder()
             .setTitle(track.optString("title")).setDisplayTitle(track.optString("title"))
             .setArtist(track.optString("artist")).setAlbumTitle(track.optString("album"))
+            .setSubtitle(track.optString("artist")).setDescription(playbackLabel())
             .setAlbumArtist(track.optString("albumArtist", track.optString("artist")))
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).setIsPlayable(true).setIsBrowsable(false);
         long duration = (long)(track.optDouble("duration", 0) * 1000);
@@ -538,10 +564,16 @@ public final class PlaybackService extends MediaSessionService {
     private static final SessionCommand TOGGLE_LYRIC_OVERLAY =
             new SessionCommand("com.zenix.musicplayer.TOGGLE_LYRIC_OVERLAY", Bundle.EMPTY);
 
+    private static final SessionCommand CYCLE_PLAY_MODE =
+            new SessionCommand("com.zenix.musicplayer.CYCLE_PLAY_MODE", Bundle.EMPTY);
+    private static final SessionCommand TOGGLE_ROAMING =
+            new SessionCommand("com.zenix.musicplayer.TOGGLE_ROAMING", Bundle.EMPTY);
+
     private final class OverlayCallback implements MediaSession.Callback {
         @Override public MediaSession.ConnectionResult onConnect(MediaSession session, MediaSession.ControllerInfo controller) {
             SessionCommands commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
-                    .buildUpon().add(TOGGLE_LIKE).add(TOGGLE_LYRIC_OVERLAY).build();
+                    .buildUpon().add(TOGGLE_LIKE).add(TOGGLE_LYRIC_OVERLAY)
+                    .add(CYCLE_PLAY_MODE).add(TOGGLE_ROAMING).build();
             return new MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                     .setAvailableSessionCommands(commands).build();
         }
@@ -551,6 +583,8 @@ public final class PlaybackService extends MediaSessionService {
             if (TOGGLE_LIKE.equals(command)) {
                 return runtime.toggleLikeFromShade();
             }
+            if (CYCLE_PLAY_MODE.equals(command)) return runtime.cyclePlayModeFromShade();
+            if (TOGGLE_ROAMING.equals(command)) return runtime.toggleRoamingFromShade();
             if (!TOGGLE_LYRIC_OVERLAY.equals(command)) {
                 return MediaSession.Callback.super.onCustomCommand(session, controller, command, args);
             }
@@ -566,20 +600,61 @@ public final class PlaybackService extends MediaSessionService {
     private boolean liked() { return track != null && runtime.isTrackLiked(track.optString("id")); }
     private int likeIcon() { return liked() ? R.drawable.ic_media_like_on : R.drawable.ic_media_like_off; }
     private String likeLabel() { return liked() ? "取消喜欢" : "喜欢"; }
+    void cancelPendingRoamingStart() {
+        if (roaming != null) roaming.cancelPendingStart();
+    }
+    boolean roamingActive() { return roaming != null && roaming.isActive(); }
+    private String roamingLabel() { return roamingActive() ? "退出漫游" : "音乐漫游"; }
+    private int roamingIcon() { return roamingActive() ? R.drawable.ic_media_roaming_on : R.drawable.ic_media_roaming_off; }
+    private int modeIcon() {
+        if (shuffle) return R.drawable.ic_media_mode_shuffle;
+        if ("one".equals(repeat)) return R.drawable.ic_media_mode_one;
+        return "all".equals(repeat) ? R.drawable.ic_media_mode_all : R.drawable.ic_media_mode_off;
+    }
+    String modeLabel() {
+        if (shuffle) return "随机播放";
+        if ("one".equals(repeat)) return "单曲循环";
+        return "all".equals(repeat) ? "列表循环" : "顺序播放";
+    }
+    private String playbackLabel() { return (roamingActive() ? "漫游中 · " : "") + modeLabel(); }
+    void cyclePlayMode() {
+        boolean random = !shuffle && "one".equals(repeat);
+        String next = shuffle ? "off" : "all".equals(repeat) ? "one" : "all";
+        mode(Json.obj("repeat", next, "shuffle", random));
+    }
+
+    private String publishedRepeat;
+    private boolean publishedShuffle, publishedRoaming;
     void refreshOverlayAction() {
         if (session == null) return;
+        boolean repeatChanged = !repeat.equals(publishedRepeat);
+        boolean shuffleChanged = shuffle != publishedShuffle;
+        boolean roamingChanged = roamingActive() != publishedRoaming;
+        publishedRepeat = repeat;
+        publishedShuffle = shuffle;
+        publishedRoaming = roamingActive();
+        if (repeatChanged || shuffleChanged) queuePlayer.publishModes(repeatChanged, shuffleChanged);
+        if (repeatChanged || shuffleChanged || roamingChanged) queuePlayer.publishMetadata();
+
         List<CommandButton> buttons = new ArrayList<>();
+        buttons.add(new CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+            .setCustomIconResId(overlayIcon()).setDisplayName(overlayLabel())
+            .setSessionCommand(TOGGLE_LYRIC_OVERLAY)
+            .setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW).build());
         if (track != null) {
             buttons.add(new CommandButton.Builder(CommandButton.ICON_UNDEFINED)
                 .setCustomIconResId(likeIcon()).setDisplayName(likeLabel())
                 .setSessionCommand(TOGGLE_LIKE)
                 .setSlots(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW).build());
         }
-        CommandButton toggle = new CommandButton.Builder(CommandButton.ICON_UNDEFINED)
-                .setCustomIconResId(overlayIcon()).setDisplayName(overlayLabel())
-                .setSessionCommand(TOGGLE_LYRIC_OVERLAY)
-                .setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW).build();
-        buttons.add(toggle);
+        CommandButton.Builder modeButton = new CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+            .setCustomIconResId(modeIcon()).setDisplayName(modeLabel()).setSessionCommand(CYCLE_PLAY_MODE);
+        if (track == null) modeButton.setSlots(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW);
+        else modeButton.setSlots(CommandButton.SLOT_OVERFLOW);
+        buttons.add(modeButton.build());
+        buttons.add(new CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+            .setCustomIconResId(roamingIcon()).setDisplayName(roamingLabel())
+            .setSessionCommand(TOGGLE_ROAMING).setSlots(CommandButton.SLOT_OVERFLOW).build());
         session.setCustomLayout(buttons);
         session.setMediaButtonPreferences(buttons);
         if (loadingForeground && wanted) showLoadingNotification();
@@ -610,12 +685,14 @@ public final class PlaybackService extends MediaSessionService {
         android.app.Notification.Builder builder=Build.VERSION.SDK_INT>=26?new android.app.Notification.Builder(this,"zenix-playback"):new android.app.Notification.Builder(this);
         if (currentArtBitmap != null && track != null && currentArtTrackId.equals(track.optString("id")))
             builder.setLargeIcon(currentArtBitmap);
-        builder.setSmallIcon(R.drawable.zenix_icon).setContentTitle(title).setContentText(artist).setSubText(phase).setContentIntent(home).setOnlyAlertOnce(true).setOngoing(wanted)
+        builder.setSmallIcon(R.drawable.zenix_icon).setContentTitle(title).setContentText(artist).setSubText(phase+" · "+playbackLabel()).setContentIntent(home).setOnlyAlertOnce(true).setOngoing(wanted)
             .addAction(likeIcon(),likeLabel(),notificationAction("notification-toggle-like",28))
             .addAction(android.R.drawable.ic_media_previous,"上一首",notificationAction("notification-previous",25))
             .addAction(wanted?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,wanted?"暂停":"播放",notificationAction("notification-toggle",24))
             .addAction(android.R.drawable.ic_media_next,"下一首",notificationAction("notification-next",26))
-            .addAction(overlayIcon(),overlayLabel(),notificationAction("notification-toggle-overlay",27));
+            .addAction(overlayIcon(),overlayLabel(),notificationAction("notification-toggle-overlay",27))
+            .addAction(modeIcon(),modeLabel(),notificationAction("notification-cycle-mode",29))
+            .addAction(roamingIcon(),roamingLabel(),notificationAction("notification-toggle-roaming",30));
         if(session!=null)builder.setStyle(new android.app.Notification.MediaStyle().setMediaSession(session.getPlatformToken()).setShowActionsInCompactView(1,2,3));
         if(Build.VERSION.SDK_INT>=29)startForeground(2101,builder.build(),ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);else startForeground(2101,builder.build());
     }
@@ -626,7 +703,9 @@ public final class PlaybackService extends MediaSessionService {
     }
     @Override public int onStartCommand(Intent intent,int flags,int id){
         String action=intent==null?"":intent.getAction();
-        if(java.util.Set.of("notification-toggle","notification-next","notification-previous","pause-loading","notification-toggle-like","notification-toggle-overlay").contains(action==null?"":action)&&!notificationNonce.equals(intent.getStringExtra("zenix.control")))return START_NOT_STICKY;
+        if(java.util.Set.of("notification-toggle","notification-next","notification-previous","pause-loading","notification-toggle-like","notification-toggle-overlay","notification-cycle-mode","notification-toggle-roaming").contains(action==null?"":action)&&!notificationNonce.equals(intent.getStringExtra("zenix.control")))return START_NOT_STICKY;
+        if ("notification-cycle-mode".equals(action)) {runtime.cyclePlayModeFromShade();return START_NOT_STICKY;}
+        if ("notification-toggle-roaming".equals(action)) {runtime.toggleRoamingFromShade();return START_NOT_STICKY;}
         if("notification-toggle-like".equals(action)){runtime.toggleLikeFromShade();return START_NOT_STICKY;}
         if("notification-toggle-overlay".equals(action)){runtime.toggleOverlayFromShade();return START_NOT_STICKY;}
         if("notification-toggle".equals(action)){toggle();return START_NOT_STICKY;}
@@ -669,7 +748,7 @@ public final class PlaybackService extends MediaSessionService {
     void configureLyrics(JSONObject args)throws Exception{String id=args.getString("id");double offset=args.getDouble("offset");if(id.length()>300||!Double.isFinite(offset)||Math.abs(offset)>30)throw new Exception("歌词校正无效");JSONObject values=runtime.store.object("lyricOffsets");if(values==null)values=new JSONObject();if(offset==0)values.remove(id);else{if(!values.has(id)&&values.length()>=10000)throw new Exception("歌词校正记录已达到上限，请先重置不再使用的校正");Json.put(values,id,offset);}runtime.store.enqueue(Json.obj("lyricOffsets",values));}
     double lyricOffset(){JSONObject values=runtime.store.object("lyricOffsets");return values==null||track==null?0:values.optDouble(track.optString("id"),0);}
     void volume(double value)throws Exception{if(!Double.isFinite(value))throw new Exception("音量无效");player.setVolume((float)Math.max(0,Math.min(1,value)));if(previewPlayer!=null)previewPlayer.setVolume(player.getVolume());runtime.emit();}
-    void mode(JSONObject args){repeat=args.optString("repeat",repeat);if(!Set.of("off","all","one").contains(repeat))repeat="all";boolean oldShuffle=shuffle;shuffle=args.optBoolean("shuffle",shuffle);if(oldShuffle!=shuffle){resetShuffle();if(track!=null)rememberShuffle(track.optString("id"));}quality=args.optString("quality",quality);try{persist();}catch(Exception ignored){}runtime.emit();}
+    void mode(JSONObject args){repeat=args.optString("repeat",repeat);if(!Set.of("off","all","one").contains(repeat))repeat="all";boolean oldShuffle=shuffle;shuffle=args.optBoolean("shuffle",shuffle);if(oldShuffle!=shuffle){resetShuffle();if(track!=null)rememberShuffle(track.optString("id"));}quality=args.optString("quality",quality);try{persist();}catch(Exception ignored){}refreshOverlayAction();runtime.emit();}
     void remove(String id)throws Exception {if(roaming!=null&&roaming.isActive()){if(track!=null&&track.optString("id").equals(id))roaming.next(false);return;}JSONArray next=new JSONArray();int old=index;boolean autoPlay=wanted;for(int i=0;i<queue.length();i++)if(!queue.getJSONObject(i).optString("id").equals(id))next.put(queue.get(i));else if(i<index)index--;boolean wasCurrent=track!=null&&track.optString("id").equals(id);queue=next;shuffleDeck.remove(id);if(wasCurrent){if(queue.length()>0)select(Math.min(old,queue.length()-1),autoPlay);else{generation++;cancelResolution();resumePosition=0;player.stop();player.clearMediaItems();clearSelection();index=-1;wanted=false;activity=null;}}persist();runtime.emit();}
     void configureCache(JSONObject args)throws Exception {boolean changed=cacheEnabled!=args.optBoolean("enabled",cacheEnabled);cacheEnabled=args.optBoolean("enabled",cacheEnabled);int limit=Math.max(64,Math.min(4096,args.optInt("limitMiB",runtime.store.integer("cacheLimitMiB",512))));runtime.store.enqueue(Json.obj("cacheEnabled",cacheEnabled,"cacheLimitMiB",limit));runtime.work.execute(()->{budget.setLimit(cache,limit*1024L*1024L);runtime.sources.pruneMetadata();cacheExecutor.execute(()->{try{pruneCacheMappings(null,null);}catch(Exception ignored){}});runtime.emit();});if(changed&&resolution!=null&&player.getPlaybackState()!=Player.STATE_IDLE){long position=player.getCurrentPosition();start(Json.copy(resolution),generation);player.seekTo(position);}runtime.emit();}
     void clearCache(java.util.function.Consumer<Exception> completed)throws Exception {
@@ -678,13 +757,13 @@ public final class PlaybackService extends MediaSessionService {
         runtime.work.execute(()->{Exception failure=null;try{for(String key:new HashSet<>(cache.getKeys()))if(!NetworkPreferences.pinned(runtime.store,key))cache.removeResource(key);runtime.sources.clearMetadata();synchronized(this){JSONObject old=runtime.store.object("cacheMappings"),keep=new JSONObject();if(old!=null)for(Iterator<String> it=old.keys();it.hasNext();){String id=it.next();JSONObject row=old.optJSONObject(id);if(row!=null&&NetworkPreferences.pinned(runtime.store,row.optString("cacheKey"))&&cache.getKeys().contains(row.optString("cacheKey")))Json.put(keep,id,row);}runtime.store.set("cacheMappings",keep);}}catch(Exception error){failure=error;}Exception result=failure;main.post(()->{clearingCache=false;completed.accept(result);runtime.emit();});});
     }
     JSONObject roamingState(){return roaming==null?Json.obj("active",false,"phase","idle","message","","discovered",0,"tracks",new JSONArray()):roaming.snapshot();}
-    void roamingCommand(String command,JSONObject args)throws Exception{switch(command){case "roamingStart":roaming.start();break;case "roamingStop":roaming.stop();break;case "roamingRetry":roaming.retry();break;case "roamingPlay":roaming.play(args.getString("id"));break;}}
+    void roamingCommand(String command,JSONObject args)throws Exception{switch(command){case "roamingStart":roaming.start();break;case "roamingStop":roaming.stop();break;case "roamingRetry":roaming.retry();break;case "roamingPlay":roaming.play(args.getString("id"));break;}refreshOverlayAction();}
     boolean isActuallyPlaying(){return player!=null&&player.isPlaying();}
     double currentDuration(){long duration=player==null?0:player.getDuration();return duration>0?duration/1000.0:track==null?0:track.optDouble("duration");}
-    void waitForRoaming(){generation++;cancelResolution();wanted=false;activity=null;error=null;player.stop();runtime.emit();}
-    void playRoaming(JSONObject song){JSONArray before=roaming.previousSongs(song.optString("id")),after=roaming.followingSongs(song.optString("id"));queue=new JSONArray();for(int i=0;i<before.length();i++)queue.put(before.optJSONObject(i));int at=queue.length();queue.put(PrivateStore.cleanTrack(song));for(int i=0;i<after.length();i++)queue.put(after.optJSONObject(i));shuffle=false;select(at);}
+    void waitForRoaming(){generation++;cancelResolution();wanted=false;activity=null;error=null;player.stop();refreshOverlayAction();runtime.emit();}
+    void playRoaming(JSONObject song){JSONArray before=roaming.previousSongs(song.optString("id")),after=roaming.followingSongs(song.optString("id"));queue=new JSONArray();for(int i=0;i<before.length();i++)queue.put(before.optJSONObject(i));int at=queue.length();queue.put(PrivateStore.cleanTrack(song));for(int i=0;i<after.length();i++)queue.put(after.optJSONObject(i));shuffle=false;select(at);refreshOverlayAction();}
     void syncRoamingHistory(JSONArray before,JSONArray after){if(track==null)return;queue=new JSONArray();for(int i=0;i<before.length();i++)queue.put(before.optJSONObject(i));index=queue.length();queue.put(PrivateStore.queueTrack(track));for(int i=0;i<after.length();i++)queue.put(after.optJSONObject(i));try{persist();}catch(Exception ignored){}runtime.emit();}
-    void leaveRoaming(){generation++;attempted=new HashSet<>();queue=track==null?new JSONArray():Json.array(PrivateStore.cleanTrack(track));index=track==null?-1:0;repeat="off";try{persist();}catch(Exception ignored){}if(wanted&&track!=null&&player.getPlaybackState()==Player.STATE_IDLE)resolveNext(generation);}
+    void leaveRoaming(){generation++;attempted=new HashSet<>();queue=track==null?new JSONArray():Json.array(PrivateStore.cleanTrack(track));index=track==null?-1:0;repeat="off";shuffle=false;refreshOverlayAction();try{persist();}catch(Exception ignored){}if(wanted&&track!=null&&player.getPlaybackState()==Player.STATE_IDLE)resolveNext(generation);}
     private void persist() throws Exception{runtime.store.enqueue(Json.obj("queue",queue,"queueIndex",index,"repeat",repeat,"shuffle",shuffle,"quality",quality));}
     JSONObject sleepTimerState(){return Json.obj("endsAt",sleepEndsAt);}
     JSONObject setSleepTimer(double minutes)throws Exception {if(!Double.isFinite(minutes)||minutes<0||minutes>720||minutes>0&&minutes<1)throw new Exception("定时范围为 1–720 分钟");long next=minutes==0?0:System.currentTimeMillis()+(long)(minutes*60000);runtime.store.enqueue(Json.obj("sleepEndsAt",next));sleepEndsAt=next;return sleepTimerState();}

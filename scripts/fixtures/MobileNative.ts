@@ -1,5 +1,11 @@
-import type {MobilePlaybackProgress,MobileSnapshot,MobileUpdate} from '../../src/mobile/native';
-export type {MobilePlaybackProgress,MobileSnapshot,MobileUpdate,MobileSearchPage} from '../../src/mobile/native';
+import type {KaraokeAudioPosition,KaraokeAudioStatus,KaraokeReferenceProgress,MobilePlaybackProgress,MobileSnapshot,MobileUpdate,RhythmAnalysisProgress} from '../../src/mobile/native';
+export type {KaraokeAudioPosition,KaraokeAudioStatus,KaraokeReferenceProgress,MobilePlaybackProgress,MobileSnapshot,MobileUpdate,MobileSearchPage,RhythmAnalysisProgress} from '../../src/mobile/native';
+export const observeRhythmAnalysis=async(_cb:(event:RhythmAnalysisProgress)=>void)=>({remove:async()=>{}});
+export const observeKaraokeNetwork=async(_cb:(event:unknown)=>void)=>({remove:async()=>{}});
+export const observeKaraokeAudio=async(_cb:(event:KaraokeAudioStatus)=>void)=>({remove:async()=>{}});
+export const observeKaraokeReferenceProgress=async(_cb:(event:KaraokeReferenceProgress)=>void)=>({remove:async()=>{}});
+export const observeAssistantVoice=async(_cb:(value:{token:string;phase:string})=>void)=>({remove:async()=>{}});
+export const observeAssistantModelDelta=async(_cb:(value:{requestId:string;revision:string;text:string})=>void)=>({remove:async()=>{}});
 export const isNativeMobile=true,isAndroid=true,isIOS=false,mobilePlatform='Android',supportsOverlay=true;
 export const supportsAndroidKaraoke=true;
 const songs=Array.from({length:5},(_,i)=>({id:`fixture-${i}`,title:i===1?'很长的歌曲标题，用于验证手机布局和滑动手势':'Fixture '+i,artist:'测试歌手',source:'local' as const,path:'',audioUrl:'',duration:120}));

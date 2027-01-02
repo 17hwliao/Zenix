@@ -15,3 +15,77 @@ test('production Android APK download streams by progress, resumes exact ranges 
  const updater=await fs.readFile(path.join(root,'AppUpdates.java'),'utf8');assert.match(updater,/UpdateDownload\.fetch/);assert.match(updater,/name\+"\.part"/);assert.doesNotMatch(updater,/elapsedRealtime\(\)\+600000|http\.open\([^\n]*600000/);
  assert.match(updater,/validateApk\(partial,item,true\)/);assert.match(updater,/own\.equals\(next\)/);assert.match(updater,/getPackageName\(\)\.equals\(incoming.packageName\)/);
 });
+
+// Exercise the production admission and cancellation methods on the JVM. Only the
+// Android JSON and the slow transfer are substituted; the TLS tests above run real I/O.
+test('Android update admission rejects queued duplicates and preserves pause through worker teardown', async t => {
+  const root = path.resolve(__dirname, '../android/app/src/main/java/com/zenix/musicplayer');
+  const source = await fs.readFile(path.join(root, 'AppUpdates.java'), 'utf8');
+  const bridge = await fs.readFile(path.join(root, 'ZenixNativePlugin.java'), 'utf8');
+  const operations = bridge.slice(bridge.indexOf('if(action.equals("updates"))'));
+  assert.match(operations, /operation.equals\("download"\) \|\| operation.equals\("check"\)/);
+  assert.match(operations, /updates.isDownloading\(\) \|\| !updates.reserve\(operation\)[^{]+\{\s*result\(call, updates.state\(\)\);\s*return;\s*\}\s*try \{\s*updates.worker.execute/);
+  assert.match(operations, /finally \{\s*if \(transfer\) updates.releaseReservation\(\);/);
+  assert.match(source, /private volatile boolean downloading;/);
+  function section(start, end) {
+    const a = source.indexOf(start), b = source.indexOf(end, a+1);
+    assert.ok(a >= 0 && b > a);
+    return source.slice(a,b);
+  }
+  const code = `import java.util.*;
+import java.util.concurrent.*;
+class Admission {
+  static class JSONObject {}
+  static class okhttp3 { static class Call { int count; void cancel(){count++;} } }
+  ${section('private volatile boolean downloading;', 'private final UpdateHttp')}
+  JSONObject artifact=new JSONObject(), snapshot=new JSONObject();
+  String status="available";
+  synchronized JSONObject state(){return snapshot;}
+  synchronized String status(){return status;}
+  synchronized void set(String key, String value){status=value;}
+  void reset(){status="checking";}
+  Object ready;
+  ${section('boolean isDownloading()', 'private synchronized void downloadedReady')}
+  ${section('JSONObject download() throws', 'private JSONObject transfer(')}
+  ${section('JSONObject check(String channel)', 'JSONObject envelope=')}
+      throw new AssertionError("unexpected manifest request");
+    } finally {}
+  }
+  CountDownLatch entered=new CountDownLatch(1), release=new CountDownLatch(1);
+  int starts;
+  JSONObject transfer(JSONObject item) throws Exception {
+    if (!cancelled) {
+      starts++;
+      connection=new okhttp3.Call();
+      entered.countDown();
+      if (!release.await(3,TimeUnit.SECONDS)) throw new AssertionError("blocked");
+    }
+    if (!cancelled || !paused) throw new AssertionError("lost user intent");
+    status="paused";return state();
+  }
+  static void require(boolean ok){if(!ok)throw new AssertionError();}
+  void exercise() throws Exception {
+    require(reserve("download") && !reserve("check") && !reserve("download"));
+    pause();cancel();download();releaseReservation();
+    require(starts==0 && !isDownloading() && status.equals("paused"));
+    require(reserve("download"));
+    FutureTask<JSONObject> job=new FutureTask<>(this::download);
+    new Thread(job).start();
+    require(entered.await(3,TimeUnit.SECONDS) && isDownloading());
+    require(check("stable")==snapshot && download()==snapshot && starts==1);
+    require(!reserve("check") && !reserve("download"));
+    okhttp3.Call call=connection;
+    pause();cancel();pause();
+    require(call.count==1 && isDownloading());
+    release.countDown();job.get(3,TimeUnit.SECONDS);releaseReservation();
+    require(!isDownloading() && connection==null && status.equals("paused") && reserve("check"));
+  }
+  public static void main(String[] args)throws Exception {new Admission().exercise();}
+}`;
+  const folder=await fs.mkdtemp(path.join(os.tmpdir(),'zenix-update-admission-'));
+  t.after(()=>fs.rm(folder,{recursive:true,force:true,maxRetries:4}));
+  const file=path.join(folder,'Admission.java');
+  await fs.writeFile(file,code);
+  const java=process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME,'bin','java') : 'java';
+  await promisify(execFile)(java,['-Dfile.encoding=UTF-8',file],{windowsHide:true,timeout:30000});
+});

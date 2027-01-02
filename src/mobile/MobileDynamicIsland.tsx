@@ -7,7 +7,8 @@ import {
   Search, Settings2, SkipBack, SkipForward, Sparkles, Star, Swords, Unlock,
   type LucideIcon,
 } from 'lucide-react';
-import type { Track } from '../core/types';
+import RadialPlayModeButton from '../ui/RadialPlayModeButton';
+import type { RepeatMode, Track } from '../core/types';
 import { recordFeatureUsage, useFeatureUsageOrder } from '../core/usageFrequency';
 import { TONE_PRESETS, useBackgroundTone } from '../features/themes/backgroundTone';
 import { useDialogFocus } from '../ui/useDialogFocus';
@@ -31,6 +32,7 @@ export type MobileIslandProps = {
   onHome(): void;
   onSearch(): void;
   onSpace(): void;
+  onSetPlaybackMode(mode: { shuffle: boolean; repeat: RepeatMode }): void;
   onRoaming(): void;
   onSources(): void;
   onSettings(): void;
@@ -200,11 +202,11 @@ function PlaybackTab(props: MobileIslandProps) {
         <button
           type="button"
           className="m-island-cover-btn"
-          aria-label="打开全屏歌词播放器"
+          title="进入音乐空间"
+          aria-label="点击封面进入音乐空间"
           onClick={() => {
             props.onExpand(false);
-            if (currentTrack) props.onFullPlayer();
-            else toggle?.();
+            props.onSpace();
           }}
         >
           <Art track={song} />
@@ -258,13 +260,12 @@ function PlaybackTab(props: MobileIslandProps) {
             props.onQueue();
           }}
         />
-        <IslandIcon
-          label="进入音乐空间"
-          icon={Disc3}
-          onClick={() => {
-            props.onExpand(false);
-            props.onSpace();
-          }}
+        <RadialPlayModeButton
+          variant="mobile"
+          reduced={props.reduced}
+          shuffle={state.playback.shuffle}
+          repeat={state.playback.repeat}
+          onSelectMode={({ shuffle, repeat }) => props.onSetPlaybackMode({ shuffle, repeat })}
         />
         {currentTrack && (
           <IslandIcon

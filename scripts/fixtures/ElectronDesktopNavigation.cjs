@@ -15,6 +15,17 @@ app.whenReady().then(async()=>{
   await win.loadURL(process.env.ZENIX_TEST_UI_URL);
   await wait('!!document.querySelector(".zenix-desktop-home")');
   await js('window.originalDock=document.querySelector(".yz-playerbar--home")');
+  if(!process.env.ZENIX_SCROLL_ONLY){
+    await wait('!!document.querySelector(".zenix-desktop-nav-toggle")');
+    const expandedNavWidth=await js('document.querySelector(".zenix-desktop-nav").getBoundingClientRect().width');
+    assert(expandedNavWidth>=180,'classic sidebar starts expanded: '+expandedNavWidth);
+    await click('.zenix-desktop-nav-toggle');
+    await wait('document.querySelector(".zenix-desktop-nav-toggle")?.getAttribute("aria-expanded")==="false"');
+    await wait('document.querySelector(".zenix-desktop-nav").getBoundingClientRect().width<=68');
+    await click('.zenix-desktop-nav-toggle');
+    await wait('document.querySelector(".zenix-desktop-nav-toggle")?.getAttribute("aria-expanded")==="true"');
+    await wait('document.querySelector(".zenix-desktop-nav").getBoundingClientRect().width>=180');
+  }
   if(process.env.ZENIX_SCROLL_ONLY==='1'){
     await click('[data-destination=karaoke]');await wait('!!document.querySelector(".solo-workbench")');
     win.webContents.debugger.attach('1.3');
@@ -71,7 +82,7 @@ app.whenReady().then(async()=>{
   await wait('document.querySelectorAll(".zenix-local-track").length===32');
   await input('[aria-label="搜索本地曲库"]','First Light');
   await wait('document.querySelectorAll(".zenix-local-track").length===1');
-  await click('.zenix-local-track');
+  await click('.zenix-local-track-main');
   assert.equal(await js('window.navigationFixture.plays.at(-1)'),'local-0');
   await click('.zenix-library-import-actions>button:first-child');
   await wait('window.navigationFixture.calls.some(call=>call.operation==="importFolder")');

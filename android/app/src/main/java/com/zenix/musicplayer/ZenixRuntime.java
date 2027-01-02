@@ -28,7 +28,10 @@ final class ZenixRuntime {
     static ZenixRuntime get(Context context){if(instance==null)synchronized(ZenixRuntime.class){if(instance==null)instance=new ZenixRuntime(context);}return instance;}
     private ZenixRuntime(Context context){this.context=context.getApplicationContext();store=new PrivateStore(context);sources=new MusicSources(context,store);companion=new CompanionTools(this.context,this);personalFeatures=new PersonalFeatures(store);offlineTasks=new OfflineTasks(this.context,this);assistant=new AssistantFeatures(this.context);work.execute(sources::pruneMetadata);}
     void attach(PlaybackService service){this.service=service;}
-    void detach(PlaybackService service){if(this.service==service)this.service=null;}
+    void detach(PlaybackService service){
+        if(this.service==service)this.service=null;
+        if(roamingOwner==service)finishRoamingChange(SessionError.ERROR_INVALID_STATE, "播放器已关闭");
+    }
     void observe(ZenixNativePlugin plugin,boolean active){if(observer!=plugin||active&&!visible){publishedRevision=-1;lastProgress="";}observer=plugin;visible=active;main.removeCallbacks(tick);main.removeCallbacks(trimSources);if(active){emit();main.post(tick);}else main.postDelayed(trimSources,30000);}
     void removeObserver(ZenixNativePlugin plugin){if(observer==plugin){observer=null;visible=false;rhythmClock=false;lastProgress="";main.removeCallbacks(tick);main.removeCallbacks(trimSources);main.postDelayed(trimSources,30000);}}
     // Decoders and foreground playback belong to PlaybackService. Retire only
@@ -57,7 +60,9 @@ final class ZenixRuntime {
         main.removeCallbacks(overlayTimeout);
         SettableFuture<SessionResult> pending = overlayChange;
         overlayChange = null;
-        pending.set(new SessionResult(code));
+        if (code == SessionResult.RESULT_SUCCESS)
+            pending.set(shadeResult(code, requestedOverlay ? "已开启悬浮歌词" : "已关闭悬浮歌词"));
+        else pending.set(new SessionResult(code));
     }
 
     ListenableFuture<SessionResult> toggleOverlayFromShade() {
@@ -114,6 +119,86 @@ final class ZenixRuntime {
             });
         });
     }
+    private SessionResult shadeResult(int code, String text) {
+        android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show();
+        return new SessionResult(code);
+    }
+
+    ListenableFuture<SessionResult> cyclePlayModeFromShade() {
+        PlaybackService player = service;
+        if (player == null) return Futures.immediateFuture(shadeResult(SessionError.ERROR_INVALID_STATE, "播放器未启动"));
+        try {
+            player.cyclePlayMode();
+            return Futures.immediateFuture(shadeResult(SessionResult.RESULT_SUCCESS, "已切换至" + player.modeLabel()));
+        } catch (RuntimeException failure) {
+            return Futures.immediateFuture(shadeResult(SessionError.ERROR_UNKNOWN, "播放模式切换失败"));
+        }
+    }
+
+    // Starting during history migration queues a request. Wait for the actual controller state.
+    private SettableFuture<SessionResult> roamingChange;
+    private PlaybackService roamingOwner;
+    private final Runnable roamingTimeout = () -> {
+        // A completed migration can race the queued observer notification.
+        checkRoamingChange();
+        if (roamingChange == null) return;
+        roamingOwner.cancelPendingRoamingStart();
+        finishRoamingChange(SessionError.ERROR_UNKNOWN, "漫游启动超时，请检查播放器状态");
+    };
+
+    private void finishRoamingChange(int code, String text) {
+        SettableFuture<SessionResult> result = roamingChange;
+        if (result == null) return;
+        main.removeCallbacks(roamingTimeout);
+        roamingChange = null;
+        roamingOwner = null;
+        result.set(shadeResult(code, text));
+    }
+
+    private void checkRoamingChange() {
+        if (roamingChange == null) return;
+        if (service != roamingOwner) {
+            finishRoamingChange(SessionError.ERROR_INVALID_STATE, "播放器已关闭");
+            return;
+        }
+        JSONObject status = roamingOwner.roamingState();
+        if ("failed".equals(status.optString("phase"))) {
+            String reason = status.optString("message");
+            finishRoamingChange(SessionError.ERROR_UNKNOWN, reason.isEmpty() ? "音乐漫游启动失败" : reason);
+        } else if (status.optBoolean("active")) {
+            roamingOwner.refreshOverlayAction();
+            finishRoamingChange(SessionResult.RESULT_SUCCESS, "已开启音乐漫游");
+        } else if (!"searching".equals(status.optString("phase"))) {
+            String reason = status.optString("message");
+            finishRoamingChange(SessionError.ERROR_UNKNOWN, reason.isEmpty() ? "音乐漫游未启动" : reason);
+        }
+    }
+
+    ListenableFuture<SessionResult> toggleRoamingFromShade() {
+        PlaybackService player = service;
+        if (player == null) return Futures.immediateFuture(shadeResult(SessionError.ERROR_INVALID_STATE, "播放器未启动"));
+        if (roamingChange != null) return roamingChange;
+        SettableFuture<SessionResult> result = SettableFuture.create();
+        roamingChange = result;
+        roamingOwner = player;
+        try {
+            boolean stopping = player.roamingActive();
+            player.roamingCommand(stopping ? "roamingStop" : "roamingStart", new JSONObject());
+            if (stopping) {
+                if (player.roamingActive()) throw new IllegalStateException();
+                finishRoamingChange(SessionResult.RESULT_SUCCESS, "已退出音乐漫游");
+            } else {
+                main.postDelayed(roamingTimeout, 10000);
+                checkRoamingChange();
+            }
+        } catch (Exception failure) {
+            player.cancelPendingRoamingStart();
+            finishRoamingChange(SessionError.ERROR_UNKNOWN, "无法切换音乐漫游，请稍后重试");
+        }
+        emit();
+        return result;
+    }
+
     ListenableFuture<SessionResult> toggleLikeFromShade() {
         JSONObject song = service == null ? null : service.currentTrackCopy();
         if (song == null) {
@@ -124,8 +209,17 @@ final class ZenixRuntime {
         try {
             work.execute(() -> {
                 try {
-                    store.personal("toggle", Json.obj("kind", "liked", "track", song));
-                    main.post(this::syncMediaShadeControls);
+                    JSONArray liked = store.personal("toggle", Json.obj("kind", "liked", "track", song)).getJSONArray("liked");
+                    boolean found = false;
+                    for (int i = 0; i < liked.length(); i++) {
+                        JSONObject row = liked.optJSONObject(i);
+                        if (row != null && song.optString("id").equals(row.optString("id"))) { found = true; break; }
+                    }
+                    String message = found ? "已加入喜欢" : "已取消喜欢";
+                    main.post(() -> {
+                        syncMediaShadeControls();
+                        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show();
+                    });
                     result.set(new SessionResult(SessionResult.RESULT_SUCCESS));
                 } catch (Exception failure) {
                     result.set(new SessionResult(SessionError.ERROR_IO));
@@ -161,5 +255,5 @@ final class ZenixRuntime {
             main.post(()->{fullPending=false;publishedRevision=revision;JSONObject live=dynamicSnapshot();for(java.util.Iterator<String> keys=live.keys();keys.hasNext();){String key=keys.next();ready.put(key,live.opt(key));}if(observer!=null&&visible)observer.publishPrepared(ready);var replies=new java.util.ArrayList<>(snapshotReplies);snapshotReplies.clear();snapshotErrors.clear();for(var reply:replies)reply.accept(ready);if(emitAgain){emitAgain=false;emit();}});
         }catch(Exception error){main.post(()->{fullPending=false;var failures=new java.util.ArrayList<>(snapshotErrors);snapshotReplies.clear();snapshotErrors.clear();for(var failure:failures)failure.accept(error);});}});
     }
-    void emit(){main.post(()->{if(emitQueued)return;emitQueued=true;main.post(()->{emitQueued=false;refreshLikesIfNeeded();if(observer==null||!visible)return;if(fullPending){emitAgain=true;return;}if(publishedRevision!=store.presentationRevision())scheduleFullSnapshot();else observer.publish(dynamicSnapshot());});});}
+    void emit(){main.post(()->{if(emitQueued)return;emitQueued=true;main.post(()->{emitQueued=false;checkRoamingChange();refreshLikesIfNeeded();if(observer==null||!visible)return;if(fullPending){emitAgain=true;return;}if(publishedRevision!=store.presentationRevision())scheduleFullSnapshot();else observer.publish(dynamicSnapshot());});});}
 }

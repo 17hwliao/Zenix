@@ -10,6 +10,9 @@ import {
   ChevronUp,
   GripHorizontal,
   LayoutGrid,
+  Grid3X3,
+  ListMusic,
+  ChartNoAxesCombined,
   Magnet,
   Maximize2,
   Moon,
@@ -42,6 +45,7 @@ import {
   type WidgetPlacement,
 } from './types';
 import {clamp, palette, useHabits, useModal, usePreferences} from './storage';
+import MusicTools, {desktopTool, useSleepTimer, type ToolInvoke, type MusicToolTab} from '../../ui/MusicTools';
 import PrismFlashCard from './PrismFlashCard';
 import PrismCardWorkshopModal from './PrismCardWorkshopModal';
 import {resolveCard} from './prismCardTypes';
@@ -122,6 +126,68 @@ function nextTopZ(scopeMap: Partial<Record<Widget, WidgetPlacement>>): {z: numbe
   return {z: sorted.length + 1, normalized};
 }
 
+const mobileTool: ToolInvoke = async args => (await import('../../mobile/native')).command('features',args);
+
+function timerText(seconds:number) {
+  if (!seconds) return '未开启';
+  const parts=[Math.floor(seconds/60)%60,seconds%60];
+  if (seconds>=3600) parts.unshift(Math.floor(seconds/3600));
+  return parts.map(value=>String(value).padStart(2,'0')).join(':');
+}
+
+type ShortcutProps = {
+  id:'sleep-timer'|'desktop-widget';
+  invoke:ToolInvoke;
+  platform:string;
+  open:()=>void;
+  paused:boolean;
+};
+
+function ToolShortcut({id,invoke,platform,open,paused}:ShortcutProps) {
+  const timer=id==='sleep-timer';
+  const android=platform==='Android';
+  const [busy,setBusy]=useState(false);
+  const [notice,setNotice]=useState('');
+  useEffect(()=>{
+    if (!notice) return;
+    const timeout=window.setTimeout(()=>setNotice(''),3000);
+    return ()=>window.clearTimeout(timeout);
+  },[notice]);
+  const available=platform!=='Windows'||!!window.yzqxy?.companion;
+  const {countdown,receive}=useSleepTimer(invoke,timer && available && !paused && !busy);
+  const Icon=timer?Moon:Grid3X3;
+  async function run(minutes?:number) {
+    if (busy) return;
+    setNotice('');
+    setBusy(true);
+    try {
+      if (timer) {
+        const value=await invoke<{endsAt:number}>(minutes?{operation:'timerSet',minutes}:{operation:'timerCancel'});
+        receive(value);
+      } else {
+        const ok=await invoke<boolean>({operation:android?'widgetPin':'widgetOpen',size:'3x3'});
+        setNotice(ok===false?'请手动添加':android?'请在桌面确认':'已打开');
+      }
+    } catch {
+      setNotice('请在应用内重试');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <div className="hw-glass hw-shortcut" data-widget={id} role="group" aria-label={labels[id]}>
+    <button type="button" className="hw-tool-open" onClick={open} aria-label={'打开'+labels[id]+'设置'}>
+      <Icon aria-hidden/>
+      <strong>{labels[id]}</strong>
+      <span className="hw-tool-value" role={notice?'status':undefined}>{notice || (timer?timerText(countdown):'3×3')}</span>
+    </button>
+    <div className="hw-tool-actions">
+      {timer && !countdown ? [15,30].map(n=>
+        <button key={n} type="button" disabled={busy} aria-label={n+' 分钟'} onClick={()=>void run(n)}>{n}m</button>
+      ) : <button type="button" disabled={busy} onClick={()=>void run()}>{timer?'取消':android?'添加到桌面':'打开小窗'}</button>}
+    </div>
+  </div>;
+}
+
 function Config({
   prefs,
   update,
@@ -129,6 +195,7 @@ function Config({
   island,
   onStartEdit,
   onResetAll,
+  onStats,
   onWorkshop,
   close,
 }: {
@@ -138,6 +205,7 @@ function Config({
   island: boolean;
   onStartEdit: () => void;
   onResetAll: () => void;
+  onStats: () => void;
   onWorkshop: () => void;
   close: () => void;
 }) {
@@ -163,6 +231,9 @@ function Config({
         <div className="hw-cfg-actions">
           <button type="button" data-action="open-workshop" className="is-primary" onClick={onWorkshop}>
             <SlidersHorizontal size={15}/>打开 3D 闪卡定制工坊
+          </button>
+          <button type="button" data-action="open-stats" onClick={onStats}>
+            <ChartNoAxesCombined size={15}/>听歌统计明细与 PNG 回忆卡
           </button>
         </div>
         <section className="hw-cfg-section" data-section="layout">
@@ -335,16 +406,26 @@ export default function HomeGlassWidgets(props: ListeningProps & {variant: Varia
 
   const data = useHabits(props, prefs.goal, 'month');
   const mobile = variant.startsWith('mobile');
+  const [tool,setTool]=useState<MusicToolTab | null>(null);
+  const invoke=mobile?mobileTool:desktopTool;
+  const platform=mobile?'Android':'Windows';
   const island = variant.endsWith('island');
   const scope: PlacementScope = mobile ? 'mobile' : 'desktop';
   const freeMode = island && prefs.layoutMode === 'free';
   const portrait=prism.cardAspect==='2:3'||(prism.cardAspect==='auto'&&freeMode);
   const ratioFor=(id:Widget)=>id==='holo-card'&&portrait?1.5:1;
-  const ref = useSafeArea(island&&!freeMode);
+  const hasTools=prefs.enabled['sleep-timer']||prefs.enabled['desktop-widget']||prefs.enabled['playlist-share'];
+  const ref = useSafeArea(island&&(!freeMode||hasTools));
   useCardHover(ref);
 
   const enabledIds = prefs.order.filter(id => prefs.enabled[id]);
   const count = enabledIds.length;
+  // A scrollable canvas keeps the minimum card size even when all nine are enabled.
+  const columns=mobile||canvasSize.width<740?2:count>=5?3:4;
+  const rows=Math.ceil(count/columns);
+  const canvasMinHeight=hasTools
+    ? 56+(rows+(portrait&&prefs.enabled['holo-card']?.5:0))*MIN_CARD+(rows-1)*(mobile?10:16)
+    : undefined;
   const favorite = data.tracks[0];
   const song = favorite?.track || currentTrack;
   const npSong = currentTrack || favorite?.track || props.tracks?.[0];
@@ -369,7 +450,7 @@ export default function HomeGlassWidgets(props: ListeningProps & {variant: Varia
   }, [freeMode]);
 
   useEffect(() => {
-    if (!editing || config || story || workshop) return;
+    if (!editing || config || story || workshop || tool) return;
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -379,7 +460,7 @@ export default function HomeGlassWidgets(props: ListeningProps & {variant: Varia
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [editing, config, story, workshop]);
+  }, [editing, config, story, workshop, tool]);
 
   useEffect(() => {
     if (!freeMode && island && editing) setEditing(false);
@@ -669,6 +750,18 @@ export default function HomeGlassWidgets(props: ListeningProps & {variant: Varia
         </div>
       );
     }
+    if (id==='sleep-timer'||id==='desktop-widget') {
+      return <ToolShortcut key={id} id={id} invoke={invoke} platform={platform}
+        open={()=>setTool(id==='sleep-timer'?'timer':'widget')} paused={tool==='timer'}/>;
+    }
+    if (id==='playlist-share') {
+      return <button type="button" key={id} className="hw-glass hw-share" data-widget={id} onClick={()=>setTool('share')}>
+        <ListMusic aria-hidden/>
+        <strong>{labels[id]}</strong>
+        <span className="hw-tool-value">{props.personal?.playlists.length??0} 个歌单</span>
+        <small>局域网 / 文件分享</small>
+      </button>;
+    }
     const BadgeIcon = prefs.noteBadge === 'music' ? Music2 : prefs.noteBadge === 'moon' ? Moon : Sparkles;
     return (
       <button key={id} type="button" className="hw-glass hw-note" data-widget="quick-note" onClick={() => configure(true)}>
@@ -736,7 +829,8 @@ export default function HomeGlassWidgets(props: ListeningProps & {variant: Varia
       {freeMode ? (
         <div className="hw-free-shell">
           {toolbar}
-          <div className={'hw-canvas' + (editing ? ' hw-is-editing' : '')} ref={canvasRef} data-count={count}>
+          <div className={hasTools?'hw-free-viewport':undefined} style={hasTools?undefined:{display:'contents'}}>
+          <div style={{minHeight:canvasMinHeight}} className={'hw-canvas' + (editing ? ' hw-is-editing' : '')} ref={canvasRef} data-count={count}>
             {enabledIds.map(id => {
               const placement = getPlacement(id);
               const box = placementToRect(placement, canvasSize.width, canvasSize.height, ratioFor(id));
@@ -784,6 +878,7 @@ export default function HomeGlassWidgets(props: ListeningProps & {variant: Varia
                 </div>
               );
             })}
+          </div>
           </div>
         </div>
       ) : (
@@ -834,9 +929,14 @@ export default function HomeGlassWidgets(props: ListeningProps & {variant: Varia
           island={island}
           onStartEdit={enterEditMode}
           onResetAll={resetAllDefaults}
+          onStats={()=>{configure(false);setTool("stats");}}
           onWorkshop={()=>setWorkshop(true)}
           close={() => configure(false)}
         />
+      )}
+      {tool && createPortal(
+        <MusicTools singleTool initial={tool} invoke={invoke} platform={platform} personal={props.personal} close={()=>setTool(null)}/>,
+        document.body,
       )}
       {workshop&&<PrismCardWorkshopModal initial={prism} prefs={prefs} data={data} track={currentTrack}
         enable={()=>prefs.enabled['holo-card']||update(cur=>({...cur,enabled:{...cur.enabled,'holo-card':true}}))}

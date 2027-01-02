@@ -283,11 +283,16 @@ app.whenReady().then(async()=>{
   await evaluate('document.querySelector(".yz-settings-result-list>button").click()');await wait('document.querySelector("[data-mobile-setting=lyric-display]")?.classList.contains("is-search-target")');
   await wait('!!document.querySelector(".mobile-settings input[aria-label=搜索设置]")');
   await evaluate(`(()=>{const input=document.querySelector('.mobile-settings input[aria-label="搜索设置"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'全局快捷键');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);await wait('!!document.querySelector(".yz-settings-empty")');await click('[aria-label="清空设置搜索"]');
-  await evaluate(`[...document.querySelectorAll('[aria-label="设置分类"] button')].find(button=>button.textContent==='资料与更新').click()`);await wait('!!document.querySelector(".tool-actions .zenix-tools-launch")');
-  // Native personal updates must reach tools while the memoized settings page stays open.
+  await evaluate(`[...document.querySelectorAll('[aria-label="设置分类"] button')].find(button=>button.textContent==='资料与更新').click()`);await wait('!!document.querySelector("[data-mobile-setting=updates]")');
+  assert.equal(await evaluate('!!document.querySelector(".mobile-settings-tools .zenix-tools-launch")'),false,'legacy tools moved out of mobile settings into home widgets');
+  // Open playlist-share through the unified Home Widget Plugin System and verify live snapshot updates reach it.
+  await click('.mobile-nav>button:first-child');await wait('!!document.querySelector(".hw-toolbar [aria-label=插件配置]")');
   const settingsPersonal=await evaluate('window.fixture.state.personal');
+  await click('.hw-toolbar [aria-label="插件配置"]');await wait('!!document.querySelector(".hw-config[open]")');
+  await click('.hw-config [data-cfg-widget="playlist-share"] input');
+  await click('.hw-config [aria-label="关闭配置"]');await wait('!!document.querySelector("[data-widget=playlist-share]")');
   await evaluate(`window.fixture.setSnapshot({personal:{...window.fixture.state.personal,playlists:[...window.fixture.state.personal.playlists,{id:'fresh-settings-list',name:'新收到的歌单',tracks:[]}]}})`);
-  await click('.tool-actions .zenix-tools-launch');
+  await click('[data-widget="playlist-share"]');
   await wait('document.querySelector(".tool-playlists")?.textContent.includes("新收到的歌单")');
   await evaluate(`[...document.querySelectorAll('.playlist-link-import button')].find(el=>el.textContent==='粘贴文本清单').click()`);
     await evaluate(`(()=>{const input=document.querySelector('.playlist-link-import textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'1. 如果的事 - 范玮琪、张韶涵\\nNewJeans《Ditto》');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
@@ -304,6 +309,7 @@ app.whenReady().then(async()=>{
   await screenshot('mobile-playlist-links.png');
   await click('[aria-label="关闭音乐工具"]');
   await evaluate(`window.fixture.setSnapshot({personal:${JSON.stringify(settingsPersonal)}})`);
+  await click('.mobile-nav>button:nth-child(4)');await wait('!!document.querySelector("[aria-label=设置分类]")');
   await evaluate(`[...document.querySelectorAll('[aria-label="设置分类"] button')].find(button=>button.textContent==='播放').click()`);await wait('!!document.querySelector(".settings-card button")');
   await evaluate('[...document.querySelectorAll(".settings-card button")].find(el=>el.textContent.includes("管理音乐源")).click()');await wait('!!document.querySelector(".source-priority")');
   await click('[aria-label="上移 Source B"]');assert.equal(await evaluate('window.fixture.state.sources[0].id'),'Source B');

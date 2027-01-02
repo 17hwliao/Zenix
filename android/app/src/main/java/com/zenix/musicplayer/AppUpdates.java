@@ -21,10 +21,13 @@ final class AppUpdates {
     final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final Context context; private final JSONObject config;
     private JSONObject state, artifact; private File ready;
-    private volatile boolean cancelled; private volatile okhttp3.Call connection;
+    private volatile boolean downloading;
+    private String queuedOperation;
+    private volatile boolean cancelled; private volatile boolean paused; private volatile okhttp3.Call connection;
     private final UpdateHttp http = new UpdateHttp();
     private final String currentVersion; private final long currentBuild;
     private static final JSONArray HOSTS=new JSONArray(Arrays.asList("raw.githubusercontent.com","github.com","release-assets.githubusercontent.com","objects.githubusercontent.com"));
+    private static final String APK_FILE_PATTERN="^zenix-r[0-9]+-[a-f0-9]{64}\\.apk(\\.part)?$";
     AppUpdates(Context context) throws Exception {
         this.context=context.getApplicationContext();
         config=new JSONObject(new String(SourceHttp.bounded(context.getAssets().open("zenix/distribution.json"),16384),StandardCharsets.UTF_8));
@@ -33,14 +36,66 @@ final class AppUpdates {
         state=Json.obj("status","idle","currentVersion",currentVersion,"currentBuild",currentBuild,"progress",0,"message","尚未检查更新");
     }
     private static long version(PackageInfo info){return Build.VERSION.SDK_INT>=28?info.getLongVersionCode():info.versionCode;}
-    synchronized JSONObject state() throws Exception {return new JSONObject(state.toString());}
+    private static String formatBytes(long bytes){
+        if(bytes<=0)return "0 B";
+        if(bytes>=1024L*1024L)return String.format(Locale.ROOT,"%.1f MB",bytes/(1024.0*1024.0));
+        if(bytes>=1024L)return Math.round(bytes/1024.0)+" KB";
+        return bytes+" B";
+    }
+    private File updatesDirectory(){return new File(context.getFilesDir(),"updates");}
+    private boolean hasCachedFiles(){
+        File[] files=updatesDirectory().listFiles();
+        if(files==null)return false;
+        for(File file:files)if(file.isFile()&&file.getName().matches(APK_FILE_PATTERN))return true;
+        return false;
+    }
+    private void pruneUpdates(File directory,Set<String> keep){
+        File[] files=directory.listFiles();
+        if(files==null)return;
+        for(File file:files){
+            if(file.isFile()&&!keep.contains(file.getName())&&file.getName().matches(APK_FILE_PATTERN))file.delete();
+        }
+    }
+    synchronized JSONObject state() throws Exception {
+        if("idle".equals(state.optString("status")))set("hasPendingPartial",hasCachedFiles());
+        return new JSONObject(state.toString());
+    }
     private synchronized void set(String key,Object value){Json.put(state,key,value);}
     private synchronized String status(){return state.optString("status");}
     private synchronized void reset(){state=Json.obj("status","checking","currentVersion",currentVersion,"currentBuild",currentBuild,"progress",0,"message","正在检查更新");}
-    synchronized void cancel(){cancelled=true;okhttp3.Call c=connection;if(c!=null)c.cancel();}
-    private synchronized void downloadedReady(File file,String message) throws InterruptedIOException {
+    boolean isDownloading() { return downloading; }
+
+    // Reserve before dispatch. A second tap can arrive before the worker enters download().
+    synchronized boolean reserve(String operation) {
+        if (queuedOperation != null || downloading || Arrays.asList("checking","downloading","installing").contains(status())) return false;
+        if ("download".equals(operation) && !canDownload()) return false;
+        queuedOperation = operation;
+        paused = cancelled = false;
+        return true;
+    }
+    synchronized void releaseReservation() { queuedOperation = null; }
+    private boolean canDownload() {
+        return artifact != null && Arrays.asList("available","paused","error","ready").contains(status());
+    }
+    void pause() { interrupt(true); }
+    void cancel() { interrupt(false); }
+    private void interrupt(boolean pause) {
+        okhttp3.Call active;
+        synchronized (this) {
+            if (!downloading && !"download".equals(queuedOperation)) return;
+            if (cancelled) return; // Teardown must not replace an explicit pause.
+            paused = pause;
+            cancelled = true;
+            active = connection;
+        }
+        // OkHttp wakes a blocked read. Only the worker closes streams and publishes final bytes.
+        if (active != null) active.cancel();
+    }
+    private synchronized void downloadedReady(File file,String message,long size,int segmentCount,boolean cached) throws InterruptedIOException {
         if(cancelled)throw new InterruptedIOException("下载已取消");
-        ready=file;set("status","ready");set("progress",100);set("message",message);
+        ready=file;set("status","ready");set("progress",100);set("downloadedBytes",size);set("totalBytes",size);
+        set("segmentIndex",segmentCount);set("segmentCount",segmentCount);set("resumable",false);set("cached",cached);set("hasPendingPartial",false);
+        set("message",message);
     }
     private String text(String url,boolean restricted,int limit) throws Exception {
         if(!new URI(url).getScheme().equals("https"))throw new Exception("请使用 HTTPS 地址");
@@ -62,9 +117,11 @@ final class AppUpdates {
 
     }
     JSONObject check(String channel) throws Exception {
-        if(!Arrays.asList("stable","preview").contains(channel))throw new Exception("更新通道无效");
-        if(Arrays.asList("checking","downloading","installing").contains(status()))return state();
-        cancelled=false;reset();set("channel",channel);artifact=null;ready=null;
+        synchronized (this) {
+            if (downloading || Arrays.asList("checking","downloading","installing").contains(status())) return state();
+            if (!Arrays.asList("stable","preview").contains(channel)) throw new Exception("更新通道无效");
+            cancelled=false;reset();set("channel",channel);artifact=null;ready=null;
+        }
         try {
             JSONObject envelope=new JSONObject(text(config.getJSONObject("feeds").getString(channel),true,256*1024));
             byte[] bytes=android.util.Base64.decode(envelope.getString("payload"),android.util.Base64.DEFAULT);
@@ -75,34 +132,113 @@ final class AppUpdates {
             if(manifest.optInt("schemaVersion")!=1||!channel.equals(manifest.optString("channel")))throw new Exception("更新清单格式错误");
             JSONObject item=manifest.getJSONObject("artifacts").optJSONObject("android");
             if(item==null){set("status","unpublished");set("message","当前通道尚未发布 Android 更新");return state();}
-            if(item.optLong("build")<=currentBuild){set("status","current");set("message","已是此通道的最新版本（r"+currentBuild+"）");return state();}
+            if(item.optLong("build")<=currentBuild){
+                pruneUpdates(updatesDirectory(),Collections.emptySet());
+                set("status","current");set("hasPendingPartial",false);set("message","已是此通道的最新版本（r"+currentBuild+"）");return state();
+            }
             UpdateUrlPolicy.validate(item.getString("url"));URI uri=new URI(item.getString("url"));long size=item.optLong("size");
             if(!"https".equals(uri.getScheme())||!"github.com".equals(uri.getHost())||uri.getUserInfo()!=null||!uri.getPath().startsWith("/17hwliao/Zenix/releases/download/")||!uri.getPath().endsWith(".apk")||!item.optString("sha256").matches("[a-f0-9]{64}")||size<1||size>512L*1024*1024)throw new Exception("安装包信息无效");
-            artifact=item;set("build",item.getLong("build"));set("version",item.getString("version"));set("notes",manifest.optString("notes"));set("status","available");set("message","发现新版本 "+item.getString("version")+" · r"+item.getLong("build"));
+            artifact=item;set("build",item.getLong("build"));set("version",item.getString("version"));set("notes",manifest.optString("notes"));
+            File directory=updatesDirectory();
+            String name="zenix-r"+item.getLong("build")+"-"+item.getString("sha256")+".apk";
+            File target=new File(directory,name),partial=new File(directory,name+".part");
+            int segmentCount=(int)Math.max(1L,(size+UpdateDownload.DEFAULT_SEGMENT_BYTES-1)/UpdateDownload.DEFAULT_SEGMENT_BYTES);
+            set("totalBytes",size);set("segmentCount",segmentCount);
+            pruneUpdates(directory,new HashSet<>(Arrays.asList(name,name+".part")));
+            if(target.isFile()&&target.length()==size&&hashFile(target,()->false).equals(item.getString("sha256"))){
+                try{validateApk(target,item,false);downloadedReady(target,"已缓存校验通过的更新包（"+item.getString("version")+" · r"+item.getLong("build")+"），无需重复下载，点击后由系统确认安装",size,segmentCount,true);return state();}
+                catch(Exception ignored){target.delete();}
+            }
+            if(partial.isFile()){
+                long existing=partial.length();
+                if(existing==size){
+                    try{
+                        if(hashFile(partial,()->false).equals(item.getString("sha256"))){
+                            validateApk(partial,item,false);
+                            if(!target.exists()||target.delete()){
+                                if(partial.renameTo(target)){
+                                    downloadedReady(target,"已恢复校验通过的更新包（"+item.getString("version")+" · r"+item.getLong("build")+"），无需重复下载，点击后由系统确认安装",size,segmentCount,true);
+                                    return state();
+                                }
+                            }
+                        } else { partial.delete(); }
+                    }catch(Exception ignored){ partial.delete(); }
+                } else if(existing>0&&existing<size){
+                    int pct=(int)(existing*100/size);
+                    int segIndex=(int)Math.min(segmentCount,existing/UpdateDownload.DEFAULT_SEGMENT_BYTES+1);
+                    set("status","available");set("progress",pct);set("downloadedBytes",existing);set("resumedBytes",existing);
+                    set("segmentIndex",segIndex);set("resumable",true);set("cached",false);set("hasPendingPartial",true);
+                    set("message","发现新版本 "+item.getString("version")+" · r"+item.getLong("build")+"（已缓存 "+formatBytes(existing)+" / "+formatBytes(size)+"，可继续下载）");
+                    return state();
+                } else { partial.delete(); }
+            }
+            set("status","available");set("progress",0);set("downloadedBytes",0L);set("resumedBytes",0L);
+            set("segmentIndex",0);set("resumable",false);set("cached",false);set("hasPendingPartial",false);
+            set("message","发现新版本 "+item.getString("version")+" · r"+item.getLong("build"));
         }catch(Exception error){set("status",error instanceof FileNotFoundException?"unpublished":"error");set("message",Json.message(error));}
         return state();
     }
     JSONObject download() throws Exception {
-        if(artifact==null||!Arrays.asList("available","error","ready").contains(status()))return state();
-        JSONObject item=artifact;cancelled=false;set("status","downloading");set("progress",0);set("message","正在下载更新，音乐继续播放");
+        final JSONObject item;
+        synchronized (this) {
+            if (downloading || !canDownload()) return state();
+            if (!"download".equals(queuedOperation)) paused = cancelled = false;
+            downloading = true;
+            item = artifact;
+            set("status","downloading");
+        }
+        try {
+            return transfer(item);
+        } finally {
+            synchronized (this) {
+                connection = null;
+                paused = false;
+                downloading = false;
+            }
+        }
+    }
+    private JSONObject transfer(JSONObject item) throws Exception {
+        long expected=item.getLong("size");
+        int segmentCount=(int)Math.max(1L,(expected+UpdateDownload.DEFAULT_SEGMENT_BYTES-1)/UpdateDownload.DEFAULT_SEGMENT_BYTES);
+        set("totalBytes",expected);set("segmentCount",segmentCount);set("cached",false);set("message","正在下载更新，音乐继续播放");
         // An OEM installer can retain a previously parsed APK for the same content
         // URI. Never reuse that URI for different bytes or overwrite an installer
         // input while it is open. Each signed build/hash has its own immutable name.
-        File directory=new File(context.getFilesDir(),"updates");
+        File directory=updatesDirectory();
         String name="zenix-r"+item.getLong("build")+"-"+item.getString("sha256")+".apk";
         File target=new File(directory,name),partial=new File(directory,name+".part");
         try {
+            validationActive(true);
             if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException("无法创建更新目录");
-            if(target.isFile()&&target.length()==item.getLong("size")&&hashFile(target,()->cancelled).equals(item.getString("sha256"))){validateApk(target,item,true);downloadedReady(target,"已读取校验通过的更新包，点击后由系统确认安装");return state();}
-            long expected=item.getLong("size");
-            UpdateDownload.fetch(http,item.getString("url"),partial,expected,item.getString("sha256"),()->cancelled,c->connection=c,total->set("progress",(int)(total*100/expected)));
+            if(target.isFile()&&target.length()==expected&&hashFile(target,()->cancelled).equals(item.getString("sha256"))){validateApk(target,item,true);downloadedReady(target,"已读取校验通过的更新包，点击后由系统确认安装",expected,segmentCount,true);return state();}
+            long initialPartial=partial.isFile()&&partial.length()>0&&partial.length()<expected?partial.length():0L;
+            set("resumedBytes",initialPartial);
+            UpdateDownload.fetch(http,item.getString("url"),partial,expected,item.getString("sha256"),()->cancelled,c->connection=c,total->{
+                int pct=(int)(total*100/expected);
+                int segIndex=(int)Math.min(segmentCount,Math.min(total,Math.max(0L,expected-1))/UpdateDownload.DEFAULT_SEGMENT_BYTES+1);
+                set("progress",pct);set("downloadedBytes",total);set("segmentIndex",segIndex);set("resumable",total>0&&total<expected);
+                if(segmentCount>1)set("message","正在后台分片下载（第 "+segIndex+"/"+segmentCount+" 片 · "+formatBytes(total)+" / "+formatBytes(expected)+"），音乐继续播放");
+            });
             if(cancelled)throw new InterruptedIOException("下载已取消");
             try{validateApk(partial,item,true);}catch(InterruptedIOException cancelledValidation){throw cancelledValidation;}catch(Exception invalid){partial.delete();throw invalid;}
             if(cancelled)throw new InterruptedIOException("下载已取消");
             if(target.exists()&&!target.delete())throw new IOException("无法替换旧更新包");if(!partial.renameTo(target))throw new IOException("无法保存更新包");
-            downloadedReady(target,"更新已就绪，点击后由系统确认安装");
-        }catch(Exception error){set("status","error");set("message",cancelled?"下载已取消，可重新尝试":Json.message(error));}
-        finally{if(connection!=null)connection.cancel();connection=null;}
+            pruneUpdates(directory,Collections.singleton(name));
+            downloadedReady(target,"更新已就绪，点击后由系统确认安装",expected,segmentCount,false);
+        }catch(Exception error){
+            synchronized (this) {
+                long kept=partial.isFile()?Math.min(partial.length(),expected):0L;
+                set("downloadedBytes",kept);set("totalBytes",expected);set("progress",kept>0?(int)(kept*100/expected):0);
+                set("resumable",kept>0&&kept<expected);set("hasPendingPartial",kept>0&&kept<expected);
+                if(cancelled&&paused){
+                    set("status","paused");
+                    set("message",kept>0?"下载已暂停（已保存 "+formatBytes(kept)+" / "+formatBytes(expected)+"），可随时继续续传":"下载已暂停，可随时继续下载");
+                } else {
+                    set("status","error");
+                    set("message",cancelled?"下载已取消，已保留进度，可继续下载":Json.message(error));
+                }
+            }
+        }
         return state();
     }
     private void validateApk(File file,JSONObject item) throws Exception {validateApk(file,item,false);}

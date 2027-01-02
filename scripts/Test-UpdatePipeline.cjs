@@ -121,6 +121,48 @@ test('automatic updater bounds failure retries and stops timers on disposal', as
   await f.advance(15000); assert.equal(calls, 1); f.scheduler.wake(); await flush(); assert.equal(calls, 1);
   await f.advance(15 * 60 * 1000); assert.equal(calls, 2); f.scheduler.stop(); await f.advance(24 * 60 * 60 * 1000); assert.equal(calls, 2);
 });
+test('production Windows updater: check() reuses verified cache, surfaces resumable partial bytes and prunes stale versions', async t => {
+  const fixture = await updater(t), u = fixture.update;
+  await fsp.mkdir(u.directory, { recursive: true });
+  const staleExe = path.join(u.directory, 'a'.repeat(64) + '.exe');
+  const stalePart = path.join(u.directory, 'b'.repeat(64) + '.exe.part');
+  const currentPart = path.join(u.directory, fixture.item.sha256 + '.exe.part');
+  await fsp.writeFile(staleExe, 'old-release');
+  await fsp.writeFile(stalePart, 'old-partial');
+  await fsp.writeFile(currentPart, fixture.bytes.subarray(0, 10));
+  assert.equal((await u.invoke({ operation: 'state' })).hasPendingPartial, true);
+  const partialState = await u.check('stable');
+  assert.equal(partialState.status, 'available');
+  assert.equal(partialState.resumable, true);
+  assert.equal(partialState.downloadedBytes, 10);
+  assert.equal(partialState.totalBytes, fixture.bytes.length);
+  assert.equal(fs.existsSync(staleExe), false, 'stale version cache pruned');
+  assert.equal(fs.existsSync(stalePart), false, 'stale partial pruned');
+  assert.equal(fs.existsSync(currentPart), true, 'active version partial preserved');
+  await fsp.writeFile(path.join(u.directory, fixture.item.sha256 + '.exe'), fixture.bytes);
+  const contactsBefore = fixture.contacts();
+  const readyState = await u.check('stable');
+  assert.equal(readyState.status, 'ready');
+  assert.equal(readyState.cached, true);
+  assert.equal(readyState.progress, 100);
+  assert.equal(fixture.contacts(), contactsBefore + 1, 'only manifest fetched; zero installer bytes downloaded');
+});
+test('automatic updater hydrates pending partial cache on startup and auto-resumes interrupted downloads on online wake without disturbing paused state', async () => {
+  let nativeState = { status: 'idle', hasPendingPartial: true };
+  const f = clockFixture({ state: async () => nativeState });
+  f.prefs.autoDownload = true;
+  f.checked.set('stable', 100000);
+  await f.advance(15000);
+  assert.equal(f.checks(), 1, 'pending partial cache triggers immediate check once within 12h window');
+  assert.equal(f.downloads(), 1, 'auto-download resumes immediately after hydration');
+  nativeState = { status: 'error', channel: 'stable', resumable: true };
+  f.scheduler.wake(true); await flush();
+  assert.equal(f.downloads(), 2, 'online wake immediately resumes interrupted partial download');
+  nativeState = { status: 'paused', channel: 'stable', resumable: true };
+  f.scheduler.wake(true); await flush();
+  assert.equal(f.downloads(), 2, 'explicitly paused download is never overridden by background wake');
+  f.scheduler.stop();
+});
 
 
 test('production Windows updater recognizes v1.0.1 from v1.0.0 and the subsequent public version', async t => {
@@ -133,4 +175,103 @@ test('production Windows updater recognizes v1.0.1 from v1.0.0 and the subsequen
   const next = await updater(t, item => ({ ...item, version: '1.0.2', build: 36 }), false, 35, '1.0.1');
   assert.equal((await next.update.check('stable')).status, 'available');
   assert.equal((await next.update.download()).status, 'ready');
+});
+
+test('foreground and online wake bypass only interrupted-transfer cooldown, preserve holds across restart and remove listeners',async()=>{
+  const disk=new Map(), timers=new Map(), window=new EventTarget(), document=new EventTarget();
+  const navigator={onLine:true};
+  let downloaded=0, checks=0, timerId=0;
+  let state={status:'error',channel:'stable',build:86,resumable:true};
+  const plugin={async invoke({payload}){
+    if(payload.operation==='download')downloaded++;
+    if(payload.operation==='check')checks++;
+    return {value:{...state}};
+  }};
+  window.setTimeout=(callback,delay)=>{timers.set(++timerId,{callback,delay});return timerId;};
+  window.clearTimeout=id=>timers.delete(id);
+  const diskKey='zenix.updates.lastCheck.stable';
+  disk.set(diskKey,String(Date.now()));
+  const code=ts.transpileModule(fs.readFileSync(path.join(__dirname,'../src/core/updates.ts'),'utf8'),
+    {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  function load(){
+    const mod={exports:{}};
+    vm.runInNewContext(code,{module:mod,exports:mod.exports,window,document,navigator,Event,
+      localStorage:{getItem:k=>disk.get(k),setItem:(k,v)=>disk.set(k,v),removeItem:k=>disk.delete(k)},
+      require:id=>id==='./updateScheduler'?schedulerModule.exports:
+        {Capacitor:{isNativePlatform:()=>true,getPlatform:()=>'android'},registerPlugin:()=>plugin}});
+    return mod.exports;
+  }
+  const api=load();
+  let stop=api.startAutomaticUpdates();
+  const show=async hidden=>{document.hidden=hidden;document.dispatchEvent(new Event('visibilitychange'));await flush();};
+  await show(true);assert.equal(timers.size,0);
+  await show(false);assert.equal(downloaded,1);
+  assert.equal([...timers.values()][0].delay,15*60*1000);
+  await show(true);await show(false);assert.equal(downloaded,2);
+  window.dispatchEvent(new Event('online'));await flush();assert.equal(downloaded,3);
+  state.status='paused';await api.invokeUpdate({operation:'pause'});
+  await show(false);assert.equal(downloaded,3);
+  stop();assert.equal(timers.size,0);
+  state.status='available';
+  const fresh=load();stop=fresh.startAutomaticUpdates();
+  assert.equal((await fresh.invokeUpdate({operation:'state'})).status,'paused');
+  window.dispatchEvent(new Event('zenix-update-preferences'));await flush();
+  assert.equal(downloaded,3);
+  state.build++;
+  assert.equal((await fresh.invokeUpdate({operation:'state'})).status,'available');
+  stop();await show(false);window.dispatchEvent(new Event('online'));await flush();
+  assert.equal(timers.size,0);assert.equal(downloaded,3);assert.equal(checks,0);
+});
+
+test('automatic retry observes channel, eligibility and a manual pause even when the manifest check is due',async()=>{
+  let state={status:'paused',channel:'stable',resumable:true,build:32};
+  const f=clockFixture({state:async()=>state});
+  f.prefs.autoDownload=true;
+  f.scheduler.wake(true);await flush();
+  assert.equal(f.checks(),0);assert.equal(f.downloads(),0);
+  f.checked.set('stable',100000);
+  for(const pair of [['error',false],['available',true],['downloading',true],['ready',false]]){
+    [state.status,state.resumable]=pair;
+    f.scheduler.wake(true);await flush();
+  }
+  state={status:'error',channel:'preview',resumable:true,build:33};
+  f.scheduler.wake(true);await flush();
+  assert.equal(f.downloads(),0);
+  state.channel='stable';f.scheduler.wake(true);await flush();
+  assert.equal(f.downloads(),1);
+  await f.advance(900000);assert.equal(f.downloads(),2);
+  f.scheduler.stop();
+});
+
+test('Windows installer verification reserves the ready package before yielding',async t=>{
+  const fixture=await updater(t,x=>x,true),u=fixture.update;
+  await u.check('stable');await u.download();
+  const installing=u.install();
+  await assert.rejects(u.install(),/尚未就绪/);
+  assert.equal((await u.check('stable')).status,'installing');
+  assert.equal((await u.download()).status,'installing');
+  await installing;
+  assert.equal(fixture.launches.length,1);
+});
+
+test('recovery while a partial stream is closing wakes once and cannot revive a paused transfer',async()=>{
+  for(const finalStatus of ['error','paused']){
+    let finish,downloads=0;
+    let snapshot={status:'error',channel:'stable',resumable:true,build:86};
+    const f=clockFixture({state:async()=>snapshot,download:async()=>{
+      downloads++;
+      if(downloads===1)return new Promise(resolve=>{finish=resolve;});
+      return {status:'ready'};
+    }});
+    f.checked.set('stable',100000);
+    f.prefs.autoDownload=true;
+    f.scheduler.wake(true);await flush();
+    f.scheduler.wake(true);f.scheduler.wake(true);
+    assert.equal(downloads,1);
+    snapshot={...snapshot,status:finalStatus};
+    finish(snapshot);await flush();
+    assert.equal(downloads,finalStatus==='error'?2:1);
+    assert.equal(f.timers.size,1);
+    f.scheduler.stop();
+  }
 });

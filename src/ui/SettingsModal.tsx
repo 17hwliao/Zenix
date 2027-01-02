@@ -1,4 +1,3 @@
-import {useFramedMedia} from '../features/themes/useFramedMedia';
 import {useDesktopLayoutMode, writeDesktopLayoutMode} from './desktopLayoutMode';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Captions,Database,FolderOpen,ImagePlus,Keyboard,Radio,RefreshCw,RotateCcw,Search,Sparkles,Volume2,X} from 'lucide-react';
@@ -13,7 +12,6 @@ import ThemeSettings from '../features/themes/ThemeSettings';
 import BackgroundTonePanel from '../features/themes/BackgroundTonePanel';
 import ApplicationStyleSettings from '../features/themes/ApplicationStyleSettings';
 import GlassSelect from './GlassSelect';
-import {MusicToolsButton} from './MusicTools';
 import SettingsSearch,{type SettingSearchEntry,type SettingsTab} from './SettingsSearch';
 import ComplianceNotice from './ComplianceNotice';
 import SourceSettings from './SourceSettings';
@@ -100,12 +98,10 @@ export default function SettingsModal({
   const [destination,setDestination] = useState<SettingSearchEntry>();
   const searchInput = useRef<HTMLInputElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const framed = useFramedMedia(appearanceBackground?.url);
   const dialog = useDialogFocus<HTMLDivElement>(true,() => {
     if (query && document.activeElement === searchInput.current) {setQuery(''); return;}
     onClose();
   });
-  const [previewError,setPreviewError] = useState(false);
   const [sounds,setSounds] = useState(getSoundSettings);
   const [soundSaveError,setSoundSaveError] = useState('');
   useEffect(() => subscribeSoundSettings(() => setSounds(getSoundSettings())), []);
@@ -115,7 +111,6 @@ export default function SettingsModal({
     catch {setSoundSaveError('音效设置未能保存，请重试。');}
   };
 
-  useEffect(() => setPreviewError(false),[appearanceBackground?.url]);
   useEffect(() => {
     if (query.trim() && content.current) content.current.scrollTop = 0;
   },[query]);
@@ -256,9 +251,8 @@ export default function SettingsModal({
                 <SettingRow setting="lyrics" title="歌词显示" description="播放页可调整字号、行距、翻译和歌词时间。"/>
               </div>
               </section>
-              <section className="yz-settings-group" aria-label="定时与本地曲库">
-              <h3>定时与本地曲库</h3>
-              <div className="yz-settings-quick-tools"><MusicToolsButton initial="timer"/></div>
+              <section className="yz-settings-group" aria-label="本地曲库">
+              <h3>本地曲库</h3>
               <div className="yz-settings-list">
                 <SettingRow setting="refresh-library" title="刷新本地曲库" description="重新读取已导入的音乐文件夹。">
                   <button type="button" className="yz-round-button" onClick={() => void onRefreshLibrary?.()} disabled={!onRefreshLibrary || libraryBusy} aria-label="刷新本地曲库"><RefreshCw size={17}/></button>
@@ -285,47 +279,29 @@ export default function SettingsModal({
                   </div>
                 </SettingRow>
               </section>
-              <ApplicationStyleSettings/>
-              <ThemeSettings/>
               <div data-setting="space-presentation"><SpaceAppearanceSettings/></div>
-              <details className="yz-settings-advanced">
-                <summary><span><strong>空间背景</strong><small>图片或动态视频</small></span><span className="yz-setting-status">{appearanceBackground?.name || '默认背景'}</span></summary>
-                <div className="yz-appearance-preview">
-                  {appearanceBackground?.kind === 'image' && !previewError && <img {...framed} src={appearanceBackground.url} alt="当前自定义背景" onError={() => setPreviewError(true)}/>}
-                  {appearanceBackground?.kind === 'video' && !previewError && <video {...framed} src={appearanceBackground.url} autoPlay loop muted playsInline aria-label="当前自定义视频背景" onError={() => setPreviewError(true)}/>}
-                  <div className="yz-appearance-preview-veil"/>
-                  <span className="yz-appearance-preview-brand">Zenix<small>{appearanceBackground ? appearanceBackground.kind === 'video' ? '动态背景' : '照片背景' : '默认背景'}</small></span>
-                  {(!appearanceBackground || previewError) && <Sparkles className="yz-appearance-preview-icon" size={42} strokeWidth={.8}/>}
-                </div>
-                <div className="yz-appearance-file"><strong>{appearanceBackground?.name || '尚未选择背景'}</strong><small>{previewError ? '无法显示此文件，请尝试 H.264 MP4、WebM 或常见图片格式。' : '歌曲贴纸墙保持原貌。'}</small></div>
-                <div className="yz-appearance-actions">
-                  <button type="button" className="yz-appearance-choose" onClick={() => void onChooseBackground?.()} disabled={appearanceBusy || !onChooseBackground}><ImagePlus size={16}/>{appearanceBackground ? '更换图片或视频' : '选择图片或视频'}</button>
-                  {appearanceBackground && onEditBackgroundCrop && <button type="button" className="yz-appearance-choose"
-                    onClick={onEditBackgroundCrop} disabled={appearanceBusy}>调整构图与缩放</button>}
-                  {appearanceBackground && <button type="button" className="yz-appearance-remove" onClick={() => void onClearBackground?.()} disabled={appearanceBusy || !onClearBackground}>移除背景</button>}
-                </div>
-              </details>
+              <ThemeSettings/>
               <BackgroundTonePanel onEditBackgroundCrop={onEditBackgroundCrop}
                 background={appearanceBackground}
                 busy={appearanceBusy}
                 onPickBackground={() => void onChooseBackground?.()}
                 onClearBackground={() => void onClearBackground?.()}
               />
+              <ApplicationStyleSettings/>
             </div>}
 
             {tab === 'assistant' && <div className="yz-settings-body">
               <div className="yz-settings-intro"><h2>助手</h2><p>Zenbot的外观、语音、远程模型与本地音乐指令集中在音乐工作台。</p></div>
               <div className="yz-settings-list">
                 <SettingRow setting="assistant" title="音乐助手" description="打开Zenbot助手、人物形象、语音、桌宠与远程模型设置。" status="独立工作台">
-                  <FeatureLauncher/>
+                  <FeatureLauncher tab="assistant" focused>打开音乐助手</FeatureLauncher>
                 </SettingRow>
               </div>
             </div>}
 
             {tab === 'devices' && <div className="yz-settings-body">
-              <div className="yz-settings-intro"><h2>设备与下载</h2><p>遥控、快捷键、桌面组件和离线内容入口。</p></div>
+              <div className="yz-settings-intro"><h2>设备与下载</h2><p>遥控、快捷键与托盘行为；桌面小窗与睡眠定时已纳入首页插件系统。</p></div>
               <DesktopDeviceSettings/>
-              <div className="yz-settings-quick-tools" data-setting="widget"><MusicToolsButton initial="widget"/></div>
               <p className="yz-settings-note" data-setting="tray">关闭主窗口后 Zenix 会驻留托盘。完全退出请使用托盘菜单的“退出 Zenix”。</p>
             </div>}
 
@@ -340,7 +316,6 @@ export default function SettingsModal({
               <div data-setting="updates"><UpdateSettings/></div>
               <ComplianceNotice />
               <div data-setting="backup"><BackupSettings pickLocal={() => Promise.resolve(onImportFolder())}/></div>
-              <div className="tool-actions" data-setting="music-tools"><MusicToolsButton/><MusicToolsButton initial="stats"/></div>
               <details className="yz-settings-advanced" data-setting="library">
                 <summary><span><strong>歌手与专辑</strong><small>浏览已收录的音乐</small></span></summary>
                 <CatalogBrowser tracks={tracks} play={(items,index) => {

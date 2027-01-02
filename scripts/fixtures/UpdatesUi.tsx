@@ -7,7 +7,8 @@ let release: any = { status: 'available', channel: 'stable', currentVersion: '1.
 localStorage.clear();
 let downloadDone:((state:typeof release)=>void)|undefined;
 (window as any).yzqxy = { updates: { invoke: async (request: any) => {
- if(request.operation === 'download'){release={...release,status:'downloading',message:'隔离下载等待中'};return new Promise(resolve=>{downloadDone=resolve;});}
+ if(request.operation === 'download'){release={...release,status:'downloading',downloadedBytes:8388608,totalBytes:25165824,segmentIndex:2,segmentCount:3,progress:33,resumable:true,message:'隔离下载等待中'};return new Promise(resolve=>{downloadDone=resolve;});}
+ if(request.operation === 'pause'){release={...release,status:'paused',message:'下载已暂停'};downloadDone?.({...release});downloadDone=undefined;}
  if(request.operation === 'cancel'){(window as any).cancelled=((window as any).cancelled||0)+1;release={...release,status:'error',message:'下载已取消，进度保留'};downloadDone?.({...release});downloadDone=undefined;}
  if(request.operation === "install") (window as any).installed = ((window as any).installed || 0) + 1; return {...release};
 } } };

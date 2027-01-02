@@ -104,10 +104,10 @@ if(!process.versions.electron){
     assert.equal(preview.tracks[0].track.title,'track1');
     assert.equal(periodRange('year',now).from,'2026-01-01');
   });
-  test('offscreen Electron, real desktop and mobile shells, clicks and stories',{timeout:180000},async t=>{
+  test('offscreen Electron, real desktop and mobile shells, clicks and stories',{timeout:300000},async t=>{
     const dir=await folder(t);
     const env=await require('./fixtures/homeReviewServer.cjs')(t,dir,true);
-    const result=await promisify(execFile)(require('electron'),[__filename],{windowsHide:true,env,timeout:150000,maxBuffer:5e6})
+    const result=await promisify(execFile)(require('electron'),[__filename],{windowsHide:true,env,timeout:270000,maxBuffer:5e6})
       .catch(e=>{throw Error(e.stdout+'\n'+e.stderr);});
     t.diagnostic(result.stdout);assert.match(result.stdout,/HOME_WIDGETS_PASS/);
   });
@@ -135,12 +135,188 @@ if(!process.versions.electron){
       async function click(selector){
         const sel=JSON.stringify(selector);
         await wait('!!document.querySelector('+sel+')');
-        await js('document.querySelector('+sel+').scrollIntoView({block:"nearest",behavior:"instant"})');
+        // In the horizontal snapping grid scroll the whole tile into view before
+        // targeting its quick button. Scrolling only that button can snap back.
+        await js(`(()=>{
+          const el=document.querySelector(${sel});
+          const tile=el.closest('.hw-grid>.hw-shortcut,.hw-grid>.hw-share');
+          (tile||el).scrollIntoView({block:'nearest',inline:tile?'center':'nearest',behavior:'instant'});
+        })()`);
         await sleep(70);
         const {x,y,hit}=await js(`(()=>{const el=document.querySelector(${sel}),r=el.getBoundingClientRect(),x=Math.round(r.x+r.width/2),y=Math.round(r.y+r.height/2);return {x,y,hit:el.contains(document.elementFromPoint(x,y))}})()`);
         assert.ok(hit,selector+' at '+x+','+y+' blocked by '+await js('document.elementFromPoint('+x+','+y+')?.outerHTML.slice(0,150)'));
         for(const type of ['mouseDown','mouseUp'])web.sendInputEvent({type,x,y,button:'left',clickCount:1});
         await sleep(75);
+      }
+      async function exerciseTools() {
+        const widgets=['sleep-timer','desktop-widget','playlist-share'];
+        const titles=['睡眠定时','桌面音乐组件','歌单分享与迁移','听歌统计与回忆'];
+        const pin='.zenix-tools .tool-pin';
+        const config='.hw-toolbar [aria-label="插件配置"]';
+        const closeConfig='.hw-config [aria-label="关闭配置"]';
+        const prefKey='zenix.homeWidgets.v1';
+        const scrollLeft=await js("document.querySelector('.hw-grid').scrollLeft");
+        const before=await js("localStorage.getItem('zenix.homeWidgets.v1')");
+        const card=id=>'[data-widget="'+id+'"]';
+        const countPoll=()=>js("window.calls.filter(x=>x.operation==='timerState').length");
+        await js(`(()=>{
+          window.calls=[];
+          let until=0;
+          const invoke=async args=>{
+            const {operation,minutes}=args;
+            window.calls.push(args);
+            if(operation==='timerSet')until=Date.now()+minutes*60000;
+            if(operation==='timerCancel')until=0;
+            if(operation.startsWith('timer'))return {endsAt:until};
+            if(operation==='lanStatus')return {listening:false,addresses:[]};
+            if(operation==='stats')return {...args,seconds:0,plays:0,uniqueTracks:0,activeDays:0,hours:[],days:[],topTracks:[],topArtists:[]};
+            return true;
+          };
+          if(${mobile}){
+            window.featureCall=invoke;
+          }else{
+            const previous=window.yzqxy.companion.invoke;
+            window.restoreCompanion=()=>window.yzqxy.companion.invoke=previous;
+            window.yzqxy.companion.invoke=args=>/^(timer|widget|lanStatus)/.test(args.operation)?invoke(args):previous(args);
+          }
+          window.visibility=hidden=>{
+            Object.defineProperty(document,'hidden',{configurable:true,value:hidden});
+            document.dispatchEvent(new Event('visibilitychange'));
+          };
+          window.visibility(false);
+        })()`);
+        async function capture(name){
+          if(process.env.HW_TOOLS_CAPTURE && (width===320||!mobile)){
+            const path=require('node:path');
+            require('node:fs').writeFileSync(path.join(process.env.HW_TOOLS_CAPTURE,width+'-'+mode+'-'+name+'.png'),(await web.capturePage()).toPNG());
+          }
+        }
+        async function panel(index,toggle) {
+          await wait('!!document.querySelector(".tool-focused")');
+          const info=await js(`(()=>{
+            const el=document.querySelector('.zenix-tools'),h=el.querySelector('header'),r=h.getBoundingClientRect();
+            return {title:h.querySelector('strong').innerText,nav:!!el.querySelector('nav'),
+              focus:el.contains(document.activeElement),
+              fits:[...h.children].every(c=>{const b=c.getBoundingClientRect();return b.left>=r.left-1&&b.right<=r.right+1&&b.bottom<=r.bottom+1&&b.right<=innerWidth})};
+          })()`);
+          assert.deepEqual(info,{title:titles[index],nav:false,focus:true,fits:true});
+          if(toggle){
+            const id=widgets[index]||'wrapped';
+            for(const enabled of [false,true]){
+              await click(pin);
+              assert.equal(await js(`document.querySelector('.tool-pin').innerText.trim()`),enabled?'已在首页插件':'添加到首页插件');
+              assert.equal(await js(`JSON.parse(localStorage.getItem('${prefKey}')).enabled['${id}']`),enabled);
+              assert.equal(await js(`!!document.querySelector('${card(id)}')`),enabled);
+            }
+            if(index===1)await capture('widget-panel');
+          }
+          await click('.zenix-tools [aria-label="关闭音乐工具"]');
+          await wait('!document.querySelector(".zenix-tools")');
+        }
+        async function geometry(layout){
+          const result=await js(`[...document.querySelectorAll('.hw-host :is(.hw-shortcut,.hw-share)')].map(el=>{
+            const style=getComputedStyle(el), r=el.getBoundingClientRect();
+            const overflow=Math.max(0,...Array.from(el.querySelectorAll('*'),c=>{
+              const b=c.getBoundingClientRect();
+              return Math.max(b.bottom-r.bottom,b.right-r.right,r.left-b.left,r.top-b.top);
+            }));
+            const overlap=[...document.querySelectorAll('.hw-host [data-widget]')].some(other=>{
+              if(other===el)return false;
+              const b=other.getBoundingClientRect();
+              return b.top<r.bottom-1&&b.bottom>r.top+1&&b.left<r.right-1&&b.right>r.left+1;
+            });
+            return {id:el.dataset.widget,size:Math.round(r.width),overflow,overlap,
+              glass:el.matches('.hw-glass')&&style.backgroundImage.includes('gradient')&&style.backgroundColor==='rgba(0, 0, 0, 0)'&&style.borderRadius==='22px',
+              nested:!!el.querySelector('button button'),square:Math.abs(r.height-r.width)<2};
+          })`);
+          assert.deepEqual(result.map(x=>x.id),widgets);
+          assert.ok(result.every(v=>v.glass&&v.square&&v.overflow<=2&&!v.overlap&&!v.nested),JSON.stringify(result));
+          console.log('TOOLS',width,mode,layout,result.map(x=>x.size).join('/'),'overflow',Math.max(...result.map(x=>x.overflow)));
+        }
+        await click(config);
+        assert.equal(await countPoll(),0);
+        for(const id of widgets)await click('.hw-config [data-cfg-widget="'+id+'"] input');
+        await click(closeConfig);
+        await wait('window.calls.some(c=>c.operation==="timerState")');
+        assert.match(await js("document.querySelector('.hw-share').innerText"),/\d+ 个歌单/);
+        await geometry('grid');
+        if(width===320||!mobile){
+          await js("window.previousTheme=document.documentElement.getAttribute('data-theme');document.documentElement.dataset.theme='light'");
+          await geometry('light');
+          await js("if(window.previousTheme===null)document.documentElement.removeAttribute('data-theme');else document.documentElement.dataset.theme=window.previousTheme");
+        }
+        const quick=card('sleep-timer')+' .hw-tool-actions button';
+        for(const minutes of [15,30]){
+          await click(quick+'[aria-label="'+minutes+' 分钟"]');
+          assert.ok(await js(`window.calls.some(c=>c.operation==='timerSet'&&c.minutes===${minutes})`));
+          assert.match(await js("document.querySelector('.hw-shortcut .hw-tool-value').innerText"),/^\d\d:\d\d$/);
+          await click(quick);
+          await wait("document.querySelector('.hw-shortcut .hw-tool-value').innerText==='未开启'");
+        }
+        await click(card('desktop-widget')+' .hw-tool-actions button');
+        assert.ok(await js(`window.calls.some(c=>c.operation==='${mobile?'widgetPin':'widgetOpen'}'&&c.size==='3x3')`));
+        await capture('grid');
+        const testPanels=async toggle=>{
+          for(const [i,id] of widgets.entries()){
+            await click(card(id)+(i===2?'':' .hw-tool-open'));
+            await panel(i,toggle);
+          }
+        };
+        await testPanels(true);
+        await click(config);
+        await click('.hw-config [data-action="open-stats"]');
+        await panel(3,true);
+        if(mode==='island'){
+          await click(config);
+          await click('.hw-config [data-layout-mode="free"]');
+          await click(closeConfig);
+          await wait('document.querySelectorAll(".hw-free-item").length===7');
+          await geometry('free');
+          await js("document.querySelector('.hw-share').scrollIntoView({block:'end',behavior:'instant'})");
+          await sleep(90);
+          await capture('free');
+          await testPanels(false);
+          if(width===320||!mobile){
+            // Exercise both size limits in a real persisted free layout.
+            await js(`(()=>{
+              const key='zenix.homeWidgets.v1', prefs=JSON.parse(localStorage.getItem(key));
+              window.originalLayout=JSON.stringify(prefs);
+              for(const id in prefs.enabled)prefs.enabled[id]=${JSON.stringify(widgets)}.includes(id);
+              const positions=prefs.placements[${mobile?"'mobile'":"'desktop'"}];
+              window.setToolSize=size=>{
+                ${JSON.stringify(widgets)}.forEach((id,i)=>positions[id]={x:${mobile?'100*(i%2)':'50*i'},y:${mobile?'100*Math.floor(i/2)':'50'},size,z:i+1});
+                localStorage.setItem(key,JSON.stringify(prefs));
+                window.dispatchEvent(new Event(key));
+              };
+            })()`);
+            for(const size of (mobile?[112]:[112,260])){
+              await js('window.setToolSize('+size+')');
+              await wait('document.querySelector(".hw-share").offsetWidth==='+size);
+              await geometry('size-'+size);
+            }
+            await js("localStorage.setItem('zenix.homeWidgets.v1',window.originalLayout);window.dispatchEvent(new Event('zenix.homeWidgets.v1'))");
+            await wait('document.querySelectorAll(".hw-free-item").length===7');
+            await js("window.visibility(true)");
+            const hidden=await countPoll();
+            await sleep(1120);
+            assert.equal(await countPoll(),hidden);
+            await js('window.visibility(false)');
+            await wait("window.calls.filter(x=>x.operation==='timerState').length>"+hidden);
+          }
+        }
+        await js(`(()=>{
+          const old=${JSON.stringify(before)};
+          if(old===null)localStorage.removeItem('${prefKey}');else localStorage.setItem('${prefKey}',old);
+          window.dispatchEvent(new Event('${prefKey}'));
+          delete document.hidden;
+        })()`);
+        await wait('document.querySelectorAll(".hw-grid>[data-widget]").length===4');
+        // Restore the classic mobile carousel as well as the saved preferences.
+        await js(`document.querySelector('.hw-grid').scrollTo({left:${scrollLeft},behavior:'instant'})`);
+        const stopped=await countPoll();
+        await sleep(1100);
+        assert.equal(await countPoll(),stopped);
+        await js('delete window.featureCall;void window.restoreCompanion?.()');
       }
       async function drag(x1,y1,x2,y2,steps=10){
         web.sendInputEvent({type:'mouseMove',x:Math.round(x1),y:Math.round(y1)});
@@ -285,6 +461,9 @@ if(!process.versions.electron){
           await sleep(32);
           await js("document.querySelector('[data-action=flip-card]').click()");
           await sleep(490);
+          // Offscreen rendering may deliver the last frame late under CPU load.
+          // Require the exact initial matrix, including after a double flip.
+          for(let frame=0;frame<12&&(await state()).transform!==start.transform;frame++)await sleep(32);
           assert.equal((await state()).transform,start.transform);
           await js(`window.yzqxy.companion.invoke=async a=>{if(a.operation==='saveImage')window.exported=a.base64;return window.saveBridge(a)};true`);
           await click('[data-action=export-card]');await wait('!!window.exported');
@@ -333,6 +512,25 @@ if(!process.versions.electron){
       web.debugger.attach('1.3');
       win.setContentSize(width,height);
       await web.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+      // The shell fixture already stubs ./native. Cover the lazy import from
+      // homeWidgets at the same command boundary, leaving other calls intact.
+      if(mobile){
+        const url=new URL('/src/mobile/native.ts',process.env.HOME_TEST_URL).href;
+        await web.debugger.sendCommand('Fetch.enable',{patterns:[{urlPattern:url}]});
+        web.debugger.on('message',(_event,method,{requestId})=>{
+          if(method!=='Fetch.requestPaused')return;
+          const body=Buffer.from(`
+            export * from '/src/mobile/native.ts?original';
+            import {command as original} from '/src/mobile/native.ts?original';
+            export function command(action,args){
+              if(action==='features' && window.featureCall)return window.featureCall(args);
+              return original(action,args);
+            }
+          `).toString('base64');
+          void web.debugger.sendCommand('Fetch.fulfillRequest',{requestId,responseCode:200,
+            responseHeaders:[{name:'Content-Type',value:'application/javascript'}],body});
+        });
+      }
       await win.loadURL(process.env.HOME_TEST_URL+(mobile?'mobile':'desktop')+mode);
       await wait('document.querySelectorAll(".hw-grid>[data-widget]").length===4');
       await sleep(600);
@@ -365,6 +563,11 @@ if(!process.versions.electron){
         for(const [name,l,t,b,d] of layout.blocked)assert.ok(x+w<=l||l+b<=x||y+h<=t||t+d<=y,'overlap '+name);
       }
       assert.ok(layout.blocked.some(([name])=>name==='fx-shelf'));
+      if(mode==='island'||width===320||!mobile){
+        await web.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+        await exerciseTools();
+        await web.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+      }
       await exerciseCard('grid');
       if(mode==='classic'||width===360||width===430){
         await web.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});

@@ -18,7 +18,11 @@ import java.nio.charset.StandardCharsets;
 @CapacitorPlugin(name="ZenixNative",permissions={@Permission(alias="notifications",strings={Manifest.permission.POST_NOTIFICATIONS}),@Permission(alias="microphone",strings={Manifest.permission.RECORD_AUDIO})})
 public class ZenixNativePlugin extends Plugin {
     private ZenixRuntime runtime;
-    private AppUpdates updates;
+    private volatile AppUpdates updates;
+    private synchronized AppUpdates updateService() throws Exception {
+        if (updates == null) updates = new AppUpdates(getContext());
+        return updates;
+    }
     private AssistantSpeech assistantVoice;
     private AssistantModel assistantModel;
     private KaraokeAudio karaokeAudio;
@@ -233,11 +237,38 @@ public class ZenixNativePlugin extends Plugin {
             (operation.equals("playlistRequest")?runtime.sourceWork:runtime.work).execute(()->{try{result(call,runtime.companion.invoke(args));}catch(Exception e){call.reject(Json.message(e));}});return;
         }
         if(action.equals("updates")) {
-            try { if(updates==null)updates=new AppUpdates(getContext());
+            try { AppUpdates updates=updateService();
                 String operation=args.optString("operation");
                 if(operation.equals("state")){result(call,updates.state());return;}
+                if(operation.equals("pause")){updates.pause();result(call,updates.state());return;}
                 if(operation.equals("cancel")){updates.cancel();result(call,updates.state());return;}
-                updates.worker.execute(()->{try{Object value;switch(operation){case "check":value=updates.check(args.optString("channel","stable"));break;case "download":value=updates.download();break;case "install":value=updates.install(getActivity());break;case "sourceBundle":value=updates.sourceBundle(args.optString("url"));break;default:throw new Exception("无效更新操作");}result(call,value);}catch(Exception e){call.reject(Json.message(e));}});
+                boolean transfer = operation.equals("download") || operation.equals("check");
+                if (transfer && (updates.isDownloading() || !updates.reserve(operation))) {
+                    result(call, updates.state());
+                    return;
+                }
+                try {
+                    updates.worker.execute(() -> {
+                        try {
+                            Object value;
+                            try {
+                                switch (operation) {
+                                    case "check": value=updates.check(args.optString("channel","stable")); break;
+                                    case "download": value=updates.download(); break;
+                                    case "install": value=updates.install(getActivity()); break;
+                                    case "sourceBundle": value=updates.sourceBundle(args.optString("url")); break;
+                                    default: throw new Exception("无效更新操作");
+                                }
+                            } finally {
+                                if (transfer) updates.releaseReservation();
+                            }
+                            result(call,value);
+                        } catch (Exception e) { call.reject(Json.message(e)); }
+                    });
+                } catch (RuntimeException rejected) {
+                    if (transfer) updates.releaseReservation();
+                    throw rejected;
+                }
             }catch(Exception e){call.reject(Json.message(e));}return;
         }
         if(action.equals("openExternalUrl")){

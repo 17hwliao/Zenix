@@ -11,27 +11,54 @@ html body .hw-story .pc-card[data-aspect=portrait]{width:min(65vw,26dvh,230px)}
   position:absolute;inset:0;pointer-events:none;border-radius:inherit;
 }
 .pc-card .pc-scene *{pointer-events:none}
-.pc-scene{perspective:var(--pc-persp);--pc-thick:clamp(5px,2.8cqw,10px)}
+.pc-scene{perspective:var(--pc-persp);--pc-thick:clamp(3.6px,1.85cqw,6px)}
 .pc-tilt,.pc-turn{transform-style:preserve-3d}
 .pc-tilt{transform:rotateX(var(--rx)) rotateY(var(--ry));transition:transform .16s ease-out}
 .pc-card:is(:hover,:active) .pc-tilt{transition-duration:.055s}
 .pc-card[data-dragging] .pc-tilt{transition:none}
 .pc-turn{transform:matrix3d(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1)}
+/* Polished translucent crystal-glass bevel slices — smooth rounded refraction without dark zebra striping. */
 .pc-edge{
-  transform:translateZ(calc(var(--pc-thick) * var(--pc-z)));
-  background:linear-gradient(125deg,#141931,#606782 36%,#19213b 65%,#424963);
-  box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--pc-tone) calc(30% + 60% * var(--edge-shade)),white);
+  --pc-abs-z:max(var(--pc-z),calc(var(--pc-z) * -1));
+  --pc-bevel-scale:calc(1 - var(--pc-abs-z) * 0.014);
+  transform:translateZ(calc(var(--pc-thick) * var(--pc-z))) scale(var(--pc-bevel-scale));
+  background:linear-gradient(
+    132deg,
+    rgba(255,255,255,.72) 0%,
+    color-mix(in srgb,var(--pc-tone) 62%,#eef8ff) 28%,
+    rgba(255,255,255,.86) 50%,
+    color-mix(in srgb,var(--pc-tone) 54%,#dcecff) 76%,
+    rgba(255,255,255,.74) 100%
+  );
+  opacity:calc(.58 + .32 * (1 - var(--pc-abs-z)));
+  box-shadow:
+    inset 0 0 0 1px rgba(255,255,255,.78),
+    inset 0 0 3px color-mix(in srgb,var(--pc-tone) calc(36% + 44% * var(--edge-shade)),white);
 }
-/* Bridge the near rim of the slices, which project to subpixel lines at exactly 90°. */
+/* Continuous luminous crystal rim sealing the rounded glass edge across steep tilt angles. */
 .pc-turn::before,.pc-turn::after{
-  content:"";position:absolute;pointer-events:none;opacity:clamp(0,calc((var(--edge-shade) - .9) * 20),1);
-  background:linear-gradient(120deg,#202539,var(--pc-tone) 38%,#fff 49%,#626985 62%,var(--pc-tone));
+  content:"";position:absolute;pointer-events:none;
+  opacity:clamp(0,calc((var(--edge-shade) - .32) * 2.1),0.92);
+  border-radius:999px;
+  background:linear-gradient(
+    180deg,
+    rgba(255,255,255,.9) 0%,
+    color-mix(in srgb,var(--pc-tone) 58%,#eef8ff) 32%,
+    rgba(255,255,255,.95) 52%,
+    color-mix(in srgb,var(--pc-tone) 48%,#d9eeff) 78%,
+    rgba(255,255,255,.84) 100%
+  );
+  box-shadow:inset 0 0 2px rgba(255,255,255,.92);
 }
-.pc-turn::before{inset:0 auto 0 calc(50% + var(--rim-x));border-radius:2px;width:var(--pc-thick);transform:translateX(-50%) rotateY(90deg)}
-.pc-turn::after{inset:calc(50% + var(--rim-y)) 0 auto;border-radius:2px;height:var(--pc-thick);transform:translateY(-50%) rotateX(90deg)}
+.pc-turn::before{inset:6.4% auto 6.4% calc(50% + var(--rim-x));width:var(--pc-thick);transform:translateX(-50%) rotateY(90deg)}
+.pc-turn::after{inset:calc(50% + var(--rim-y)) 6.4% auto;height:var(--pc-thick);transform:translateY(-50%) rotateX(90deg)}
 .pc-front,.pc-reverse{
   backface-visibility:hidden;overflow:hidden;isolation:isolate;
-  box-shadow:0 10px 26px #03071c55,inset 0 0 0 1px #ffffffa8;
+  box-shadow:
+    0 10px 26px #03071c48,
+    inset 0 0 0 1px rgba(255,255,255,.82),
+    inset 0 1px 2px rgba(255,255,255,.45),
+    inset 0 -1px 2px color-mix(in srgb,var(--pc-tone) 34%,rgba(255,255,255,.28));
 }
 .pc-front{transform:translateZ(calc(var(--pc-thick) / 2))}
 .pc-reverse{transform:rotateY(180deg) translateZ(calc(var(--pc-thick) / 2));background:#14172e}

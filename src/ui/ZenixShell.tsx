@@ -117,6 +117,14 @@ export default function ZenixShell(props: ZenixShellProps) {
     return () => window.removeEventListener('zenix-source-search', open);
   }, []);
   const [settingsInitialTab, setSettingsInitialTab] = useState<'options' | 'sources'>('options');
+  const [navCollapsed, setNavCollapsed] = useState(() => {
+    try { return localStorage.getItem('zenix.desktopNavCollapsed.v1') === '1'; } catch { return false; }
+  });
+  const toggleNavCollapsed = () => setNavCollapsed(prev => {
+    const next = !prev;
+    try { localStorage.setItem('zenix.desktopNavCollapsed.v1', next ? '1' : '0'); } catch { /* Optional UI preference. */ }
+    return next;
+  });
   const [legacyReduceMotion, setReduceMotion] = useState(false);
   const spaceSettings=useSpaceSettings();
   const systemReducedMotion=useReducedMotion();
@@ -387,7 +395,7 @@ export default function ZenixShell(props: ZenixShellProps) {
     : workspace?.kind === 'library' ? '磁盘上的音乐，随时可以播放。' : activeDestination === 'history' ? '回到那些反复听过的旋律。' : activeDestination === 'liked' ? '把打动你的旋律留在身边。' : '按心情收纳音乐，留给下一次播放。';
 
   return (
-    <div data-ui-sound={documentVisible ? undefined : 'off'} className={`yz-shell yz-shell--${view} yz-shell--library${island ? ' yz-shell--island' : ''}${workspace?' has-workspace':''}${!island && view === 'home' && currentTrack ? ' has-docked-player' : ''}${showWindowControls ? ' has-window-controls' : ''}${reduceMotion ? ' yz-reduce-motion' : ''}${showPersonalBackground ? ' has-personal-background' : ''}`}>
+    <div data-ui-sound={documentVisible ? undefined : 'off'} className={`yz-shell yz-shell--${view} yz-shell--library${island ? ' yz-shell--island' : ''}${!island && navCollapsed ? ' is-nav-collapsed' : ''}${workspace?' has-workspace':''}${!island && view === 'home' && currentTrack ? ' has-docked-player' : ''}${showWindowControls ? ' has-window-controls' : ''}${reduceMotion ? ' yz-reduce-motion' : ''}${showPersonalBackground ? ' has-personal-background' : ''}`}>
       <BackgroundCropModal open={!!props.cropOpen} background={appearanceBackground} onClose={() => props.onCloseBackgroundCrop?.()}/>
       {showPersonalBackground && <PersonalBackdrop background={appearanceBackground} scene={personalScene} />}
       {trackCoverUrl(currentTrack) && view === 'player' && <div className="yz-cover-backdrop" style={{ backgroundImage: `url("${trackCoverUrl(currentTrack)?.replaceAll('"', '%22')}")` }} aria-hidden="true" />}
@@ -419,7 +427,7 @@ export default function ZenixShell(props: ZenixShellProps) {
           onTool={(id,karaokeMode) => { closeHub(); openWorkspace('tool',id,{karaokeMode}); }}/>
         {showTour && <IslandOnboardingTour onFinish={finishTour} onSearch={() => {finishTour(); setSearchOpen(true);}}/>}
       </>, document.body)}
-      {!island && <DesktopLibraryNavigation active={activeDestination} reducedMotion={reduceMotion} onHome={showHome} onSearch={() => openSearch()} onSpace={() => enterPlayer('recent')}
+      {!island && <DesktopLibraryNavigation active={activeDestination} reducedMotion={reduceMotion} collapsed={navCollapsed} onToggleCollapsed={toggleNavCollapsed} onHome={showHome} onSearch={() => openSearch()} onSpace={() => enterPlayer('recent')}
         onRoaming={onStartRoaming ? () => {void startRoaming();} : undefined} onCollection={id => openWorkspace('collection', id)}
         onLibrary={() => openWorkspace('library', 'library')}
         onTool={tab => openWorkspace('tool', tab)}

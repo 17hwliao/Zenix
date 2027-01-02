@@ -24,14 +24,25 @@ public final class UpdateDownloadCheck {
         HttpsServer server=HttpsServer.create(new InetSocketAddress("127.0.0.1",0),0);server.setHttpsConfigurator(new HttpsConfigurator(ssl));
         ExecutorService executor=Executors.newCachedThreadPool();server.setExecutor(executor);
         byte[] bytes=new byte[4096];new Random(41).nextBytes(bytes);String digest=hash(bytes);
-        AtomicInteger requests=new AtomicInteger();AtomicReference<String> requestedRange=new AtomicReference<>();CountDownLatch stalled=new CountDownLatch(1),release=new CountDownLatch(1);
-        server.createContext("/",exchange->{requests.incrementAndGet();requestedRange.set(exchange.getRequestHeaders().getFirst("Range"));String route=exchange.getRequestURI().getPath();try{
+        AtomicInteger requests=new AtomicInteger();AtomicReference<String> requestedRange=new AtomicReference<>();List<String> seenRanges=Collections.synchronizedList(new ArrayList<>());AtomicBoolean droppedOnce=new AtomicBoolean();CountDownLatch stalled=new CountDownLatch(1),release=new CountDownLatch(1);
+        server.createContext("/",exchange->{requests.incrementAndGet();String rangeHeader=exchange.getRequestHeaders().getFirst("Range");requestedRange.set(rangeHeader);String route=exchange.getRequestURI().getPath();try{
             if(route.equals("/stall")){exchange.sendResponseHeaders(200,bytes.length);exchange.getResponseBody().write(bytes,0,1);exchange.getResponseBody().flush();stalled.countDown();release.await(4,TimeUnit.SECONDS);}
             else if(route.equals("/slow")){exchange.sendResponseHeaders(200,bytes.length);for(int i=0;i<bytes.length;i+=128){exchange.getResponseBody().write(bytes,i,128);exchange.getResponseBody().flush();Thread.sleep(35);}}
             else if(route.equals("/drop")){exchange.sendResponseHeaders(200,bytes.length);exchange.getResponseBody().write(bytes,0,1024);exchange.getResponseBody().flush();}
             else if(route.equals("/416")){exchange.getResponseHeaders().set("Content-Range","bytes */"+bytes.length);exchange.sendResponseHeaders(416,-1);}
             else if(route.equals("/oversize")){exchange.sendResponseHeaders(200,0);exchange.getResponseBody().write(bytes);exchange.getResponseBody().write(12);}
             else if(route.equals("/wrong")){byte[] wrong=bytes.clone();wrong[0]^=1;exchange.sendResponseHeaders(200,wrong.length);exchange.getResponseBody().write(wrong);}
+            else if(route.equals("/segmented")){
+                seenRanges.add(rangeHeader);
+                int dash=rangeHeader.indexOf('-');
+                int start=Integer.parseInt(rangeHeader.substring(6,dash));
+                int end=dash==rangeHeader.length()-1?bytes.length-1:Integer.parseInt(rangeHeader.substring(dash+1));
+                int length=end-start+1;
+                exchange.getResponseHeaders().set("Content-Range","bytes "+start+"-"+end+"/"+bytes.length);
+                exchange.sendResponseHeaders(206,length);
+                if(start==1024&&droppedOnce.compareAndSet(false,true)){exchange.getResponseBody().write(bytes,start,300);exchange.getResponseBody().flush();}
+                else{exchange.getResponseBody().write(bytes,start,length);}
+            }
             else if(route.startsWith("/range")||route.startsWith("/bad")){
                 String raw=exchange.getRequestHeaders().getFirst("Range");int offset=raw==null?0:Integer.parseInt(raw.substring(6,raw.length()-1));
                 int start=route.equals("/bad-start")?offset+1:offset,total=route.equals("/bad-total")?bytes.length+1:bytes.length,end=route.equals("/bad-end")?bytes.length-2:bytes.length-1;
@@ -63,6 +74,10 @@ public final class UpdateDownloadCheck {
             AtomicBoolean cancelled=new AtomicBoolean();CountDownLatch progressed=new CountDownLatch(1);Future<?> running=executor.submit(()->{try{UpdateDownload.fetch(http,"https://github.com/stall",partial,bytes.length,digest,cancelled::get,call::set,n->{if(n>0)progressed.countDown();});throw new AssertionError("Cancel must reject");}catch(IOException expected){}catch(Exception failure){throw new RuntimeException(failure);}});
             require(progressed.await(2,TimeUnit.SECONDS),"Cancel test entered blocking read");long cancelAt=System.nanoTime();cancelled.set(true);call.get().cancel();running.get(1,TimeUnit.SECONDS);require(TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-cancelAt)<900,"Explicit cancel interrupts active read promptly");require(partial.length()==1,"Explicit cancel retains resumable bytes");
             int pre=requests.get();rejected(()->{UpdateDownload.fetch(http,"https://github.com/full",partial,bytes.length,digest,()->true,call::set,n->{});return null;});require(requests.get()==pre,"Pre-cancel opens no network request");
+            partial.delete();seenRanges.clear();droppedOnce.set(false);
+            UpdateDownload.fetch(http,"https://github.com/segmented",partial,bytes.length,digest,()->false,call::set,n->{},1024,2,10);
+            require(Arrays.equals(Files.readAllBytes(partial.toPath()),bytes),"Segmented download with mid-chunk drop verifies exact bytes");
+            require(seenRanges.equals(List.of("bytes=0-1023","bytes=1024-2047","bytes=1324-2347","bytes=2348-3371","bytes=3372-")),"Segmented download resumed exact dropped offset without re-downloading prior chunks: "+seenRanges);
             System.out.println("UPDATE_DOWNLOAD_PASS");
         }finally{release.countDown();server.stop(0);executor.shutdownNow();client.connectionPool().evictAll();client.dispatcher().executorService().shutdownNow();}
     }

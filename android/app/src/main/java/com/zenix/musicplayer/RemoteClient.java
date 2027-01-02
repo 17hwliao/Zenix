@@ -18,7 +18,7 @@ final class RemoteClient {
         if(!value.matches("[0-9.]+:[0-9]{1,5}"))throw new IOException("请填写电脑显示的局域网 IP:端口");
         String[] parts=value.split(":"),octets=parts[0].split("\\.");if(octets.length!=4)throw new IOException("电脑地址无效");int[] ip=new int[4];
         for(int i=0;i<4;i++){if(!octets[i].matches("0|[1-9][0-9]{0,2}"))throw new IOException("电脑地址无效");ip[i]=Integer.parseInt(octets[i]);if(ip[i]>255)throw new IOException("电脑地址无效");}
-        int port=Integer.parseInt(parts[1]);if(port<1||port>65535||!(ip[0]==10||ip[0]==192&&ip[1]==168||ip[0]==172&&ip[1]>=16&&ip[1]<=31||ip[0]==127&&ip[1]==0&&ip[2]==0&&ip[3]==1))throw new IOException("只能连接同一局域网中的电脑地址");
+        int port=Integer.parseInt(parts[1]);if(port<1||port>65535||!(ip[0]==10||ip[0]==192&&ip[1]==168||ip[0]==172&&ip[1]>=16&&ip[1]<=31))throw new IOException("只能连接同一局域网中的电脑地址");
         return "http://"+parts[0]+":"+port;
     }
     private Object post(String target,JSONObject body)throws Exception {
@@ -35,7 +35,7 @@ final class RemoteClient {
             Object result=new JSONTokener(out.toString("UTF-8")).nextValue();if(closed)throw new IOException("遥控已关闭");return result;
         }catch(SocketTimeoutException|SocketException error){
             String addr=target.replaceFirst("^http://","");
-            throw new NetworkFailure("无法连接到 "+addr+"（网络不通或超时）。请确认手机和电脑连在同一个 Wi-Fi 或热点（勿让手机走 5G 流量，校园网存在隔离时建议电脑直接连手机热点）。");
+            throw new NetworkFailure("无法连接到 "+addr+"（网络不通或超时）。请确认手机和电脑连在同一个 Wi-Fi 或个人热点（勿让手机走 5G 流量）。");
         }finally{active=null;connection.disconnect();}
     }
     private JSONObject request(String action,JSONObject extra)throws Exception {

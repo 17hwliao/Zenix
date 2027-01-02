@@ -98,13 +98,15 @@ app.whenReady().then(async () => {
     assert.equal(visible,true,label+' assistant returns after the modal surface closes');
   };
 
-  await window.loadURL(process.env.ZENIX_TEST_UI_URL);
+  await window.loadURL('about:blank');
   // Windows Server CI runners disable OS animations by default; emulate
-  // standard motion via CDP once the renderer target is active.
+  // standard motion via CDP BEFORE loading the app so framer-motion's
+  // useReducedMotion() initializes with no-preference from first paint.
   window.webContents.debugger.attach('1.3');
   await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {
     features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
   });
+  await window.loadURL(process.env.ZENIX_TEST_UI_URL);
   await wait('window.fixture&&!document.querySelector(".mobile-boot,.zenix-intro")', 600);
   await wait('document.querySelector(".assistant-corner-character canvas")?.dataset.renderer==="rig"');
   await wait('document.querySelector(".mobile-content")?.dataset.page==="home"&&document.querySelector(".mobile-backdrop > img")?.complete');
@@ -218,10 +220,30 @@ app.whenReady().then(async () => {
   await sleep(120);
   await assertGrounded('narrow mobile playback');
 
-  await evaluate('document.querySelectorAll(".mobile-nav>button")[1].click()');
-  await wait('document.querySelector(".mobile-route-transition")?.dataset.phase==="cover"');
-  const routeCoverSuppression = await assertAssistantSuppressed('route cover');
+  await evaluate(`(() => {
+    window.__routeCover = { sawCover: false, suppressed: false };
+    const host = document.querySelector('.mobile-route-transition');
+    if (host) {
+      const obs = new MutationObserver(() => {
+        if (host.dataset.phase === 'cover') {
+          const assistant = document.querySelector('.assistant-conversation');
+          const style = assistant ? getComputedStyle(assistant) : null;
+          window.__routeCover = {
+            sawCover: true,
+            suppressed: Boolean(assistant && assistant.hidden && style?.display === 'none'),
+          };
+          obs.disconnect();
+        }
+      });
+      obs.observe(host, { attributes: true, attributeFilter: ['data-phase'] });
+    }
+    document.querySelectorAll('.mobile-nav>button')[1].click();
+  })()`);
   await wait('document.querySelector(".mobile-content")?.dataset.page==="space"&&document.querySelector(".mobile-route-transition")?.dataset.phase==="idle"');
+  const routeCover = await evaluate('window.__routeCover');
+  assert.equal(routeCover.sawCover, true, 'mobile route transition enters cover phase');
+  assert.equal(routeCover.suppressed, true, 'route cover suppresses the companion');
+  const routeCoverSuppression = routeCover;
   await assertAssistantAvailable('route reveal');
   await assertGrounded('mobile route change');
 

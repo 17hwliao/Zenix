@@ -35,8 +35,11 @@ public final class PlaybackPreemptionCheck extends android.content.Context {
     static final class Runtime{final PrivateStore store=new PrivateStore();MusicSources sources;void emit(){}}
     static final class Roaming{void selected(JSONObject song){}boolean isActive(){return false;}void failed(){}}
     static final class MusicWidget{static void updateAll(Object context){}}
+    static final class QueuePlayer{void publishMetadata(){}}
+    private final QueuePlayer queuePlayer=new QueuePlayer();
     static final class Main{final Queue<Runnable> tasks=new ConcurrentLinkedQueue<>();void post(Runnable task){tasks.add(task);}void drain(){for(Runnable task;(task=tasks.poll())!=null;)task.run();}}
     private void stopPreview(boolean restore){}private void accountListening(){}private void flushListening(boolean count){}
+    private void prepareArtwork(){}private void refreshOverlayAction(){}
     private void rememberShuffle(String id){}private void persist(){}private void beginLoading(){}private void finishLoading(){}
     private long activityStartedAt(){return 1;}private JSONObject reusableCache(JSONObject song){return null;}private boolean skipUnavailableReplacement(){return false;}
     private void start(JSONObject result,long token){require(token==generation,"late selection entered decoder");started.add(track.optString("id"));}

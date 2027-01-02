@@ -30,7 +30,9 @@ if (!process.versions.electron) {
   const {buildSync} = require('esbuild');
   function load(name) {
     const code = buildSync({
-      entryPoints: [path.resolve(__dirname, '../src/features/pureLyrics/' + name + '.ts')],
+      entryPoints: [path.resolve(__dirname, '../src/features/pureLyrics/' + name + (name === 'PureLyricsStage' ? '.tsx' : '.ts'))],
+      loader: {'.css': 'empty'},
+      define: {'import.meta.env.MODE': '"test"'},
       platform: 'node',
       bundle: true,
       packages: 'external',
@@ -49,6 +51,42 @@ if (!process.versions.electron) {
     setItem: (k, v) => memory.set(k, v),
     removeItem: (k) => memory.delete(k),
   };
+  test('manga presets, legacy defaults, custom palette and strict hex fallback', () => {
+    const {MANGA_THEME_PRESETS: presets} = load('types');
+    const key = 'zenix.pureLyrics.v1';
+    assert.deepEqual(presets.map(p => p.presetId), ['crimson','cobalt','cyber','emerald','amber','ink']);
+    memory.set(key, JSON.stringify({fxMode:'manga', speed:1.2}));
+    assert.deepEqual(storage.readPrefs().mangaTheme, presets[0]);
+    for (const mangaTheme of presets) {
+      for (const field of ['bg','accent','paper','ink']) assert.match(mangaTheme[field], /^#[0-9a-f]{6}$/i);
+      storage.savePrefs({mangaTheme});
+      assert.deepEqual(storage.readPrefs().mangaTheme,mangaTheme);
+    }
+    const custom = {...presets[2],presetId:'custom',bg:'#ABC123',accent:'#102030'};
+    storage.savePrefs({mangaTheme:custom});
+    assert.deepEqual(storage.readPrefs().mangaTheme,custom);
+    assert.equal(storage.readPrefs().speed,1.2);
+    for (const invalid of ['#abc','#12345678','url(test)','red',null,123,['#123456']]) {
+      storage.savePrefs({mangaTheme:{...custom,bg:invalid}});
+      assert.equal(JSON.parse(memory.get(key)).mangaTheme.bg,presets[2].bg);
+      memory.set(key, JSON.stringify({mangaTheme:{...custom,accent:invalid,ink:invalid,paper:invalid}}));
+      assert.deepEqual(storage.readPrefs().mangaTheme,{...presets[0],presetId:'custom',bg:custom.bg});
+    }
+    memory.delete(key);
+  });
+  test('manga shots cycle through eight distinct angles, directions and layouts', () => {
+    const {selectMangaShot} = load('PureLyricsStage');
+    const shots = Array.from({length:8}, (_,i)=>selectMangaShot(i));
+    assert.deepEqual(shots.map(s=>s.angleDeg),[-10,10,-5,13,0,-13,7,-4]);
+    assert.deepEqual(shots.map(s=>s.layout),['slash-band','reverse-slash','stepped-split','corner-wedge',
+      'cinema-impact','dive-cut','z-fold','starburst-plaque']);
+    assert.equal(new Set(shots.map(s=>s.dir)).size,8);
+    for (const [i,shot] of shots.entries()) {
+      assert.deepEqual(selectMangaShot(i+8),shot);
+      assert.notEqual(selectMangaShot(i+1).angleDeg,shot.angleDeg);
+      assert.notEqual(selectMangaShot(i+1).dir,shot.dir);
+    }
+  });
   test('exact selector and seeded lyric-aligned 3K/4K/6K density', () => {
     assert.deepEqual(
       storage.PURE_LYRICS_FX_LIST.map(([id]) => id),
@@ -234,7 +272,10 @@ if (!process.versions.electron) {
           name: 'rhythm-native-fixture',
           transform(source,id) {
             if (id.endsWith('/fixtures/PlayerUi.tsx'))
-              return source.replace("audioUrl: ''", "audioUrl: '/calibration.wav'");
+              return source.replace("audioUrl: ''", "audioUrl: '/calibration.wav'")
+                .replace('renderLyrics: () =>','renderLyrics: (time=30, running=false) =>')
+                .replace('playing={false}', 'playing={running}')
+                .replace('position={30}', 'position={time}');
           },
           configureServer(server) {
             server.middlewares.use('/calibration.wav',(_req,res)=>{
@@ -367,6 +408,84 @@ if (!process.versions.electron) {
         assert(!image.isEmpty());
         await fs.writeFile(path.join(evidence, name + '.png'), image.toPNG());
       }
+      const palette = '.manga-color-bar';
+      const controls = ['crimson','cobalt','cyber','emerald','amber','ink'].map(id=>palette+' [data-preset='+id+']')
+        .concat([palette+' input[aria-label="背景色"]',palette+' input[aria-label="强调色"]',palette+' .manga-edit button']);
+      async function checkManga(name) {
+        await sleep(460);
+        await screenshot('manga-'+name);
+        await geometry(controls);
+        const info=await run(`(() => {
+          const rect=s=>document.querySelector(s).getBoundingClientRect();
+          const bar=rect('.manga-color-bar'), caption=rect('.fx-caption');
+          const pages=rect('.yz-pure-pages,.full-pages'), grip=rect('.pure-side-handle');
+          const lyric=document.querySelector('.fx-caption');
+          const stage=document.querySelector('.fx-stage');
+          const nodes=[...stage.querySelectorAll('button,input')];
+          const sizes=nodes.map(n=>n.getBoundingClientRect());
+          return {name:${JSON.stringify(name)}, width:innerWidth, height:innerHeight, bar:bar.toJSON(),
+            caption:caption.toJSON(), pagesBottom:pages.bottom, layout:stage.dataset.layout,
+            angle:getComputedStyle(stage.querySelector('.fx-caption')).rotate,
+            clear:bar.right<=grip.left || bar.bottom<=grip.top || bar.top>=grip.bottom,
+            textFits:lyric.scrollHeight<=lyric.clientHeight+1 && lyric.scrollWidth<=lyric.clientWidth+1,
+            targets:sizes.every(r=>r.width>=44 && r.height>=44),
+            fits:bar.top>=pages.bottom && bar.left>=0 && bar.right<=innerWidth && caption.top>bar.bottom &&
+              caption.left>=0 && caption.right<=innerWidth && caption.bottom<=innerHeight &&
+              stage.scrollWidth<=stage.clientWidth && document.documentElement.scrollWidth<=innerWidth,
+            painted:[...stage.querySelectorAll('canvas')].every(canvas=>
+              canvas.getContext('2d').getImageData(canvas.width/2,canvas.height/2,1,1).data[3]===255)
+          };
+        })()`);
+        console.log('MANGA_FRAME', JSON.stringify(info));
+        assert.ok(info.caption.height>1 && info.caption.width>1,'caption has a visible box');
+        measurements.push(info);
+        assert(info.clear && info.textFits && info.fits && info.targets && info.painted,JSON.stringify(info));
+      }
+      async function changeMangaColors() {
+        const saved=()=>run('JSON.parse(localStorage.getItem("zenix.pureLyrics.v1")).mangaTheme');
+        const before = await run('document.querySelector(".fx-caption").textContent');
+        await run('window.mangaCanvas=document.querySelector(".fx-stage canvas")');
+        for (let i=0;i<6;i++) {
+          await click(controls[i]);
+          assert.equal(await run(q(controls[i])+'.getAttribute("aria-pressed")'),'true');
+          assert.equal((await saved()).presetId,await run(q(controls[i])+'.dataset.preset'));
+        }
+        for (const [index,value] of [[6,'#ffffff'],[7,'#238aab'],[6,'#000000']]) {
+          await run(`(() => {
+            const el=${q(controls[index])};
+            el.focus();
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'${value}');
+            el.dispatchEvent(new Event('input',{bubbles:true}));
+            el.dispatchEvent(new Event('change',{bubbles:true}));
+          })()`);
+          await sleep(100);
+          const theme=await saved();
+          assert.equal(theme.presetId,'custom');
+          assert.equal(theme[index===6?'bg':'accent'],value);
+          assert.equal(await run('getComputedStyle(document.querySelector(".fx-stage")).getPropertyValue("--manga-bg").trim()'),theme.bg);
+          assert(await run('document.activeElement.matches(".manga-edit input")'));
+          const contrast = await run(`(() => {
+            const stage=document.querySelector('.fx-stage');
+            const luma=color=>{
+              const values=color.match(/\\d+/g).slice(0,3).map(v=>Number(v)/255).map(v=>v<.04045?v/12.92:((v+.055)/1.055)**2.4);
+              return values[0]*.2126+values[1]*.7152+values[2]*.0722;
+            };
+            const text=stage.querySelector('.fx-caption'), bar=stage.querySelector('.manga-color-bar');
+            const ink=stage.querySelector('.manga-plate'), ctx=ink.getContext('2d');
+            const rgba=ctx.getImageData(ink.width/2,ink.height/2,1,1).data;
+            const behind=luma(Array.from(rgba).join(','));
+            return [text,bar.querySelector('.manga-edit button')].map(n=>
+              (luma(getComputedStyle(n).color)+.05)/(behind+.05));
+          })()`);
+          assert.ok(contrast.every(value=>value>=4.5),JSON.stringify(contrast));
+          if(index===6) await screenshot('manga-'+win.getContentSize()[0]+'-'+value.slice(1));
+        }
+        await click(controls[8]);
+        assert.equal((await saved()).presetId,'crimson');
+        assert.equal(await run('document.querySelector(".fx-caption").textContent'),before);
+        assert(await run('mangaCanvas===document.querySelector(".fx-stage canvas")'));
+        await run('delete window.mangaCanvas');
+      }
       await load('player-ui');
       await wait('!!window.fixture');
       await run('fixture.renderLyrics()');
@@ -486,6 +605,39 @@ if (!process.versions.electron) {
       for (const id of modes.slice(1).filter((id) => id !== 'rhythm')) {
         await desktopMode(id);
         await wait('document.querySelector(".fx-stage canvas").width>300');
+        if (id === 'manga') {
+          await changeMangaColors();
+          const times = [1,30,61,65,68,71,74,77];
+          for (const [i,time] of times.entries()) {
+            await run('fixture.renderLyrics('+time+','+(i===7)+')');
+            await wait('document.querySelector(".fx-stage").style.getPropertyValue("--manga-angle")==="'+[-10,10,-5,13,0,-13,7,-4][i]+'deg"');
+            await click(controls[i%6]);
+            await checkManga('desktop-'+i);
+            if (i===5) {
+              win.setContentSize(1920,440);
+              await checkManga('desktop-wide-short');
+              win.setContentSize(1200,800);
+              await sleep(180);
+            }
+            if (i===7) assert(await run(`(() => {
+              const caption=document.querySelector('.fx-caption');
+              const pulse=getComputedStyle(caption,'::after');
+              return pulse.animationName==='manga-pulse' && parseFloat(pulse.top)>=0 &&
+                parseFloat(pulse.bottom)>=0 && parseFloat(pulse.borderTopWidth)>0;
+            })()`));
+          }
+          assert.deepEqual(await run(`(() => {
+            const stage=document.querySelector('.fx-stage'), caption=stage.querySelector('.fx-caption');
+            Object.defineProperty(document,'hidden',{configurable:true,value:true});
+            document.dispatchEvent(new Event('visibilitychange'));
+            const state=getComputedStyle(caption,'::after').animationPlayState;
+            delete document.hidden;
+            document.dispatchEvent(new Event('visibilitychange'));
+            return [state,getComputedStyle(caption,'::after').animationPlayState];
+          })()`),['paused','running']);
+          await run('fixture.renderLyrics()');
+          await click(controls[8]);
+        }
         if (id === 'mirai') {
           assert(await run('(() => { const p = document.querySelector(".yz-lattice").getBoundingClientRect(), s = document.querySelector(".fx-stage.desktop").getBoundingClientRect(); return Math.abs(s.width - p.width) <= 1 && Math.abs(s.height - p.height) <= 1 && getComputedStyle(document.querySelector(".fx-stage.desktop")).borderRadius === "0px"; })()'));
           await sleep(740);
@@ -563,7 +715,7 @@ if (!process.versions.electron) {
       await click('.mobile-home .fx-button');
       await wait('!!document.querySelector(".fx-detail[open] [data-variant=primary]")');
       await click('.fx-detail [data-variant=icon]');
-      await run(`fixture.lyrics={text:['[00:00]第一行','[00:01]第二行','[00:02]当前歌词','[00:03]第四行','[00:04]第五行'].join(String.fromCharCode(10)),format:'lrc',source:'local'};
+      await run(`fixture.lyrics={text:['[00:00]第一行','[00:01]第二行','[00:02]当前歌词','[00:03]第四行','[00:04]第五行用一整段较长的测试文字检查窄屏上的多行排版和字幕边缘是否完整可见'].join(String.fromCharCode(10)),format:'lrc',source:'local'};
         fixture.setSnapshot({playback:{...fixture.state.playback,position:2,track:{...fixture.state.playback.track,
         title:'一首用于检查窄屏播放器的超长歌曲标题与副标题',album:'测试专辑',coverUrl:'/scripts/fixtures/local-cover.svg'}}})`);
       await run('document.querySelector(".mini-info").click();document.querySelector(".mini-info").click()');
@@ -735,6 +887,20 @@ if (!process.versions.electron) {
         await mode(id);
         await wait('!document.querySelector(".pure-side-dock.is-open")');
       };
+      await mobileMode('manga');
+      await changeMangaColors();
+      await run('document.documentElement.style.setProperty("--zenix-safe-top","40px")');
+      for (const width of [430,390,360,320]) {
+        win.setContentSize(width,760);
+        await checkManga('mobile-'+width);
+      }
+      win.setContentSize(320,640);
+      await run('fixture.setProgress({playing:false,position:4.2})');
+      await wait('document.querySelector(".fx-caption").dataset.long==="true"');
+      await checkManga('long-320');
+      await run('fixture.setProgress({playing:false,position:2})');
+      await run('document.documentElement.style.removeProperty("--zenix-safe-top")');
+      win.setContentSize(390,820);
       await mobileMode('slash');
       await geometry(['.full-pages button:first-child']);
       await swipePlayer('.fx-stage.mobile',112);
@@ -810,6 +976,10 @@ if (!process.versions.electron) {
       await page.debugger.sendCommand('Emulation.setEmulatedMedia', {
         features: [{name: 'prefers-reduced-motion', value: 'reduce'}],
       });
+      await mobileMode('manga');
+      await click(controls[3]);
+      await checkManga('reduced');
+      assert(await run('document.querySelector(".fx-stage").getAnimations({subtree:true}).length===0'));
       await mobileMode('mirai');
       await wait('document.querySelector(".fx-stage").dataset.reduced==="true"');
       await click('.pure-side-handle');

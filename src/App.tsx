@@ -60,29 +60,41 @@ export default function App() {
     const bridge = window.yzqxy?.companion;
     if (!bridge) return;
     let previous = '', cover: string | undefined;
-    return player.subscribe(({track, playing, position, duration, volume}) => {
-      const key = JSON.stringify([track?.id, track?.title, track?.artist, playing, Math.floor(position), duration, volume]);
+    const {active:roamingActive, phase:roamingPhase} = roamingStatus;
+    return player.subscribe(({track, playing, position, duration, volume, muted, shuffle, repeat}) => {
+      const key = JSON.stringify([track?.id, track?.title, track?.artist, playing, Math.floor(position), duration, volume, muted, shuffle, repeat, roamingActive, roamingPhase]);
       if (key === previous && cover === track?.coverUrl) return;
       previous = key;
       cover = track?.coverUrl;
       void bridge.invoke({operation:'widgetUpdate', trackId:track?.id, title:track?.title,
         artist:track?.artist, coverUrl:cover, liked:!!track && likedIds.has(track.id),
-        desktopLyricsVisible, playing, position, duration, volume}).catch(()=>{});
+        desktopLyricsVisible, playing, position, duration, volume:muted ? 0 : volume, shuffle, repeat, roamingActive, roamingPhase}).catch(()=>{});
     });
-  }, [likedIds, desktopLyricsVisible]);
+  }, [likedIds, desktopLyricsVisible, roamingStatus.active, roamingStatus.phase]);
 
   useEffect(()=>{const show=(event:Event)=>setNotice(String((event as CustomEvent).detail));window.addEventListener('zenix-audio-notice',show);return()=>window.removeEventListener('zenix-audio-notice',show);},[]);
   useEffect(()=>window.yzqxy?.desktop?.onCommand(({action,value})=>{
     if(action==='assistant-chat'){appBus.emit({type:'open-assistant-chat'});return;}
     if(action==='assistant'||action==='karaoke'){appBus.emit({type:'open-workbench',tab:action});return;}
-    if(action==='seek')player.seek(value||0);else if(action==='volume')player.setVolume(value||0);
+    if(action==='seek')player.seek(value||0);else if(action==='volume'){
+      if(player.snapshot.muted && value)player.setMuted(false);
+      player.setVolume(value||0);
+    }
+    else if(action==='cycle-play-mode'){
+      const {repeat,shuffle}=player.snapshot;
+      player.setPlaybackMode(!shuffle && repeat==='one', shuffle ? 'off' : repeat==='all' ? 'one' : 'all');
+    }
+    else if(action==='toggle-roaming'){
+      if(roaming.snapshot.active)roaming.stop();
+      else void startRoaming();
+    }
     else if(action==='volume-up')player.setVolume(player.snapshot.volume+.05);else if(action==='volume-down')player.setVolume(player.snapshot.volume-.05);
     else if(action==='search')appBus.emit({type:'open-search'});
     else if(action==='toggle-like' && player.snapshot.track) {
       void window.yzqxy?.personal.toggle('liked', player.snapshot.track)
         .catch(error => setNotice(error instanceof Error ? error.message : '喜欢状态保存失败'));
     }
-    else if(action==='lyrics')void window.yzqxy?.desktopLyrics.toggle();
+    else if(action==='lyrics')toggleDesktopLyrics();
     else if(action==='play-pause')player.toggle();else if(action==='next')void player.next();else if(action==='previous')void player.previous();
   }),[]);
   useEffect(() => {
@@ -394,6 +406,7 @@ export default function App() {
       onToggleMute={() => player.toggleMute()}
       onToggleShuffle={() => player.setShuffle(!player.snapshot.shuffle)}
       onCycleRepeat={() => player.cycleRepeat()}
+      onSetPlaybackMode={(shuffle, repeat) => player.setPlaybackMode(shuffle, repeat)}
       onSetRepeat={mode => player.setRepeat(mode)}
       onImportFolder={importFolder}
       onAddFiles={addFiles}
