@@ -34,6 +34,9 @@ export const defaultPreferences: Preferences = {
     'top-track': true,
     'now-playing': false,
     'quick-note': false,
+    'sleep-timer': false,
+    'desktop-widget': false,
+    'playlist-share': false,
   },
   order: [...defaultOrder],
   layoutMode: 'grid',
@@ -129,6 +132,16 @@ function read(): Preferences {
   }
 }
 
+function persist(next: Preferences) {
+  localStorage.setItem(key, JSON.stringify(next));
+  window.dispatchEvent(new Event(key));
+}
+
+export function setHomeWidgetEnabled(id: Widget, enabled: boolean) {
+  const current = read();
+  persist({...current, enabled: {...current.enabled, [id]: enabled}});
+}
+
 export function usePreferences() {
   const [prefs, set] = useState(read);
   const [failed, setFailed] = useState(false);
@@ -152,8 +165,7 @@ export function usePreferences() {
     latestRef.current = next;
     set(next);
     try {
-      localStorage.setItem(key, JSON.stringify(next));
-      window.dispatchEvent(new Event(key));
+      persist(next);
       setFailed(false);
       return true;
     } catch {

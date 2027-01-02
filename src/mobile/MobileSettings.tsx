@@ -4,7 +4,7 @@ import {ArrowRight,Captions,Database,Disc3,FolderOpen,ImagePlus,Keyboard,Mic2,Mo
 import {version as appVersion} from '../../package.json';
 import {command,isAndroid,mobilePlatform,supportsAndroidKaraoke,supportsOverlay,type MobileSnapshot,type MobileUpdate} from './native';
 import {MobileAudioSettings,MobileRemoteSettings} from './ListeningSettings';
-import {MusicToolsButton,type ToolInvoke} from '../ui/MusicTools';
+import {type ToolInvoke} from '../ui/MusicTools';
 import AssistantPanel from '../features/assistant/AssistantPanel';
 import {executeAssistant} from '../features/featureHost';
 import BackupSettings from '../ui/BackupSettings';
@@ -44,7 +44,6 @@ const entries:readonly Entry[] = [
   {title:'播放品质与缓存',category:'播放',description:'音质、完整缓存、容量及离线播放',keywords:'无损 flac 音质 自动 下载 清理 缓存',key:'playback',target:'cache'},
   {title:'均衡器与声音预设',category:'播放',description:'原声、人声、低音及自定义频段',keywords:'EQ 声音 音效',key:'playback',target:'eq',android:true},
   {title:'K 歌与本机分析',category:'播放',description:'切换手机端音高分析速度与功耗模式，查看练唱与 PK 能力边界',keywords:'K歌 练唱 PK 音高 唱词 分析 快速 省电 伴奏',key:'playback',target:'karaoke',androidKaraoke:true},
-  {title:'睡眠定时器',category:'播放',description:'倒计时或指定时间停止播放',keywords:'停止 定时 关闭',key:'playback',target:'tools'},
   {title:'纯歌词',category:'播放',description:'当前句与前后各两句，越远越小并淡出',keywords:'纯净 歌词 五句 缩放 移动布局',key:'playback',target:'pure-lyrics'},
   {title:'歌词校正与显示',category:'播放',description:'校正当前歌曲时间、字号、行距与翻译',keywords:'歌词 偏移 时间 字重 翻译 颜色',key:'playback',target:'lyric-display'},
   {title:'悬浮歌词',category:'播放',description:'跨应用歌词、字体、颜色和布局',keywords:'歌词 授权 锁定 字号 桌面',key:'playback',target:'overlay',overlay:true},
@@ -52,14 +51,11 @@ const entries:readonly Entry[] = [
   {title:'音乐空间展示',category:'音乐空间',description:'贴纸拼贴与简约列表',keywords:'歌曲 展示 风格 贴纸 列表 卡片',key:'space',target:'space-presentation'},
   {title:'背景与外观',category:'音乐空间',description:'选择图片或动态视频作为个人空间背景',keywords:'主题 壁纸 背景',key:'space',target:'appearance'},
   {title:'界面音效',category:'音乐空间',description:'按钮触摸音效与独立音量',keywords:'点击 按键 声音 触摸 音效',key:'space',target:'ui-sounds'},
-  {title:'音乐助手',category:'助手',description:'打开Zenbot助手、人物形象、语音和远程模型设置',keywords:'Zenbot AI 桌宠 悬浮 语音',key:'assistant',target:'assistant'},
-  {title:'歌单分享与迁移',category:'资料与更新',description:'本地文本清单导入、歌单文件与局域网迁移',keywords:'转移 歌单 导出 导入 文本 分享 LAN IP',key:'data',target:'tools'},
-  {title:'听歌统计与回忆',category:'资料与更新',description:'聆听时长和音乐回忆卡',keywords:'回忆卡 统计 排行 记录',key:'data',target:'tools'},
+  {title:'音乐助手',category:'助手',description:'调整Zenbot助手、人物形象、语音和远程模型设置',keywords:'Zenbot AI 桌宠 悬浮 语音',key:'assistant',target:'assistant'},
   {title:'资料备份与恢复',category:'资料与更新',description:'备份喜欢、收藏、歌单等资料',keywords:'数据 迁移 备份 恢复',key:'data',target:'backup',android:true},
   {title:'应用更新',category:'资料与更新',description:'检查更新、自动下载和安装',keywords:'版本 更新 升级 正式 预览',key:'data',target:'updates'},
   {title:'遥控电脑播放',category:'设备与下载',description:'应用内配对电脑，控制播放、进度和音量',keywords:'遥控 PC 手机 IP 连接 配对 局域网',key:'devices',target:'remote',android:true},
   {title:'系统声音与输出',category:'设备与下载',description:'打开系统声音设置，管理耳机与扬声器',keywords:'输出 蓝牙 耳机 扬声器 音量',key:'devices',target:'system-output',android:true},
-  {title:'桌面音乐组件',category:'设备与下载',description:'将播放控制和歌曲信息放到桌面',keywords:'小组件 小窗 3x3 4x2',key:'devices',target:'widget'},
   {title:'歌手与专辑',category:'资料与更新',description:'浏览已收录的歌手、专辑与歌曲',keywords:'艺术家 唱片 本地 收藏',key:'data',target:'catalog'},
 ];
 
@@ -192,9 +188,6 @@ export default function MobileSettings({
 
     {!query.trim() && <div className="mobile-settings-content">
       {activeCategory === 'playback' && <>
-        <div className="mobile-settings-tools" data-mobile-setting="tools">
-          <MusicToolsButton initial="timer" personal={state.personal} invoke={tools} platform={mobilePlatform}/>
-        </div>
         <section className="settings-card" data-mobile-setting="cache">
           <div className="mobile-setting-heading"><div><h3>音乐与缓存</h3><p>播放品质和离线内容。</p></div><span>{player.quality === 'lossless' ? '优先无损' : '自动降级'}</span></div>
           <button type="button" className="mobile-settings-link" onClick={source}><Settings2/>管理音乐源<ArrowRight/></button>
@@ -260,34 +253,26 @@ export default function MobileSettings({
       </>}
 
       {activeCategory === 'assistant' && <div className="mobile-assistant-settings" data-mobile-setting="assistant">
-        <section className="settings-card">
-          <div className="mobile-setting-heading"><div><h3>音乐助手</h3><p>Zenbot 外观、语音、桌宠和远程模型设置集中在音乐工作台。</p></div><Sparkles size={19}/></div>
-          <FeatureLauncherButton tab="assistant">打开音乐助手</FeatureLauncherButton>
-        </section>
         <AssistantPanel mobile playback={player} invoke={tools} execute={(action,args)=>executeAssistant(true,action,args,tools,()=>{ setCategory('devices'); setTarget(''); })}/>
       </div>}
 
       {activeCategory === 'space' && <>
         <MobileHomeLayoutCard/>
+        <div data-mobile-setting="space-presentation"><SpaceAppearanceSettings/></div>
+        <ThemeSettings/>
         <BackgroundTonePanel onEditBackgroundCrop={onEditBackgroundCrop}
           background={background}
           onPickBackground={() => void act('pickBackground')}
           onClearBackground={() => void act('clearBackground')}
         />
-        <ApplicationStyleSettings/>
         <UiSoundSettings/>
-        <ThemeSettings/>
-        <div data-mobile-setting="space-presentation"><SpaceAppearanceSettings/></div>
+        <ApplicationStyleSettings/>
       </>}
 
       {activeCategory === 'devices' && <>
         {isAndroid && <div data-mobile-setting="remote"><MobileRemoteSettings/></div>}
-        <section className="settings-card" data-mobile-setting="widget">
-          <div className="mobile-setting-heading"><div><h3>桌面音乐组件</h3><p>把播放控制与歌曲信息放到桌面。</p></div><MonitorSmartphone size={19}/></div>
-          <MusicToolsButton initial="widget" personal={state.personal} invoke={tools} platform={mobilePlatform}/>
-        </section>
         <section className="settings-card" data-mobile-setting="system-output">
-          <div className="mobile-setting-heading"><div><h3>系统声音与输出</h3><p>蓝牙、耳机与扬声器由系统管理。</p></div><Volume2 size={19}/></div>
+          <div className="mobile-setting-heading"><div><h3>系统声音与输出</h3><p>蓝牙、耳机与扬声器由系统管理。桌面组件、睡眠定时与歌单分享已收归首页插件系统。</p></div><Volume2 size={19}/></div>
           {isAndroid && <button type="button" onClick={() => void act('systemSoundSettings')}>打开系统声音设置<ArrowRight/></button>}
         </section>
       </>}
@@ -304,9 +289,6 @@ export default function MobileSettings({
           <p>音乐源与资料保存在应用私有目录。</p>
           <ComplianceNotice compact />
         </section>
-        <div className="tool-actions mobile-settings-tools" data-mobile-setting="tools">
-          {(['share','stats'] as const).map(tool => <MusicToolsButton key={tool} initial={tool} personal={state.personal} invoke={tools} platform={mobilePlatform}/>)}
-        </div>
         <details className="mobile-settings-advanced" data-mobile-setting="catalog">
           <summary><span><strong>歌手与专辑</strong><small>浏览已收录的歌手、专辑与歌曲</small></span><Disc3 size={18}/></summary>
           <CatalogBrowser tracks={[...(state.localTracks || []),...state.personal.liked,...state.personal.favorites,...state.personal.history.map(item => item.track),...player.queue]} play={(tracks,index) => play(tracks[index] as Track,tracks as Track[])}/>

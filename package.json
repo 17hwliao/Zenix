@@ -4,7 +4,7 @@
   "description": "Zenix 桌面音乐播放器，玻璃贴纸音乐空间与桌面歌词",
   "author": "17hwliao",
   "version": "1.5.0",
-  "zenixBuild": 85,
+  "zenixBuild": 86,
   "license": "Apache-2.0",
   "private": true,
   "type": "module",

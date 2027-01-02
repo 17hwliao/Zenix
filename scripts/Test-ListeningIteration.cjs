@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),{EventEmitter}=require('node:events');
 const {RemoteControl}=require('../electron/runtime/remote-control.cjs');
-const {DesktopControls,validateShortcuts}=require('../electron/runtime/desktop-controls.cjs');
+const {DesktopControls,validateShortcuts,DEFAULT_SHORTCUTS}=require('../electron/runtime/desktop-controls.cjs');
 const {DesktopTray}=require('../electron/runtime/desktop-tray.cjs');
 const {PersonalStore}=require('../electron/personal.cjs');
 
@@ -25,6 +25,9 @@ test('shortcut save is transactional, reports collisions and does not overwrite 
   const folder=await fs.mkdtemp(path.join(os.tmpdir(),'zenix-controls-'));t.after(()=>fs.rm(folder,{recursive:true,force:true}));
   const registered=new Map(),commands=[];const globalShortcut={register(key,handler){if(key==='Control+Alt+Q')return false;registered.set(key,handler);return true;},unregister(key){registered.delete(key);}};
   const controls=new DesktopControls({folder,globalShortcut,command:action=>commands.push(action),show(){}});t.after(()=>controls.stop());
+  assert.equal(controls.shortcuts.length,DEFAULT_SHORTCUTS.length,'loads mature default shortcuts when no config exists');
+  assert.equal(registered.size,0,'default app-scoped shortcuts do not claim global hotkeys on startup');
+  assert.doesNotThrow(()=>validateShortcuts(DEFAULT_SHORTCUTS));
   await controls.invoke({operation:'shortcutsSave',shortcuts:[{action:'next',key:'Control+Alt+N',scope:'global'}]});registered.get('Control+Alt+N')();assert.deepEqual(commands,['next']);
   await assert.rejects(controls.invoke({operation:'shortcutsSave',shortcuts:[{action:'previous',key:'Control+Alt+P',scope:'global'},{action:'next',key:'Control+Alt+Q',scope:'global'}]}),/占用/);
   assert(registered.has('Control+Alt+N'));assert(!registered.has('Control+Alt+P'));

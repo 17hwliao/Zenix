@@ -75,7 +75,7 @@ function playback(shell: ZenixShellProps) {
   return {song, toggle, playing: !!currentTrack && shell.playing};
 }
 
-function PlaybackPanel({shell, loadingHidden, onRecallLoading, onSearch, onSettings, onQueue, reduced}: HubProps) {
+function PlaybackPanel({shell, loadingHidden, onRecallLoading, onSearch, onSettings, onQueue, onSpace, reduced}: HubProps) {
   const {song, toggle, playing} = playback(shell);
   const {personal, currentTrack, onToggleSaved} = shell;
   if (!song) return <div className="island-grid island-cold">
@@ -86,7 +86,10 @@ function PlaybackPanel({shell, loadingHidden, onRecallLoading, onSearch, onSetti
   const recent = personal?.history.slice(0, 3) ?? [];
   return <>
     <div className="island-now">
-      <CoverArt title={song.title} coverUrl={trackCoverUrl(song)}/>
+      <button type="button" className="island-cover-btn" title="进入音乐空间" aria-label="点击封面进入音乐空间"
+        onClick={event => { event.stopPropagation(); onSpace(); }}>
+        <CoverArt title={song.title} coverUrl={trackCoverUrl(song)}/>
+      </button>
       <div>
         <h2 title={song.title}>{song.title}</h2>
         <p title={song.artist}>{song.artist}</p>

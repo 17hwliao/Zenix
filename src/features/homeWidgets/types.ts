@@ -10,9 +10,12 @@ export const labels = {
   'top-track': '高频常听',
   'now-playing': '正在播放控制',
   'quick-note': '玻璃心情便签',
+  'sleep-timer': '睡眠定时',
+  'desktop-widget': '桌面小窗',
+  'playlist-share': '歌单分享与迁移',
 } as const;
 export type Widget = keyof typeof labels;
-export const defaultOrder: Widget[] = ['holo-card', 'habits', 'wrapped', 'top-track', 'now-playing', 'quick-note'];
+export const defaultOrder: Widget[] = ['holo-card', 'habits', 'wrapped', 'top-track', 'now-playing', 'quick-note', 'sleep-timer', 'desktop-widget', 'playlist-share'];
 export const themes = {
   prism: ['棱镜极光', '#79ffe1', '#9486ff', '#ff98c7'],
   nebula: ['星云幻彩', '#ffc3ee', '#c06cff', '#5cafff'],

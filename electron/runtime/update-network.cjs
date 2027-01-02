@@ -31,12 +31,20 @@ function chromiumTransport(url, options) {
   officialTransport ||= createUpdateTransport(require('electron').session.fromPartition('zenix-official-updates', { cache: false }));
   return officialTransport(url, options);
 }
-async function fetchUpdate(raw, { signal, rangeStart } = {}, transport = chromiumTransport) {
-  if (rangeStart !== undefined && (!Number.isSafeInteger(rangeStart) || rangeStart < 1)) throw new Error('更新续传位置无效');
+async function fetchUpdate(raw, { signal, rangeStart, rangeEnd } = {}, transport = chromiumTransport) {
+  let rangeHeader;
+  if (rangeEnd !== undefined) {
+    const start = rangeStart ?? 0;
+    if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(rangeEnd) || rangeEnd < start) throw new Error('更新续传位置无效');
+    rangeHeader = `bytes=${start}-${rangeEnd}`;
+  } else if (rangeStart !== undefined) {
+    if (!Number.isSafeInteger(rangeStart) || rangeStart < 1) throw new Error('更新续传位置无效');
+    rangeHeader = `bytes=${rangeStart}-`;
+  }
   let url = updateUrl(raw);
   for (let hop = 0; hop <= 5; hop++) {
     signal?.throwIfAborted();
-    const response = await transport(url.href, { method: 'GET', redirect: 'manual', signal, credentials: 'omit', cache: 'no-store', bypassCustomProtocolHandlers: true, headers: { 'User-Agent': 'Zenix Windows Updates', 'Accept-Encoding': 'identity', ...(rangeStart ? { Range: `bytes=${rangeStart}-` } : {}) } });
+    const response = await transport(url.href, { method: 'GET', redirect: 'manual', signal, credentials: 'omit', cache: 'no-store', bypassCustomProtocolHandlers: true, headers: { 'User-Agent': 'Zenix Windows Updates', 'Accept-Encoding': 'identity', ...(rangeHeader ? { Range: rangeHeader } : {}) } });
     if (![301, 302, 303, 307, 308].includes(response.status)) return response;
     const location = response.headers.get('location');
     await response.body?.cancel();

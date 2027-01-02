@@ -11,7 +11,6 @@ import CoverArt from './CoverArt';
 import { trackCoverUrl } from '../core/trackCover';
 import TrackQuickActions from './TrackQuickActions';
 import './PersonalLibraryManager.css';
-import { MusicToolsButton } from './MusicTools';
 
 type Props = {
   embedded?: boolean; onSectionChange?: (section: string) => void;
@@ -115,7 +114,6 @@ export default function PersonalLibraryManager({ startCreating, initialSection, 
       {editor && <form className="zenix-manager-editor" onSubmit={event => void submitEditor(event)}><label htmlFor="zenix-playlist-name">{editor === 'create' ? '新建歌单' : '重命名歌单'}</label><div><input id="zenix-playlist-name" autoFocus maxLength={100} value={draftName} onChange={event => setDraftName(event.target.value)} placeholder="输入歌单名称" /><button type="submit" disabled={!draftName.trim() || busy}>{busy ? '保存中…' : editor === 'create' ? '创建' : '保存'}</button><button type="button" onClick={() => setEditor(null)}>取消</button></div></form>}
       {message && <p className="zenix-manager-message" role="status">{message}</p>}
       {embedded&&section!=='playlists'&&!playlist&&<div className="zenix-collection-summary"><span>{entries.length} 首歌曲{section==='history'?' · 每首保留最近一次播放':''}</span><button className="zenix-workspace-primary" disabled={!entries.length} onClick={()=>entries[0]&&playList(entries[0].track,entries.map(item=>item.track))}><Play size={15}/>播放全部</button></div>}
-      <div className="tool-actions"><MusicToolsButton personal={personal} ids={playlist?[playlist.id]:[]}/><MusicToolsButton personal={personal} initial="stats"/></div>
       {section === 'playlists' ? <div className="zenix-manager-overview">
         <div className="zenix-manager-overview-head"><div><h3>自定义歌单</h3><p>从近期播放、喜欢、收藏或本地曲库添加歌曲。</p></div><button onClick={openCreate}><Plus size={16} />新建歌单</button></div>
         {personal.playlists.length ? <div className="zenix-manager-grid">{personal.playlists.map(item => <button key={item.id} className="zenix-manager-playlist-card" onClick={() => selectSection(item.id)}><span className="zenix-manager-playlist-art">{item.tracks[0] ? <CoverArt title={item.tracks[0].title} coverUrl={trackCoverUrl(item.tracks[0])} /> : <ListMusic size={34} />}</span><strong>{item.name}</strong><small>{item.tracks.length} 首歌曲</small></button>)}</div> : <div className="zenix-manager-empty"><ListMusic size={35} /><h3>还没有自定义歌单</h3><p>创建歌单后，可以从播放列表或歌曲旁的“加入歌单”添加。</p><button onClick={openCreate}><Plus size={16} />新建歌单</button></div>}

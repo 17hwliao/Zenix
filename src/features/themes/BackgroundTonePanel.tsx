@@ -37,7 +37,7 @@ export default function BackgroundTonePanel({
   const { settings, extractedColor, update } = useBackgroundTone();
 
   return (
-    <section className="settings-card bg-tone-card" data-mobile-setting="appearance">
+    <section className="settings-card bg-tone-card" data-setting="appearance" data-mobile-setting="appearance">
       <div className="mobile-setting-heading">
         <div>
           <h3>背景与色彩</h3>
@@ -49,7 +49,7 @@ export default function BackgroundTonePanel({
       <div className="mobile-settings-actions bg-tone-media-actions">
         <button type="button" disabled={busy} onClick={onPickBackground}>
           <ImagePlus size={16} />
-          {background ? '更换背景图片' : '选择背景图片'}
+          {background ? '更换图片或视频' : '选择图片或视频'}
         </button>
         {background && onEditBackgroundCrop && <button type="button" disabled={busy} onClick={onEditBackgroundCrop}>调整画面构图</button>}
         {background && (

@@ -1,86 +1,274 @@
 html body dialog.hw-story[open]{
-  --ink:#0a1025;--pad:clamp(10px,3vw,32px);
+  --ink:#0f1622;--pad:clamp(10px,3vw,32px);
+  --accent:#87bcf9;--accent-soft:#b8d7ff;--accent-deep:#263954;
   position:fixed;inset:0;width:100%;height:100dvh;max-width:none;max-height:none;
   box-sizing:border-box;padding:max(5px,env(safe-area-inset-top)) var(--pad) max(12px,env(safe-area-inset-bottom));
   display:grid;grid-template:min-content minmax(0,1fr) min-content / minmax(0,1fr);isolation:isolate;
-  text-align:center;color:#f8faff;background:var(--ink);border:0;margin:0;overflow:hidden;
+  text-align:center;color:#f4f7fd;background:var(--ink);border:0;margin:0;overflow:hidden;
   -webkit-app-region:no-drag;line-height:1.36;font-size:clamp(13px,2vw,17px)
 }
+
+/* =========================================================================
+   ANNUAL EDITION (data-period="year") — NetEase Cloud Music Flagship Gala
+   Deep crimson-obsidian velvet + champagne gold aura + starlight + astrolabe
+   ========================================================================= */
+html body dialog.hw-story[open][data-period="year"]{
+  --ink:#080611;
+  --accent:#f8d994;
+  --accent-soft:#ff98a8;
+  --accent-deep:#c92d46;
+  color:#fff8ef
+}
+
 .hw-sky,.hw-sky>*{position:absolute;inset:0;pointer-events:none;z-index:-1}
-.hw-sky{overflow:hidden;background:radial-gradient(ellipse at 45% 42%,#272145,transparent 70%)}
-.hw-sky div{inset:-20%;background:radial-gradient(ellipse 44% 26% at 75% 24%,var(--hw-b),transparent),radial-gradient(ellipse 40% 15% at 28% 68%,var(--hw-a),transparent),radial-gradient(ellipse 31% 16% at 75% 80%,var(--hw-c),transparent);opacity:.5;animation:hw-float 10s ease-in-out infinite alternate}
-.hw-sky i{background:radial-gradient(#fff9 .9px,transparent 1.5px) 0 0/97px 161px,radial-gradient(var(--hw-a) .6px,transparent 1.2px) 0 0/173px 103px;animation:hw-stars 24s linear infinite}
-.hw-sky b{opacity:.14}
-.hw-story[data-step="1"] .hw-sky b{background:repeating-radial-gradient(ellipse at 70% 100%,transparent 0 32px,var(--hw-c) 33px 34px,transparent 35px)}
-.hw-story[data-step="2"] .hw-sky b{background:repeating-conic-gradient(from 0deg,transparent 0deg 14.6deg,var(--hw-a) 14.7deg 15deg);mask-image:radial-gradient(transparent 30%,white)}
-.hw-story[data-step="3"] .hw-sky b{background:repeating-radial-gradient(circle,var(--hw-b) 0 1px,transparent 2px 9px)}
-.hw-story[data-step="4"] .hw-sky b{background:repeating-linear-gradient(80deg,var(--hw-a) 0 2px,transparent 2px 23px);mask-image:linear-gradient(transparent 55%,white)}
-.hw-story[data-step="5"] .hw-sky b{background:conic-gradient(var(--hw-a),var(--hw-c),var(--hw-b),var(--hw-a))}
+.hw-sky{overflow:hidden}
+
+/* Monthly backdrop: calm cool editorial slate */
+.hw-story[data-period="month"] .hw-sky{
+  background:
+    radial-gradient(ellipse 75% 48% at 50% 18%,rgba(53,84,126,.34),transparent 72%),
+    linear-gradient(180deg,#0f1622 0%,#141e2e 55%,#0e1520 100%)
+}
+.hw-story[data-period="month"] .hw-sky div{
+  inset:0;
+  background:
+    radial-gradient(circle at 82% 20%,color-mix(in srgb,var(--hw-b) 24%,transparent),transparent 46%),
+    radial-gradient(circle at 18% 82%,color-mix(in srgb,var(--hw-a) 18%,transparent),transparent 48%);
+  opacity:.55;
+  animation:hw-month-breathe 14s ease-in-out infinite alternate
+}
+.hw-story[data-period="month"] .hw-sky i{
+  background:
+    linear-gradient(90deg,rgba(255,255,255,.03) 1px,transparent 1px) 0 0/44px 44px,
+    linear-gradient(rgba(255,255,255,.03) 1px,transparent 1px) 0 0/44px 44px;
+  opacity:.55
+}
+.hw-story[data-period="month"] .hw-sky b{opacity:.08}
+.hw-story[data-period="month"][data-step="2"] .hw-sky b{background:radial-gradient(circle,transparent 35%,rgba(143,189,245,.28) 36%,transparent 37%)}
+.hw-story[data-period="month"][data-step="4"] .hw-sky b{background:repeating-linear-gradient(180deg,rgba(255,255,255,.12) 0 1px,transparent 1px 46px)}
+
+/* Annual backdrop: NetEase-inspired theatrical night sky + crimson-gold aurora */
+.hw-story[data-period="year"] .hw-sky{
+  background:
+    radial-gradient(ellipse 85% 60% at 50% 34%,rgba(130,28,58,.42),transparent 70%),
+    radial-gradient(ellipse 70% 50% at 50% 100%,rgba(54,28,88,.48),transparent 74%),
+    linear-gradient(180deg,#080612 0%,#150a1e 50%,#090612 100%)
+}
+.hw-story[data-period="year"] .hw-sky div{
+  inset:-24%;
+  background:
+    radial-gradient(ellipse 46% 28% at 76% 22%,rgba(247,204,122,.42),transparent 66%),
+    radial-gradient(ellipse 48% 24% at 24% 70%,rgba(220,56,82,.42),transparent 68%),
+    radial-gradient(ellipse 36% 20% at 68% 82%,color-mix(in srgb,var(--hw-b) 55%,#7c4dff),transparent 70%),
+    conic-gradient(from 18deg at 50% 42%,transparent 0 42deg,rgba(249,215,142,.11) 56deg,transparent 74deg,transparent 188deg,rgba(255,112,134,.11) 204deg,transparent 226deg);
+  opacity:.78;
+  animation:hw-year-aurora 11s ease-in-out infinite alternate
+}
+.hw-story[data-period="year"] .hw-sky i{
+  background:
+    radial-gradient(#fff8e1cc 1.1px,transparent 1.9px) 0 0/89px 149px,
+    radial-gradient(#f8d994aa .9px,transparent 1.7px) 34px 52px/157px 113px,
+    radial-gradient(#ff8ca199 .8px,transparent 1.5px) 17px 29px/193px 137px;
+  animation:hw-year-stars 22s linear infinite
+}
+.hw-story[data-period="year"] .hw-sky b{opacity:.2}
+.hw-story[data-period="year"][data-step="0"] .hw-sky b{background:repeating-radial-gradient(circle at 50% 45%,transparent 0 58px,rgba(248,217,148,.22) 59px 60px,transparent 61px)}
+.hw-story[data-period="year"][data-step="1"] .hw-sky b{background:repeating-radial-gradient(ellipse at 50% 100%,transparent 0 36px,rgba(248,217,148,.34) 37px 38px,transparent 39px)}
+.hw-story[data-period="year"][data-step="2"] .hw-sky b{background:repeating-conic-gradient(from 0deg,transparent 0deg 14.5deg,rgba(248,217,148,.38) 14.7deg 15deg);mask-image:radial-gradient(transparent 28%,white);animation:hw-spin 90s linear infinite}
+.hw-story[data-period="year"][data-step="3"] .hw-sky b{background:repeating-radial-gradient(circle,rgba(255,146,164,.38) 0 1px,transparent 2px 11px)}
+.hw-story[data-period="year"][data-step="4"] .hw-sky b{background:repeating-linear-gradient(78deg,rgba(248,217,148,.32) 0 1.5px,transparent 2px 26px);mask-image:linear-gradient(transparent 50%,white)}
+.hw-story[data-period="year"][data-step="5"] .hw-sky b{background:conic-gradient(#f8d994,#e84a64,#a678ff,#f8d994);opacity:.16}
+
 .hw-story header,.hw-story footer{margin:auto;width:min(100%,850px)}
-html body .hw-story button:not(.hw-holo),html body .hw-story select{display:inline-flex;justify-content:center;align-items:center;gap:6px;min-height:44px;min-width:44px;font:inherit;font-weight:650;font-size:14px;color:#f4f7ff!important;border-radius:22px!important;border:1px solid rgba(255,255,255,.2)!important;background:rgba(255,255,255,.11)!important;padding:0 14px;clip-path:none!important;box-shadow:none!important;text-shadow:none!important}
-.hw-story select option{background:#191b38;color:#f4f7ff}
-html body .hw-story button:not(.hw-holo):hover{background:rgba(255,255,255,.2)!important}
+html body .hw-story button:not(.hw-holo),html body .hw-story select{
+  display:inline-flex;justify-content:center;align-items:center;gap:6px;min-height:44px;min-width:44px;
+  font:inherit;font-weight:650;font-size:14px;color:#f4f7ff!important;border-radius:22px!important;
+  border:1px solid rgba(255,255,255,.18)!important;background:rgba(255,255,255,.09)!important;
+  padding:0 14px;clip-path:none!important;box-shadow:none!important;text-shadow:none!important
+}
+.hw-story[data-period="year"] button:not(.hw-holo),.hw-story[data-period="year"] select{
+  border-color:rgba(248,217,148,.28)!important;background:rgba(255,234,204,.08)!important
+}
+.hw-story select option{background:#161c2c;color:#f4f7ff}
+.hw-story[data-period="year"] select option{background:#1c0f24;color:#fff6e8}
+html body .hw-story button:not(.hw-holo):hover{background:rgba(255,255,255,.18)!important}
+
 .hw-segments,.hw-tabs,.hw-chips,.hw-finish{display:flex;justify-content:center;align-items:center;gap:6px}
 html body .hw-segments button:not(.hw-holo){padding:0!important;min-width:0;flex:1;min-height:25px;background:transparent!important;border:0!important}
 html body .hw-segments button:not(.hw-holo):hover{background:transparent!important}
-.hw-segments i{width:100%;height:4px;border-radius:5px;background:#ffffff30}
-.hw-segments [data-done=true] i,.hw-segments [aria-current] i{background:var(--hw-a)}
-.hw-segments [aria-current] i{transform-origin:left;animation:hw-progress 1.25s ease-out}
+.hw-segments i{width:100%;height:3px;border-radius:5px;background:#ffffff28}
+.hw-story[data-period="year"] .hw-segments i{height:4px;background:rgba(248,217,148,.22)}
+.hw-segments [data-done=true] i,.hw-segments [aria-current] i{background:var(--accent)}
+.hw-story[data-period="year"] .hw-segments [data-done=true] i,.hw-story[data-period="year"] .hw-segments [aria-current] i{
+  background:linear-gradient(90deg,#f8d994,#ff7d92);box-shadow:0 0 10px rgba(248,217,148,.45)
+}
+.hw-segments [aria-current] i{transform-origin:left;animation:hw-progress 1.1s ease-out}
+
 .hw-tabs button:first-child{margin-right:auto}
 .hw-tabs button:last-child{margin-left:auto}
 html body .hw-story .hw-tabs button:not(.hw-holo){padding:0 12px}
-html body .hw-story .hw-tabs [aria-pressed=true]:not(.hw-holo),html body .hw-story .hw-main:not(.hw-holo),html body .zenix-tools .hw-launch{
-  color:#091426!important;background:linear-gradient(105deg,var(--hw-a,#84fbe2),#edf9ff 52%,var(--hw-c,#ffbbec))!important;border:0!important;box-shadow:0 6px 26px #74e7ff48!important;text-shadow:none!important;padding:0 18px;min-height:44px
+
+/* Monthly CTA & active tab: understated crisp slate-blue */
+html body .hw-story[data-period="month"] .hw-tabs [aria-pressed=true]:not(.hw-holo),
+html body .hw-story[data-period="month"] .hw-main:not(.hw-holo){
+  color:#091426!important;
+  background:linear-gradient(105deg,#99c7ff,#e3f0ff)!important;
+  border:0!important;box-shadow:0 4px 14px rgba(102,167,246,.24)!important;
+  text-shadow:none!important;padding:0 18px;min-height:44px
 }
-html body .hw-story .hw-tabs [aria-pressed=true]:not(.hw-holo):hover,html body .hw-story .hw-main:not(.hw-holo):hover,html body .zenix-tools .hw-launch:hover{
-  filter:brightness(1.06)
+/* Annual CTA & active tab: rich NetEase crimson-gold gilded pill */
+html body .hw-story[data-period="year"] .hw-tabs [aria-pressed=true]:not(.hw-holo),
+html body .hw-story[data-period="year"] .hw-main:not(.hw-holo),
+html body .zenix-tools .hw-launch{
+  color:#200b0f!important;
+  background:linear-gradient(105deg,#f8d994 0%,#fff2cf 48%,#ff9aa8 100%)!important;
+  border:0!important;box-shadow:0 8px 30px rgba(248,192,116,.44)!important;
+  text-shadow:none!important;padding:0 20px;min-height:44px
 }
+html body .hw-story .hw-tabs [aria-pressed=true]:not(.hw-holo):hover,
+html body .hw-story .hw-main:not(.hw-holo):hover,
+html body .zenix-tools .hw-launch:hover{filter:brightness(1.06)}
+
 .hw-stage{display:flex;overflow:auto;overscroll-behavior:contain;scrollbar-width:none;cursor:pointer}
-.hw-stage article{margin:auto;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;align-items:center;gap:clamp(8px,2dvh,22px);padding:12px 0;width:100%;max-width:900px;box-sizing:border-box}
-.hw-stage article>*{animation:hw-rise .48s ease-out both}
-.hw-stage article>:nth-child(2){animation-delay:.06s}
-.hw-stage article>:nth-child(3){animation-delay:.13s}
-.hw-stage article>:nth-child(n+4){animation-delay:.19s}
-.hw-story :is(h1,h2,p){margin:0;line-height:1.24;text-wrap:balance;overflow-wrap:anywhere;max-width:100%}
-.hw-story h1{font-size:clamp(32px,6vw,78px);letter-spacing:-.04em;color:var(--hw-a)}
-.hw-story h2{font-size:clamp(23px,4vw,52px)}
+.hw-stage article{margin:auto;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;align-items:center;gap:clamp(6px,1.7dvh,18px);padding:8px 0;width:100%;max-width:900px;box-sizing:border-box}
+
+/* Distinct Motion Choreography: Monthly (crisp understated clip-fade) vs Annual (cinematic theatrical rise+blur) */
+.hw-story[data-period="month"] .hw-stage article>*{animation:hw-month-enter .3s ease-out both}
+.hw-story[data-period="month"] .hw-stage article>:nth-child(2){animation-delay:.04s}
+.hw-story[data-period="month"] .hw-stage article>:nth-child(3){animation-delay:.08s}
+.hw-story[data-period="month"] .hw-stage article>:nth-child(n+4){animation-delay:.12s}
+
+.hw-story[data-period="year"] .hw-stage article>*{animation:hw-year-enter .62s cubic-bezier(.16,1,.3,1) both}
+.hw-story[data-period="year"] .hw-stage article>:nth-child(2){animation-delay:.08s}
+.hw-story[data-period="year"] .hw-stage article>:nth-child(3){animation-delay:.16s}
+.hw-story[data-period="year"] .hw-stage article>:nth-child(4){animation-delay:.24s}
+.hw-story[data-period="year"] .hw-stage article>:nth-child(n+5){animation-delay:.3s}
+
+.hw-story :is(h1,h2,p){margin:0;line-height:1.22;text-wrap:balance;overflow-wrap:anywhere;max-width:100%}
+.hw-story h1{font-size:clamp(28px,5.6vw,74px);letter-spacing:-.03em;color:var(--accent)}
+.hw-story[data-period="year"] h1{
+  background:linear-gradient(110deg,#fff3cf 0%,#f8d994 34%,#ff9da9 68%,#fff2cc 100%);
+  background-size:200% auto;
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  animation:hw-year-enter .66s cubic-bezier(.16,1,.3,1) both,hw-gold-shimmer 5.5s linear infinite
+}
+.hw-story h2{font-size:clamp(21px,3.8vw,48px)}
+.hw-story[data-period="year"] h2{color:#fff3df;letter-spacing:.02em}
 .hw-story :is(h2,p){display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.hw-kicker{letter-spacing:.18em;font-size:12px;color:var(--hw-a);font-weight:bold}
-.hw-chips{flex-wrap:wrap;font-size:clamp(11px,2.5vw,15px)}
-.hw-chips span{padding:6px 9px;border:1px solid #fff3;border-radius:20px;background:#ffffff0c}
-.hw-portal,.hw-vinyl{width:min(61vw,35dvh);aspect-ratio:1;position:relative}
-.hw-portal i{position:absolute;inset:0 25%;border-radius:50%;border:2px solid var(--hw-a);border-bottom-color:var(--hw-c);border-right-color:var(--hw-b);box-shadow:0 0 14px #aff2ff35;animation:hw-breathe 4s ease-in-out infinite alternate}
-.hw-story .hw-clock{height:min(28dvh,50vw);width:auto}
-.hw-split{display:flex;width:min(82%,360px);height:8px;border-radius:8px;overflow:hidden;background:var(--hw-c)}
-.hw-split i{background:var(--hw-a)}
-.hw-vinyl{display:grid;place-items:center;border-radius:50%;background:repeating-radial-gradient(#141624 0 3px,#31334c 4px 5px);box-shadow:0 0 60px #a384fa6b}
-.hw-vinyl .hw-album{width:65%;animation:hw-spin 14s linear infinite}
+.hw-kicker{letter-spacing:.18em;font-size:12px;color:var(--accent);font-weight:700}
+
+/* Calendar settlement / unlock status badge */
+.hw-seal{
+  display:inline-flex;align-items:center;gap:6px;max-width:100%;box-sizing:border-box;
+  padding:4px 12px;border-radius:999px;font-size:12px;font-weight:600;letter-spacing:.03em;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  border:1px solid rgba(153,199,255,.32);background:rgba(153,199,255,.1);color:#cbe2ff
+}
+.hw-story[data-period="year"] .hw-seal{
+  border-color:rgba(248,217,148,.48);
+  background:linear-gradient(90deg,rgba(201,45,70,.32),rgba(248,217,148,.16));
+  color:#fce5b3;box-shadow:0 0 18px rgba(248,217,148,.18)
+}
+.hw-seal.is-settled{border-color:rgba(134,239,172,.5);color:#d7fce4}
+
+.hw-chips{flex-wrap:wrap;font-size:clamp(11px,2.4vw,15px)}
+.hw-chips span{padding:5px 10px;border:1px solid rgba(255,255,255,.16);border-radius:20px;background:rgba(255,255,255,.06)}
+.hw-story[data-period="year"] .hw-chips span{
+  border-color:rgba(248,217,148,.32);background:rgba(248,217,148,.09);color:#fff2d9
+}
+
+/* Chapter 0 Portal & Chapter 3 Vinyl: Monthly (calm flat geometric) vs Annual (gilded astrolabe & turntable spotlight) */
+.hw-portal,.hw-vinyl{width:min(54vw,30dvh);aspect-ratio:1;position:relative}
+.hw-story[data-period="month"] .hw-portal{
+  border-radius:50%;border:1px solid rgba(153,199,255,.28);background:radial-gradient(circle,rgba(153,199,255,.12),transparent 70%)
+}
+.hw-story[data-period="month"] .hw-portal i{
+  position:absolute;inset:12%;border-radius:50%;border:1.5px solid rgba(153,199,255,.42);
+  border-bottom-color:rgba(255,255,255,.18);animation:hw-month-ring 8s ease-in-out infinite alternate
+}
+.hw-story[data-period="year"] .hw-portal{
+  border-radius:50%;box-shadow:0 0 54px rgba(226,64,92,.32),inset 0 0 28px rgba(248,217,148,.22);
+  animation:hw-spin 26s linear infinite
+}
+.hw-story[data-period="year"] .hw-portal i{
+  position:absolute;inset:0 24%;border-radius:50%;
+  border:2px solid #f8d994;border-bottom-color:#ff728a;border-right-color:var(--hw-b);
+  box-shadow:0 0 14px rgba(248,217,148,.32);
+  animation:hw-breathe 3.6s ease-in-out infinite alternate
+}
+
+.hw-story .hw-clock{height:min(26dvh,48vw);width:auto}
+.hw-split{display:flex;width:min(82%,360px);height:8px;border-radius:8px;overflow:hidden;background:rgba(255,255,255,.18)}
+.hw-split i{background:var(--accent)}
+.hw-story[data-period="year"] .hw-split{background:rgba(255,126,147,.32)}
+.hw-story[data-period="year"] .hw-split i{background:linear-gradient(90deg,#f8d994,#ff92a4)}
+
+.hw-vinyl{display:grid;place-items:center;border-radius:50%;background:repeating-radial-gradient(#141822 0 3px,#273042 4px 5px);box-shadow:0 12px 30px rgba(0,0,0,.38)}
+.hw-vinyl .hw-album{width:64%;animation:hw-spin 22s linear infinite}
+.hw-story[data-period="year"] .hw-vinyl{
+  background:repeating-radial-gradient(#140c18 0 3px,#301e2b 4px 5px);
+  border:2px solid rgba(248,217,148,.48);
+  box-shadow:0 0 0 10px rgba(248,217,148,.08),0 0 64px rgba(235,72,98,.48);
+  animation:hw-year-halo 2.8s ease-in-out infinite alternate
+}
+.hw-story[data-period="year"] .hw-vinyl .hw-album{width:66%;animation:hw-spin 11s linear infinite}
+
 .hw-ranks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;width:min(100%,740px)}
 .hw-ranks>div{display:grid;align-content:start;gap:5px}
-html body .hw-ranks>div>:is(div,button):not(.hw-holo){height:46px;display:flex;position:relative;isolation:isolate;align-items:center;gap:8px;overflow:hidden;border-radius:12px;background:#fff1;padding-inline:12px;font-size:14px;justify-content:start}
+html body .hw-ranks>div>:is(div,button):not(.hw-holo){
+  height:45px;display:flex;position:relative;isolation:isolate;align-items:center;gap:8px;
+  overflow:hidden;border-radius:12px;background:rgba(255,255,255,.07);padding-inline:12px;font-size:14px;justify-content:start
+}
 .hw-ranks span,.hw-story footer small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.hw-ranks i{position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,var(--hw-b),#fff4);opacity:.58;animation:hw-progress .7s ease both;transform-origin:left}
+.hw-ranks i{position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,rgba(128,184,250,.48),rgba(255,255,255,.14));opacity:.55;animation:hw-progress .55s ease both;transform-origin:left}
+.hw-story[data-period="year"] .hw-ranks i{background:linear-gradient(90deg,rgba(218,58,86,.62),rgba(248,217,148,.42));opacity:.7;animation:hw-progress .82s cubic-bezier(.16,1,.3,1) both}
 .hw-ranks svg{flex:none;margin-left:auto}
 html body .hw-story .hw-holo{width:min(74vw,39dvh,345px)}
 .hw-finish{flex-wrap:wrap}
-.hw-story footer small{display:block;min-height:17px;margin-bottom:4px;font-size:12px}
-.hw-story footer .hw-main{animation:hw-pulse 2s infinite alternate}
-.hw-mask{position:absolute;inset:0;display:grid;grid-template-columns:repeat(16,1fr);grid-template-rows:repeat(9,1fr);z-index:5}
-.hw-mask i{background:var(--ink);margin:-1px;animation:hw-pixel .13s var(--d) both}
-.hw-mask.reveal i{animation-direction:reverse}
-@keyframes hw-pixel{from{transform:scale(0)}to{transform:scale(1)}}
+.hw-story footer small{display:block;min-height:17px;margin-bottom:4px;font-size:12px;opacity:.88}
+.hw-story[data-period="year"] footer .hw-main{animation:hw-year-pulse 1.9s ease-in-out infinite alternate}
+
+/* Transition masks: Annual = gilded radial pixel mosaic; Monthly = clean single-sheet slide wipe */
+.hw-mask{position:absolute;inset:0;z-index:5;pointer-events:none}
+.hw-mask.is-year{display:grid;grid-template-columns:repeat(16,1fr);grid-template-rows:repeat(9,1fr)}
+.hw-mask.is-year i{
+  background:radial-gradient(circle at 30% 30%,#2a1226,#0a0612);
+  box-shadow:inset 0 0 0 .5px rgba(248,217,148,.22);
+  margin:-1px;animation:hw-pixel .13s var(--d) both
+}
+.hw-mask.is-year.reveal i{animation-direction:reverse}
+
+.hw-mask.is-month{overflow:hidden}
+.hw-mask.is-month .hw-wipe{
+  position:absolute;inset:0;
+  background:linear-gradient(90deg,#0f1622,#19263a,#0f1622);
+  animation:hw-month-wipe .14s ease-out both
+}
+.hw-mask.is-month.reveal .hw-wipe{animation:hw-month-wipe-out .16s ease-in both}
+
+@keyframes hw-pixel{from{transform:scale(0);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes hw-month-wipe{from{opacity:0;transform:translateX(14%)}to{opacity:1;transform:translateX(0)}}
+@keyframes hw-month-wipe-out{from{opacity:1;transform:translateX(0)}to{opacity:0;transform:translateX(-14%)}}
 @keyframes hw-progress{from{transform:scaleX(.02)}}
-@keyframes hw-stars{to{background-position:97px 161px,-173px 103px}}
-@keyframes hw-float{to{transform:rotate(25deg) scale(1.12)}}
+@keyframes hw-month-breathe{to{opacity:.72}}
+@keyframes hw-month-ring{to{inset:16%}}
+@keyframes hw-month-enter{from{opacity:0;clip-path:inset(0 12% 0 0)}to{opacity:1;clip-path:inset(0 0 0 0)}}
+@keyframes hw-year-stars{to{background-position:89px 149px,-157px 113px,193px -137px}}
+@keyframes hw-year-aurora{to{transform:rotate(22deg) scale(1.12)}}
+@keyframes hw-year-enter{from{opacity:0;transform:translateY(24px) scale(.96);filter:blur(5px)}to{opacity:1;transform:translateY(0) scale(1);filter:blur(0)}}
+@keyframes hw-gold-shimmer{to{background-position:200% center}}
+@keyframes hw-year-halo{to{box-shadow:0 0 0 14px rgba(248,217,148,.14),0 0 76px rgba(248,192,116,.55)}}
+@keyframes hw-year-pulse{to{filter:drop-shadow(0 0 11px rgba(248,217,148,.68))}}
 @keyframes hw-spin{to{transform:rotate(360deg)}}
-@keyframes hw-breathe{to{inset:10% 12%}}
-@keyframes hw-rise{from{opacity:0;transform:translateY(20px)}}
-@keyframes hw-pulse{to{filter:drop-shadow(0 0 9px #8dfdffaa)}}
+@keyframes hw-breathe{to{inset:9% 11%}}
+
 @media(max-width:540px){
   .hw-ranks{grid-template-columns:minmax(0,1fr);gap:6px}
   .hw-ranks>div{gap:2px}
-  html body .hw-ranks>div>:is(div,button):not(.hw-holo){height:min(5.65dvh,46px);min-height:34px}
-  .hw-stage article{gap:9px;padding:6px 0}
+  html body .hw-ranks>div>:is(div,button):not(.hw-holo){height:min(5.5dvh,44px);min-height:33px}
+  .hw-stage article{gap:7px;padding:4px 0}
+  .hw-seal{font-size:11px;padding:3px 9px}
+  .hw-portal,.hw-vinyl{width:min(48vw,25dvh)}
   .hw-stage .hw-holo{max-width:34dvh}
   html body .hw-story .hw-finish :is(select,button):not(.hw-holo){font-size:12px;padding-inline:8px}
   html body .hw-story .hw-tabs [aria-pressed=true]:not(.hw-holo){padding-inline:10px}

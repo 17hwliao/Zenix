@@ -44,13 +44,16 @@ final class UpdateHttp {
         finally { if (!lookup.isDone()) lookup.cancel(true); }
     }
     Response open(String address, long timeoutMs, BooleanSupplier cancelled, Consumer<Call> register) throws IOException {
-        return open(address, timeoutMs, 0, client, cancelled, register);
+        return open(address, timeoutMs, 0, -1L, client, cancelled, register);
     }
     Response openDownload(String address, long offset, BooleanSupplier cancelled, Consumer<Call> register) throws IOException {
-        if (offset < 0) throw new IOException("更新续传位置无效");
-        return open(address, 0, offset, downloads, cancelled, register);
+        return openDownload(address, offset, -1L, cancelled, register);
     }
-    private Response open(String address, long timeoutMs, long offset, OkHttpClient transport, BooleanSupplier cancelled, Consumer<Call> register) throws IOException {
+    Response openDownload(String address, long offset, long endInclusive, BooleanSupplier cancelled, Consumer<Call> register) throws IOException {
+        if (offset < 0 || (endInclusive >= 0 && endInclusive < offset)) throw new IOException("更新续传位置无效");
+        return open(address, 0, offset, endInclusive, downloads, cancelled, register);
+    }
+    private Response open(String address, long timeoutMs, long offset, long endInclusive, OkHttpClient transport, BooleanSupplier cancelled, Consumer<Call> register) throws IOException {
         long deadline = timeoutMs > 0 ? System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs) : 0;
         for (int hop = 0; hop <= 5; hop++) {
             UpdateUrlPolicy.validate(address);
@@ -59,7 +62,8 @@ final class UpdateHttp {
             if (timeoutMs > 0 && remaining <= 0) throw new IOException("更新连接超时，请重试");
             Request.Builder request = new Request.Builder().url(address).get().header("User-Agent", "Zenix Android Updates")
                 .header("Accept-Encoding", "identity").header("Cache-Control", "no-cache");
-            if (offset > 0) request.header("Range", "bytes=" + offset + "-");
+            if (endInclusive >= 0) request.header("Range", "bytes=" + offset + "-" + endInclusive);
+            else if (offset > 0) request.header("Range", "bytes=" + offset + "-");
             Call call = transport.newCall(request.build());
             if (timeoutMs > 0) call.timeout().timeout(remaining, TimeUnit.NANOSECONDS);
             register.accept(call);

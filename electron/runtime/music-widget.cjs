@@ -1,6 +1,16 @@
 const path=require('node:path'),fs=require('node:fs');
+function safeCover(value){
+  if(typeof value!=='string'||/[\x00-\x1f\\]/.test(value))return '';
+  if(/^data:image\/(?:png|jpeg|webp|gif|avif);base64,[a-z0-9+/]+=*$/i.test(value))return value;
+  try{
+    const url=new URL(value);
+    if(url.username||url.password)return '';
+    if(['http:','https:','app-asset:'].includes(url.protocol)||(url.protocol==='file:'&&!url.host&&!url.pathname.startsWith('//')))return url.href;
+  }catch{}
+  return '';
+}
 class MusicWidget {
-  constructor({BrowserWindow,command,showApp,folder,screen}){Object.assign(this,{BrowserWindow,command,showApp,screen});this.file=folder?path.join(folder,'music-widget-state.json'):null;this.layout={};try{if(this.file&&fs.statSync(this.file).size<4096)this.layout=JSON.parse(fs.readFileSync(this.file,'utf8'));}catch(error){if(error.code!=='ENOENT')this.layoutReadOnly=true;}this.window=null;this.state={title:'还没有播放歌曲',artist:'你的音乐，自成宇宙。',playing:false};}
+  constructor({BrowserWindow,command,showApp,folder,screen}){Object.assign(this,{BrowserWindow,command,showApp,screen});this.file=folder?path.join(folder,'music-widget-state.json'):null;this.layout={};try{if(this.file&&fs.statSync(this.file).size<4096)this.layout=JSON.parse(fs.readFileSync(this.file,'utf8'));}catch(error){if(error.code!=='ENOENT')this.layoutReadOnly=true;}this.window=null;this.state={title:'还没有播放歌曲',artist:'你的音乐，自成宇宙。',coverUrl:'',playing:false,position:0,duration:0};}
   open(size='3x3'){
     const sizes={'3x3':[300,300],'4x2':[400,200],'4x1':[430,130]};if(!sizes[size])throw Error('无效组件尺寸');
     if(!this.window||this.window.isDestroyed()){
@@ -14,7 +24,13 @@ class MusicWidget {
       void this.window.loadFile(path.join(__dirname,'../music-widget.html'));this.window.on('closed',()=>{this.window=null;});
     }else{this.window.setContentSize(...sizes[size]);this.window.show();}return true;
   }
-  update(args){this.state={...this.state,title:String(args.title||'还没有播放歌曲').slice(0,300),artist:String(args.artist||'').slice(0,300),playing:args.playing===true,pinned:this.layout.pinned===true};if(this.window&&!this.window.isDestroyed()){const key=JSON.stringify(this.state);if(this.sent!==key){this.sent=key;this.window.webContents.send('widget:state',this.state);}}}
+  update(args){
+    const nextCover=args.coverUrl!==undefined?safeCover(args.coverUrl):this.state.coverUrl;
+    const position=Number.isFinite(Number(args.position))?Math.max(0,Number(args.position)):(this.state.position||0);
+    const duration=Number.isFinite(Number(args.duration))?Math.max(0,Number(args.duration)):(this.state.duration||0);
+    this.state={...this.state,title:String(args.title||'还没有播放歌曲').slice(0,300),artist:String(args.artist||'').slice(0,300),coverUrl:nextCover,playing:args.playing===true,position,duration,pinned:this.layout.pinned===true};
+    if(this.window&&!this.window.isDestroyed()){const key=JSON.stringify(this.state);if(this.sent!==key){this.sent=key;this.window.webContents.send('widget:state',this.state);}}
+  }
   expired(){this.update({...this.state,playing:false});}
   trusted(event){return this.window&&!this.window.isDestroyed()&&event.sender===this.window.webContents&&event.senderFrame===event.sender.mainFrame;}
   action(action){if(['play-pause','previous','next'].includes(action))this.command(action);else if(action==='open')this.showApp();else if(action==='pin'&&this.window){this.layout.pinned=!this.layout.pinned;this.window.setAlwaysOnTop(this.layout.pinned);this.saveLayout();this.update(this.state);}else if(action==='compact'&&this.window)this.window.setContentSize(430,130);else if(action==='expand'&&this.window)this.window.setContentSize(300,300);else if(action==='close')this.close();}

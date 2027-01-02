@@ -7,14 +7,15 @@ import {trackCoverUrl} from '../core/trackCover';
 import CoverArt from './CoverArt';
 import type {TrackView} from './types';
 import {motion, useReducedMotion} from 'framer-motion';
-import {useState} from 'react';
 import BlogTurntable from './BlogTurntable';
-import {StyleQuickControls,StyleDialog,StyleButton} from '../features/themes/ApplicationStyleSettings';
+import {StyleButton} from '../features/themes/ApplicationStyleSettings';
 import './BentoHome.css';
 
 type NavProps = {
   active: string;
   reducedMotion?: boolean;
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
   onHome(): void;
   onSearch?: () => void;
   onSpace(): void;
@@ -25,7 +26,15 @@ type NavProps = {
   onSettings(): void;
 };
 
-export function DesktopLibraryNavigation({active, reducedMotion, onHome, onSearch, onSpace, onRoaming, onCollection, onLibrary, onTool, onSettings}: NavProps) {
+function SidebarToggleIcon({collapsed}: {collapsed?: boolean}) {
+  return <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <rect x="2.25" y="3.25" width="15.5" height="13.5" rx="3.25" stroke="currentColor" strokeWidth="1.6"/>
+    <rect x="2.75" y="3.75" width={collapsed ? '4.2' : '5.4'} height="12.5" rx="2.2" fill="currentColor" fillOpacity={collapsed ? 0.38 : 0.9}/>
+    <line x1={collapsed ? '7.2' : '8.2'} y1="3.5" x2={collapsed ? '7.2' : '8.2'} y2="16.5" stroke="currentColor" strokeWidth="1.5"/>
+  </svg>;
+}
+
+export function DesktopLibraryNavigation({active, reducedMotion, collapsed, onToggleCollapsed, onHome, onSearch, onSpace, onRoaming, onCollection, onLibrary, onTool, onSettings}: NavProps) {
   const reduced = useReducedMotion();
   const item = (id: string, label: string, Icon: typeof Home, action: () => void) => (
     <button key={id} type="button" data-destination={id} aria-current={active === id ? 'page' : undefined} title={label} onClick={action}>
@@ -34,8 +43,22 @@ export function DesktopLibraryNavigation({active, reducedMotion, onHome, onSearc
     </button>
   );
 
-  return <nav className="zenix-desktop-nav" aria-label="桌面主导航">
-    <button type="button" className="zenix-desktop-brand" onClick={onHome} aria-label="Zenix 首页">Zenix</button>
+  return <nav className="zenix-desktop-nav" data-collapsed={collapsed ? 'true' : undefined} aria-label="桌面主导航">
+    <div className="zenix-desktop-nav-head">
+      <button type="button" className="zenix-desktop-brand" onClick={onHome} aria-label="Zenix 首页">Zenix</button>
+      {onToggleCollapsed && (
+        <button
+          type="button"
+          className="zenix-desktop-nav-toggle"
+          aria-label={collapsed ? '展开侧边栏' : '收起侧边栏'}
+          aria-expanded={!collapsed}
+          title={collapsed ? '展开侧边栏' : '收起侧边栏'}
+          onClick={onToggleCollapsed}
+        >
+          <SidebarToggleIcon collapsed={collapsed}/>
+        </button>
+      )}
+    </div>
     <div className="zenix-desktop-nav-scroll">
       <div className="zenix-desktop-nav-group">
         {item('home', '首页', Home, onHome)}
@@ -95,7 +118,6 @@ const tools = [
 export default function DesktopLibraryHome(props: HomeProps) {
   const {personal, currentTrack, playing = false, localTracks = [], sourceCount = 0, onSearch, onPlay, onTogglePlay,
     onSpace, onTool, onOpenSources, onOpenAssistant, onRoaming} = props;
-  const [styleOpen, setStyleOpen] = useState(false);
   const reduced = useReducedMotion();
   const ordered = useFeatureUsageOrder(tools);
   const history = personal.history.map(item => item.track);
@@ -163,9 +185,7 @@ export default function DesktopLibraryHome(props: HomeProps) {
         <div>{ordered.map(tool => (tool.id !== 'roaming' || onRoaming) &&
           <button type="button" key={tool.id} data-home-tool={tool.id} onClick={() => openTool(tool.id)}><tool.icon size={18}/>{tool.name}</button>)}</div>
       </section>
-      <div className="bento-card card--ns zx-home-style"><StyleQuickControls onOpen={() => setStyleOpen(true)}/></div>
     </div>
-    {styleOpen && <StyleDialog onClose={() => setStyleOpen(false)}/>}
   </main>;
 }
 

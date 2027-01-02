@@ -4,6 +4,7 @@ import type {MobileButtonVariant} from '../mobile/MobileButton';
 type FeatureLauncherButtonProps = {
   tab?: string;
   karaokeMode?: 'solo' | 'lan';
+  focused?: boolean;
   variant?: MobileButtonVariant;
   className?: string;
   icon?: ReactNode;
@@ -15,6 +16,7 @@ type FeatureLauncherButtonProps = {
 export default function FeatureLauncherButton({
   tab = 'personal',
   karaokeMode,
+  focused = false,
   variant = 'primary',
   className = '',
   icon,
@@ -31,7 +33,7 @@ export default function FeatureLauncherButton({
       data-karaoke-mode={karaokeMode}
       aria-label={ariaLabel}
       onClick={() => window.dispatchEvent(new CustomEvent('zenix-open-workbench', {
-        detail: {tab, ...(karaokeMode ? {karaokeMode} : {})},
+        detail: {tab, ...(karaokeMode ? {karaokeMode} : {}), ...(focused ? {focused: true} : {})},
       }))}
     >
       {icon}

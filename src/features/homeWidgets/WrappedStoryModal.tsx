@@ -7,9 +7,40 @@ import {themes,slots,type Theme,type ListeningProps,type Period} from './types';
 import HoloMusicCard,{Album,HourClock} from './HoloMusicCard';
 import './WrappedStoryModal.css';
 
-const chapters=['序曲','时光与陪伴','听歌生物钟','宿命单曲','歌手星图','音乐人格'];
+const monthChapters=['本月概览','本月听歌时长','24h 听歌分布','本月单曲循环','本月常听榜单','本月听歌名片'];
+const yearChapters=['年度序幕','年度时光纪','四季声景钟','年度宿命单曲','年度挚爱星图','年度音乐人格'];
 const percent=(ratio:number)=>Math.round(ratio*100)+'%';
 const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches||document.documentElement.dataset.uiMotion==='reduced';
+
+function reportSchedule(period:Period,now=new Date()){
+  const year=now.getFullYear(),month=now.getMonth(),day=now.getDate();
+  if(period==='year'){
+    const release=new Date(year,11,20);
+    const today=new Date(year,month,day);
+    const daysLeft=Math.max(0,Math.ceil((release.getTime()-today.getTime())/86400000));
+    const settled=daysLeft===0;
+    return {
+      settled,
+      daysLeft,
+      badge:settled?`${year} 年度典藏 · 正式解封`:`未封存预演 · 距 12 月 20 日正式发布还剩 ${daysLeft} 天`,
+      stamp:settled?'年度典藏版':'年度抢先预演',
+      cta:settled?'启封年度听歌报告':'抢先预演今年足迹',
+      footnote:settled?`${year} 年度听歌报告已正式封存`:`未到年末正式解封期（12 月 20 日），当前展示实时足迹预演`,
+    };
+  }
+  const daysInMonth=new Date(year,month+1,0).getDate();
+  const daysLeft=Math.max(0,daysInMonth-day);
+  const settled=daysLeft<=2;
+  return {
+    settled,
+    daysLeft,
+    badge:settled?`${month+1} 月报告 · 已完成结算`:`本月实时统计中 · ${daysLeft} 天后月底归档`,
+    stamp:settled?'月度归档版':'月度实时简报',
+    cta:settled?'翻开本月音乐简报':'查看本月实时简报',
+    footnote:settled?`${year} 年 ${month+1} 月听歌简报已结算`:`本月仍在统计中（月末自动归档），数据随听歌实时更新`,
+  };
+}
+
 function Count({n}:{n:number}){
   const ref=useRef<HTMLSpanElement>(null);
   useEffect(()=>{
@@ -28,40 +59,81 @@ function Count({n}:{n:number}){
   return <span ref={ref}>{n}</span>;
 }
 
-function poster(data:Habits,theme:Theme,title:string,signature:string){
+function poster(data:Habits,theme:Theme,title:string,signature:string,period:Period,stamp:string){
   const canvas=document.createElement('canvas');
   canvas.width=1080;canvas.height=1920;
   const ctx=canvas.getContext('2d')!;
   const [,a,b,c]=themes[theme];
-  ctx.fillStyle='#0b122b';ctx.fillRect(0,0,1080,1920);
-  for(const [x,y,tint] of [[80,380,b],[950,900,a],[180,1620,c]] as const){
-    const glow=ctx.createRadialGradient(x,y,1,x,y,840);
-    glow.addColorStop(0,tint+'aa');glow.addColorStop(1,tint+'00');
-    ctx.fillStyle=glow;ctx.fillRect(0,0,1080,1920);
+  ctx.textAlign='center';
+
+  if(period==='year'){
+    // Flagship NetEase-inspired gilded theater annual poster
+    const bg=ctx.createLinearGradient(0,0,1080,1920);
+    bg.addColorStop(0,'#090612');bg.addColorStop(.5,'#190b1d');bg.addColorStop(1,'#0b0816');
+    ctx.fillStyle=bg;ctx.fillRect(0,0,1080,1920);
+    for(const [x,y,r,tint] of [[160,360,820,'#d9384e88'],[920,760,780,'#f4c57a66'],[540,1580,860,b+'55']] as const){
+      const glow=ctx.createRadialGradient(x,y,1,x,y,r);
+      glow.addColorStop(0,tint);glow.addColorStop(1,'#00000000');
+      ctx.fillStyle=glow;ctx.fillRect(0,0,1080,1920);
+    }
+    for(let i=0;i<320;i++){
+      ctx.fillStyle=i%5===0?'#f7d794cc':i%3===0?'#ff8ea388':'#ffffff4d';
+      const s=i%7===0?3.5:i%3+1;
+      ctx.fillRect((i*139)%1080,(i*i*23)%1920,s,s);
+    }
+    const gold=ctx.createLinearGradient(80,220,980,1680);
+    gold.addColorStop(0,'#fbe2a8');gold.addColorStop(.45,'#e7a55c');gold.addColorStop(.75,'#ff7f8f');gold.addColorStop(1,'#f8d994');
+    ctx.lineWidth=3.5;ctx.strokeStyle=gold;ctx.fillStyle='#ffffff0c';
+    ctx.beginPath();ctx.roundRect(64,230,952,1450,58);ctx.fill();ctx.stroke();
+    ctx.lineWidth=1.2;ctx.strokeStyle='#f8d99455';
+    ctx.beginPath();ctx.roundRect(84,250,912,1410,44);ctx.stroke();
+    // Astrolabe emblem
+    ctx.lineWidth=2;ctx.strokeStyle=gold;
+    for(let i=0;i<24;i++){
+      ctx.beginPath();ctx.ellipse(540,640,305,120,i*Math.PI/24,0,Math.PI*2);ctx.stroke();
+    }
+    ctx.beginPath();ctx.arc(540,640,140,0,Math.PI*2);ctx.strokeStyle='#fbe2a888';ctx.stroke();
+    ctx.shadowColor='#0d0514b0';ctx.shadowBlur=16;
+    const draw=(text:string,y:number,size:number,color='#fff8ee')=>{
+      ctx.font='bold '+size+'px serif';ctx.fillStyle=color;ctx.fillText(text,540,y,830);
+    };
+    draw('✦  Z E N I X   A N N U A L   /   '+title+'  ✦',158,34,'#f8d994');
+    draw(stamp,298,28,'#ff9aa8');
+    draw(data.name,1065,84,'#fff7e8');
+    draw(data.subtitle,1148,38,'#f3d5a5');
+    draw(duration(data.stats.seconds)+'  ·  '+data.stats.uniqueTracks+' 首',1296,54,'#fbe2a8');
+    draw(data.dominant+'   /   最长连续 '+data.longest+' 天',1388,36,'#ffffffd8');
+    draw('「 '+(signature||data.tracks[0]?.title||'下一首，与你相遇')+' 」',1522,42,'#ffcfd7');
+    draw(data.note||data.stats.from+' — '+data.stats.to,1738,28,'#ffffffaa');
+    draw('Z E N I X   ✦   年度音乐盛典 · '+themes[theme][0],1824,30,'#f8d994');
+    return canvas.toDataURL('image/png');
   }
-  for(let i=0;i<290;i++){
-    ctx.fillStyle=i%4?'#ffffff55':a;
-    ctx.fillRect((i*127)%1080,(i*i*17)%1920,i%4+1,i%4+1);
+
+  // Restrained, clean editorial monthly bulletin poster
+  ctx.fillStyle='#101722';ctx.fillRect(0,0,1080,1920);
+  const softGlow=ctx.createRadialGradient(540,420,20,540,420,760);
+  softGlow.addColorStop(0,'#26385288');softGlow.addColorStop(1,'#10172200');
+  ctx.fillStyle=softGlow;ctx.fillRect(0,0,1080,1920);
+  ctx.strokeStyle='#ffffff1c';ctx.lineWidth=2;ctx.fillStyle='#ffffff08';
+  ctx.beginPath();ctx.roundRect(76,240,928,1420,36);ctx.fill();ctx.stroke();
+  for(let r=90;r<=260;r+=56){
+    ctx.beginPath();ctx.arc(540,620,r,0,Math.PI*2);
+    ctx.strokeStyle=r===202?a+'88':'#ffffff22';ctx.lineWidth=2;ctx.stroke();
   }
-  const foil=ctx.createLinearGradient(80,300,930,1450);
-  [a,b,c,a].forEach((color,i)=>foil.addColorStop(i/3,color));
-  ctx.lineWidth=3;ctx.strokeStyle=foil;ctx.fillStyle='#ffffff12';
-  ctx.beginPath();ctx.roundRect(68,265,944,1360,70);ctx.fill();ctx.stroke();
-  for(let i=0;i<28;i++){
-    ctx.beginPath();ctx.ellipse(540,646,294,128,i*Math.PI/28,0,Math.PI*2);ctx.stroke();
-  }
-  ctx.textAlign='center';ctx.shadowColor='#10132da0';ctx.shadowBlur=13;
-  function line(text:string,y:number,size:number,color='#fff'){
-    ctx.font='bold '+size+'px sans-serif';ctx.fillStyle=color;ctx.fillText(text,540,y,830);
-  }
-  line('Z E N I X   /   '+title,166,42,a);
-  line(data.name,1070,82);
-  line(data.subtitle,1150,38);
-  line(duration(data.stats.seconds)+'  ·  '+data.stats.uniqueTracks+' 首',1300,54,a);
-  line(data.dominant+'   /   最长连续 '+data.longest+' 天',1390,36);
-  line(signature||data.tracks[0]?.title||'下一首，与你相遇',1530,44);
-  line(data.note||data.stats.from+' — '+data.stats.to,1740,30);
-  line('Z E N I X     ✦     '+themes[theme][0],1820,32,a);
+  ctx.beginPath();ctx.moveTo(148,960);ctx.lineTo(932,960);ctx.strokeStyle='#ffffff1f';ctx.stroke();
+  ctx.beginPath();ctx.moveTo(148,1440);ctx.lineTo(932,1440);ctx.stroke();
+  const draw=(text:string,y:number,size:number,color='#e8f0fa')=>{
+    ctx.font='600 '+size+'px sans-serif';ctx.fillStyle=color;ctx.fillText(text,540,y,820);
+  };
+  draw('ZENIX MONTHLY  /  '+title,168,36,'#8fbdf5');
+  draw(stamp,304,28,'#9cb2cc');
+  draw(data.name,1065,72,'#f4f8ff');
+  draw(data.subtitle,1142,34,'#b7c7db');
+  draw(duration(data.stats.seconds)+'  ·  '+data.stats.uniqueTracks+' 首',1285,48,'#8fbdf5');
+  draw(data.dominant+'  ·  最长连续 '+data.longest+' 天',1368,34,'#cbd7e6');
+  draw(signature||data.tracks[0]?.title||'记录这个月的声音轨迹',1540,38,'#dce6f2');
+  draw(data.note||data.stats.from+' — '+data.stats.to,1738,28,'#8fa3bd');
+  draw('ZENIX  ·  月度听歌简报  ·  '+themes[theme][0],1818,28,'#8fbdf5');
   return canvas.toDataURL('image/png');
 }
 
@@ -76,6 +148,9 @@ export default function WrappedStoryModal(props:ListeningProps&{initial?:Period;
   const data=useHabits(props,prefs.goal,period);
   const {stats,tracks,peak,weekdays,weekends}=data;
   const favorite=tracks[0];
+  const isYear=period==='year';
+  const chapters=isYear?yearChapters:monthChapters;
+  const schedule=reportSchedule(period);
   const title=stats.to.slice(0,4)+(period==='month'?' · '+Number(stats.to.slice(5,7))+' 月音乐报告':' 年度音乐宇宙');
   useEffect(()=>()=>{clearTimeout(timer.current);revision.current++;},[]);
   function go(next:number,nextPeriod=period){
@@ -86,11 +161,12 @@ export default function WrappedStoryModal(props:ListeningProps&{initial?:Period;
       dialog.current?.focus({preventScroll:true});
     }
     if(reduced()){swap();return;}
+    const toYear=nextPeriod==='year';
     mask('cover');
     timer.current=window.setTimeout(()=>{
       swap();mask('reveal');
-      timer.current=window.setTimeout(()=>mask(''),220);
-    },205);
+      timer.current=window.setTimeout(()=>mask(''),toYear?220:160);
+    },toYear?205:140);
   }
   async function play(row:typeof favorite){
     if(!row.track)return;
@@ -102,7 +178,7 @@ export default function WrappedStoryModal(props:ListeningProps&{initial?:Period;
     if(busy.current)return;
     busy.current=true;save(true);
     try{
-      const url=poster(data,theme,title,prefs.signature);
+      const url=poster(data,theme,title,prefs.signature,period,schedule.stamp);
       const bridge=window.yzqxy?.companion;
       if(bridge){
         const saved=await bridge.invoke({operation:'saveImage',base64:url.split(',')[1]});
@@ -115,7 +191,7 @@ export default function WrappedStoryModal(props:ListeningProps&{initial?:Period;
     finally{busy.current=false;save(false);}
   }
   const keywords=[data.dominant,'偏好 · '+prefs.preferred,'循环 '+percent(data.repeat),'探索 '+percent(data.diversity)];
-  return createPortal(<dialog data-ui-sound="off" ref={dialog} tabIndex={-1} className="hw-story" aria-label="沉浸式音乐总结" data-step={step} style={palette(theme)}
+  return createPortal(<dialog data-ui-sound="off" ref={dialog} tabIndex={-1} className="hw-story" aria-label="沉浸式音乐总结" data-period={period} data-settled={String(schedule.settled)} data-step={step} style={palette(theme)}
     onCancel={props.onClose} onKeyDown={e=>{
       e.stopPropagation();
       if(e.key==='Escape'){e.preventDefault();props.onClose();return;}
@@ -138,19 +214,20 @@ export default function WrappedStoryModal(props:ListeningProps&{initial?:Period;
       if(!(e.target as Element).closest('button,select,.hw-holo'))go(step+(e.clientX<innerWidth*.28?-1:1));
     }}>
       <article aria-live="polite">
-        <small className="hw-kicker">ZENIX　/　0{step+1}　{chapters[step]}</small>
+        <small className="hw-kicker">{isYear?'✦ ANNUAL GALA':'MONTHLY LOG'}　/　0{step+1}　{chapters[step]}</small>
         {step===0&&<>
-          <div className="hw-portal" aria-hidden>{Array.from({length:18},(_,i)=><i key={i} style={{transform:'rotate('+i*10+'deg)'}}/>)}</div>
+          <span className={'hw-seal '+(schedule.settled?'is-settled':'is-preview')}>{schedule.badge}</span>
+          <div className="hw-portal" aria-hidden>{Array.from({length:isYear?18:6},(_,i)=><i key={i} style={{transform:'rotate('+i*(isYear?10:30)+'deg)'}}/>)}</div>
           <h1>{title}</h1><p>{prefs.signature||data.subtitle}</p>
         </>}
         {step===1&&<>
-          <h2>时光与陪伴</h2>
+          <h2>{isYear?'这一年，旋律陪你走过':'本月听歌时长'}</h2>
           {stats.seconds?<h1><Count n={Math.floor(stats.seconds/(stats.seconds>=3600?3600:stats.seconds>=60?60:1))}/>{stats.seconds>=3600?' 小时 '+Math.floor(stats.seconds%3600/60)+' 分':stats.seconds>=60?' 分钟':' 秒'}</h1>:<p>第一段旋律，等你开启</p>}
           <div className="hw-chips"><span><Count n={stats.plays}/> 次{data.estimated?'预估播放':'有效播放'}</span>{stats.activeDays>0&&<><span>{stats.activeDays} 天有音乐</span><span>最长连续 {data.longest} 天</span></>}</div>
           {peak&&<p>最久的一天 · {peak.date}　{duration(peak.seconds)}</p>}
         </>}
         {step===2&&<>
-          <h2>24 小时听歌生物钟</h2><HourClock data={data}/>
+          <h2>{isYear?'四季昼夜 · 24 小时声景钟':'24 小时听歌分布'}</h2><HourClock data={data}/>
           <div className="hw-chips">{slots.map((s,i)=><span key={s}>{s} {data.peakHour===null?'—':percent(data.shares[i])}</span>)}</div>
           {weekdays+weekends>0&&<><div className="hw-split"><i style={{width:percent(weekdays/(weekdays+weekends))}}/></div>
           <p>工作日 {duration(weekdays)}　周末 {duration(weekends)}</p></>}
@@ -158,20 +235,20 @@ export default function WrappedStoryModal(props:ListeningProps&{initial?:Period;
           <div className="hw-chips">{keywords.slice(1).map(k=><span key={k}>{k}</span>)}</div>
         </>}
         {step===3&&<>
-          <h2>{period==='year'?'年度':'月度'}之歌</h2>
+          <h2>{isYear?'年度宿命单曲':'本月单曲循环'}</h2>
           <div className="hw-vinyl"><Album track={favorite?.track}/></div>
           <h2 title={favorite?.title}>{favorite?.title||'等待你的第一首歌'}</h2>
           {favorite&&<><p>{favorite.artist} · {favorite.plays} 次 · {duration(favorite.seconds)}</p>
           <button className="hw-main" disabled={!favorite.track} onClick={()=>void play(favorite)}><Play size={16}/>{favorite.track?'立即播放这首歌':'曲库中未找到原曲'}</button></>}
         </>}
         {step===4&&<>
-          <h2>歌手星图 · TOP 5</h2>
+          <h2>{isYear?'年度挚爱星图 · TOP 5':'本月常听榜单 · TOP 5'}</h2>
           <div className="hw-ranks">{[stats.topArtists,tracks].map((rows,i)=><div key={i}>
             <strong>{i?'高频单曲':'最爱歌手'}</strong>
             {!rows.length&&<p>听歌后点亮榜单</p>}
             {rows.slice(0,5).map((row,j)=>{
               const song='track' in row?row:null;
-              const content=<><i style={{width:percent(row.seconds/Math.max(1,rows[0].seconds)),animationDelay:j*75+'ms'}}/><b>0{j+1}</b><span>{'name' in row?row.name:row.title}</span>{song?.track&&<Play size={14}/>}</>;
+              const content=<><i style={{width:percent(row.seconds/Math.max(1,rows[0].seconds)),animationDelay:j*(isYear?85:45)+'ms'}}/><b>0{j+1}</b><span>{'name' in row?row.name:row.title}</span>{song?.track&&<Play size={14}/>}</>;
               return song?<button key={j} title={song.track?song.title:'曲库中未找到原曲'} disabled={!song.track} onClick={()=>void play(song)}>{content}</button>:<div key={j}>{content}</div>;
             })}
           </div>)}</div>
@@ -181,14 +258,19 @@ export default function WrappedStoryModal(props:ListeningProps&{initial?:Period;
           <div className="hw-chips">{keywords.slice(0,3).map(k=><span key={k}>{k}</span>)}</div>
           <div className="hw-finish"><select aria-label="回忆卡主题" value={theme} onChange={e=>{choose(e.target.value as Theme);say('');}}>{Object.entries(themes).map(([id,[label]])=><option key={id} value={id}>{label}</option>)}</select>
             <button onClick={()=>say(update({theme,enabled:{...prefs.enabled,'holo-card':true}})?'首页透明卡片已更新':'无法保存首页主题')}>设为首页透明卡片主题</button></div>
-          <button className="hw-main" disabled={saving} onClick={()=>void exportImage()}><Download size={16}/>{saving?'正在导出…':'导出高清回忆卡 PNG'}</button>
+          <button className="hw-main" disabled={saving} onClick={()=>void exportImage()}><Download size={16}/>{saving?'正在导出…':isYear?'导出年度典藏海报 PNG':'导出月度简报卡 PNG'}</button>
         </>}
       </article>
     </div>
     <footer>
-      <small role="status">{message||data.note}</small>
-      <button className="hw-main" onClick={()=>go((step+1)%6)}>{step===5?<><RotateCcw size={17}/>重新回看</>:<>{step?'点击继续':'点击开启'}<ArrowRight size={18}/></>}</button>
+      <small role="status">{message||(step===0?schedule.footnote:data.note)||schedule.footnote}</small>
+      <button className="hw-main" onClick={()=>go((step+1)%6)}>{step===5?<><RotateCcw size={17}/>重新回看</>:<>{step?(isYear?'下一幕':'下一项'):schedule.cta}<ArrowRight size={18}/></>}</button>
     </footer>
-    {phase&&<div aria-hidden className={'hw-mask '+phase}>{Array.from({length:144},(_,i)=><i key={i} style={{'--d':(i%16+Math.floor(i/16))*3+'ms'} as CSSProperties}/>)}</div>}
+    {phase&&<div aria-hidden className={'hw-mask '+phase+(isYear?' is-year':' is-month')}>{isYear
+      ?Array.from({length:144},(_,i)=>{
+        const cx=Math.abs((i%16)-7.5),cy=Math.abs(Math.floor(i/16)-4);
+        return <i key={i} style={{'--d':Math.round((cx+cy)*5)+'ms'} as CSSProperties}/>;
+      })
+      :<span className="hw-wipe"/>}</div>}
   </dialog>,document.body);
 }

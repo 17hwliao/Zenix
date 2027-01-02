@@ -202,11 +202,11 @@ function PlaybackTab(props: MobileIslandProps) {
         <button
           type="button"
           className="m-island-cover-btn"
-          aria-label="打开全屏歌词播放器"
+          title="进入音乐空间"
+          aria-label="点击封面进入音乐空间"
           onClick={() => {
             props.onExpand(false);
-            if (currentTrack) props.onFullPlayer();
-            else toggle?.();
+            props.onSpace();
           }}
         >
           <Art track={song} />

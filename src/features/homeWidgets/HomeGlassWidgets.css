@@ -238,3 +238,48 @@ html body .hw-config .hw-cfg-actions button.is-primary{background:var(--hw-a)!im
 .hw-config option{background:#17182c}
 .hw-config small{display:block;margin-top:10px;color:var(--hw-a);flex:none}
 body:has(.hw-story[open],.hw-config[open]){overflow:hidden}
+
+/* The primary button fills the card above the separate quick actions. */
+html body .hw-host .hw-glass.hw-shortcut[data-widget]{
+  grid-template-rows:minmax(0,1fr) auto;padding:0 6px 6px;gap:2px
+}
+html body .hw-host .hw-glass.hw-share[data-widget]{
+  grid-template-rows:repeat(4,auto);align-content:center;gap:5px;padding:6px
+}
+html body .hw-host .hw-glass.hw-shortcut button{
+  display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;
+  color:inherit!important;border:0!important;box-shadow:none!important;clip-path:none!important;
+  transform:none!important;background:transparent!important;text-shadow:inherit;font:inherit;
+  padding:0!important;margin:0;cursor:pointer;letter-spacing:normal;border-radius:16px!important
+}
+html body .hw-host .hw-glass.hw-shortcut button::after,
+html body .hw-host .hw-glass.hw-shortcut button::before{display:none!important}
+.hw-shortcut .hw-tool-open{width:100%;height:100%;flex-direction:column;gap:clamp(2px,3cqw,9px)}
+html body .hw-host :is(.hw-tool-open,.hw-share)>svg{
+  width:clamp(16px,17cqw,42px)!important;height:clamp(16px,17cqw,42px)!important;
+  color:var(--hw-a);stroke-width:1.7
+}
+.hw-tool-value{font-size:clamp(11px,9cqw,18px);font-weight:600;font-variant-numeric:tabular-nums}
+.hw-tool-actions{width:100%;max-width:170px;display:flex;gap:4px}
+html body .hw-host .hw-glass.hw-shortcut .hw-tool-actions button{
+  flex:1;height:clamp(38px,32cqw,46px);font-size:clamp(11px,8cqw,14px);
+  background:color-mix(in srgb,var(--hw-a) 18%,transparent)!important
+}
+html body .hw-host .hw-glass.hw-shortcut button:enabled:is(:hover,:active){
+  background:color-mix(in srgb,var(--hw-a) 32%,transparent)!important
+}
+html body .hw-host .hw-glass.hw-shortcut button:disabled{cursor:wait;opacity:.58}
+html body .hw-host :is(.hw-share,.hw-shortcut button):focus-visible{outline:2px solid var(--hw-a);outline-offset:-3px}
+html body .hw-config .hw-cfg-actions:has([data-action=open-stats]) button{flex-basis:100%;min-height:40px}
+html[data-theme=light] .hw-host :is(.hw-shortcut,.hw-share)[data-widget]{color:#182741!important}
+html[data-theme=light] .hw-host :is(.hw-tool-open,.hw-share)>svg{color:currentColor}
+@media(prefers-reduced-motion:reduce){
+  html body .hw-host :is(.hw-share,.hw-shortcut button){animation:none!important;transition:none!important}
+}
+
+.hw-free-viewport{position:absolute;inset:50px 0 0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.hw-free-viewport .hw-canvas{position:relative;height:100%;width:100%}
+@media(max-width:960px){
+  .hw-free-viewport{bottom:max(0px,calc(var(--occupied,16px) - 16px));min-height:130px;scrollbar-width:none}
+}
+.hw-mobile .hw-free-viewport{bottom:max(0px,calc(var(--occupied,16px) - 16px));min-height:130px;scrollbar-width:none}

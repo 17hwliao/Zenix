@@ -617,15 +617,15 @@ export default function MobileApp() {
     <section className="home-tools bento-card" aria-labelledby="mobile-home-tools-title">
       <div className="home-section-title home-tools-heading">
         <h2 id="mobile-home-tools-title">常用功能</h2>
-        <FeatureLauncherButton tab="personal" variant="icon" className="home-tools-all"
-          icon={<SlidersHorizontal aria-hidden="true"/>} aria-label="打开全部音乐工具"/>
+        <FeatureLauncherButton tab="tasks" focused variant="icon" className="home-tools-all"
+          icon={<SlidersHorizontal aria-hidden="true"/>} aria-label="打开离线与任务工具"/>
       </div>
       <div className="home-tools-grid" onClickCapture={event => {
         const button = (event.target as Element).closest('button');
         const id = button?.dataset.karaokeMode || button?.dataset.featureTab;
         if (id) recordFeatureUsage(id);
       }}>
-        {orderedTools.map(tool => <FeatureLauncherButton key={tool.id} tab={tool.tab}
+        {orderedTools.map(tool => <FeatureLauncherButton key={tool.id} tab={tool.tab} focused
           karaokeMode={tool.tab === 'karaoke' ? tool.id : undefined}
           variant={tool.id === 'lan' ? 'primary' : 'secondary'}
           className={tool.id === 'lan' ? 'home-tool-card home-tool-card--pk' : 'home-tool-card'}
@@ -681,7 +681,7 @@ const settingsContent = useMemo(() => (page === 'settings' && <MobileSettings on
       onSeek={seekPlayback}
       onToggleSaved={(song, kind, selected) => void toggleSaved(song, kind, selected)}
       onTripleLike={song => void quickSave(song, ['liked', 'favorites'])}
-      onOpenTool={(tab, karaokeMode) => window.dispatchEvent(new CustomEvent('zenix-open-workbench', { detail: { tab, karaokeMode } }))}
+      onOpenTool={(tab, karaokeMode) => window.dispatchEvent(new CustomEvent('zenix-open-workbench', { detail: { tab, karaokeMode, focused: true } }))}
       onEditBackgroundCrop={()=>setCropOpen(true)}
       onPickBackground={() => void act('pickBackground')}
       onClearBackground={() => void act('clearBackground')}
