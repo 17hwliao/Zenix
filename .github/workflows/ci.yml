@@ -15,10 +15,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: "22"
           cache: "npm"
@@ -29,8 +29,10 @@ jobs:
       - name: TypeScript typecheck
         run: npx tsc --noEmit
 
+      - name: Build desktop & Android web assets
+        run: |
+          npm run build
+          npm run android:build
+
       - name: Compliance & Test Manifest checks
         run: node --test --test-concurrency=1 scripts/Test-ComplianceClean.cjs scripts/Test-TestManifest.cjs
-
-      - name: Build desktop bundle
-        run: npm run build
