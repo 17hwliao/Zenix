@@ -747,6 +747,17 @@ class PlayerController {
     this.setMuted(!this.state.muted);
   }
 
+  setPlaybackMode(shuffle: boolean, repeat: RepeatMode): void {
+    if (this.state.shuffle === shuffle && this.state.repeat === repeat) return;
+    if (this.state.shuffle !== shuffle) {
+      this.history = [];
+      this.shufflePool.clear();
+      savePreference('yzqxy.shuffle', shuffle);
+    }
+    if (this.state.repeat !== repeat) savePreference('yzqxy.repeat', repeat);
+    this.update({ shuffle, repeat });
+  }
+
   setShuffle(shuffle: boolean): void {
     this.history = [];
     this.shufflePool.clear();

@@ -635,3 +635,12 @@ html body #island-hub .island-pill--proximity {
     & .island-lists button { padding-inline: 5px; font-size: 12px; }
   }
 }
+
+html body #island-hub button.radial-mode-trigger {
+  --radial-surface: var(--island-surface);
+  --radial-ink: var(--island-ink);
+  --radial-tint: var(--island-tint);
+  position: relative;
+  touch-action: manipulation;
+  &[aria-expanded=true] { background: var(--island-hover); color: var(--island-tint); }
+}

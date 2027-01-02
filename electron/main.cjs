@@ -871,7 +871,7 @@ function prepareApplicationServices() {
   musicWidget = new MusicWidget({ BrowserWindow, folder: userData, screen, command: action => broadcast('media:command', action), showApp: showMainWindow });
   desktopControls = new DesktopControls({ folder: userData, globalShortcut, show: showMainWindow, appearance, onAppearanceChanged: state => broadcast('appearance:changed', state), command: (action, value) => broadcast('desktop:command', { action, value }) });
   try {
-    desktopTray = new DesktopTray({ app, Tray, Menu, BrowserWindow, screen, broadcast, show: showMainWindow, chat: openAssistantChat, command: action => broadcast('media:command', action) });
+    desktopTray = new DesktopTray({ app, Tray, Menu, BrowserWindow, screen, broadcast, appearance, show: showMainWindow, chat: openAssistantChat, command: action => broadcast('media:command', action) });
   } catch (error) {
     console.error('System tray unavailable; window remains the app exit fallback');
   }
@@ -907,6 +907,7 @@ async function initializeApplicationServices() {
   }
   const storeResults = startupResults.slice(2);
   storeResults.forEach((result, i) => { if (result.status === 'rejected') console.error(`Zenix ${startupStores[i]} could not load; original files preserved`); });
+  desktopTray?.trayPopover.setTrayBackground(await appearance.traySnapshot());
   companion = new Companion({ folder: userData, personal, library, dialog, getWindow: () => mainWindow, broadcast, app, widget: musicWidget, appearance });
   personalFeatures = new (require('./runtime/personal-features.cjs').PersonalFeatures)({ folder: userData, personal, broadcast, exclusive: fn => companion.backup.exclusive(fn) });
   companion.backup.personalFeatures = personalFeatures;

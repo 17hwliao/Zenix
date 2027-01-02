@@ -89,6 +89,7 @@ export interface ZenixShellProps {
   onToggleMute?: () => void;
   onToggleShuffle?: () => void;
   onCycleRepeat?: () => void;
+  onSetPlaybackMode?: (shuffle: boolean, repeat: RepeatMode) => void;
   onSetRepeat?: (repeat: RepeatMode) => void;
   onImportFolder: () => void | Promise<void>;
   onAddFiles?: () => void | Promise<void>;

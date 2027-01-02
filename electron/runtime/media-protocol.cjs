@@ -39,7 +39,7 @@ async function serveFile(filePath, request, contentType) {
     'Content-Type': contentType || mimeType(filePath),
     'Accept-Ranges': 'bytes',
     'Access-Control-Allow-Origin': '*',
-    'Cache-Control': contentType || AUDIO_EXTENSIONS.has(path.extname(filePath).toLowerCase())
+    'Cache-Control': contentType || path.basename(filePath).startsWith('tray-background-') || AUDIO_EXTENSIONS.has(path.extname(filePath).toLowerCase())
       ? 'no-store'
       : 'private, max-age=31536000, immutable',
   });
@@ -55,7 +55,7 @@ async function serveFile(filePath, request, contentType) {
   let status = 200;
   if (range) {
     const match = range.match(/^bytes=(\d*)-(\d*)$/);
-    if (!match) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${stat.size}` } });
+    if (!match || (!match[1] && !match[2])) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${stat.size}` } });
     if (match[1] === '' && match[2] !== '') {
       start = Math.max(0, stat.size - Number(match[2]));
     } else {
@@ -104,6 +104,9 @@ function registerMediaProtocol({ protocol, sourceManager, audioCache, library, a
     if (url.hostname === 'audio') filePath = library.getAudioPath(url.pathname.slice(1));
     else if (url.hostname === 'cover') filePath = library.getCoverPath(url.pathname.slice(1));
     else if (url.hostname === 'background') filePath = appearance.backgroundPath(decodeURIComponent(url.pathname.slice(1)));
+    else if (url.hostname === 'tray-background' && /^\/[a-z0-9_-]+\.[a-z0-9]+$/i.test(url.pathname)) {
+      filePath = appearance.trayBackgroundPath(url.pathname.slice(1));
+    }
     if (!filePath) return new Response('Not found', { status: 404 });
     return serveFile(filePath, request);
   });

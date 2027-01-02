@@ -1,6 +1,8 @@
 import {useSyncExternalStore, useMemo} from 'react';
 import {
   DIFFICULTY_META,
+  MANGA_THEME_PRESETS,
+  type MangaTheme,
   PURE_LYRICS_FX_LIST,
   type MedalTier,
   type PureLyricsPrefs,
@@ -89,6 +91,17 @@ export function bindKey(keys: string[], index: number, code: string) {
   if (keys.some((key, i) => i !== index && key === code)) throw Error('该按键已分配给其他轨道');
   return keys.map((key, i) => (i === index ? code : key));
 }
+function cleanMangaTheme(value?: Partial<MangaTheme>): MangaTheme {
+  const preset = MANGA_THEME_PRESETS.find(item => item.presetId === value?.presetId);
+  if (preset || value?.presetId !== 'custom') return {...(preset ?? MANGA_THEME_PRESETS[0])};
+  const color = (hex: unknown, fallback: string) =>
+    typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex) ? hex : fallback;
+  // Only the background and accent are editable. Keep the high-contrast ink/paper pair.
+  const base = MANGA_THEME_PRESETS.find(item => item.ink === value.ink && item.paper === value.paper)
+    ?? MANGA_THEME_PRESETS[0];
+  return {...base, presetId: 'custom', bg: color(value.bg, base.bg), accent: color(value.accent, base.accent)};
+}
+
 function preferences(raw: string | null): PureLyricsPrefs {
   const p = parse(raw);
   const keys = {...DEFAULT_KEY_BINDINGS};
@@ -103,6 +116,7 @@ function preferences(raw: string | null): PureLyricsPrefs {
       keys[d] = values;
   }
   return {
+    mangaTheme: cleanMangaTheme(p?.mangaTheme),
     // Older saves included the swipe default even when only the effect was changed.
     mobileFullLyricsLayout:
       p?.mobileLyricsLayoutVersion === MOBILE_LYRICS_LAYOUT_VERSION && p.mobileFullLyricsLayout === 'swipe'
@@ -117,7 +131,8 @@ function preferences(raw: string | null): PureLyricsPrefs {
 }
 export const readPrefs = () => preferences(read(PREFS));
 export function savePrefs(change: Partial<PureLyricsPrefs>) {
-  write(PREFS, {...readPrefs(), ...change, mobileLyricsLayoutVersion: MOBILE_LYRICS_LAYOUT_VERSION});
+  const next = {...readPrefs(), ...change, mobileLyricsLayoutVersion: MOBILE_LYRICS_LAYOUT_VERSION};
+  write(PREFS, {...next, mangaTheme: cleanMangaTheme(next.mangaTheme)});
 }
 export function usePureLyricsPrefs() {
   const raw = useRaw(PREFS);

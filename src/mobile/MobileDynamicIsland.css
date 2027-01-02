@@ -861,3 +861,15 @@ body .zenix-mobile.zenix-mobile--island.page-home > :is(.mobile-source-status, .
   /* The ambient track and the companion occupy the bottom of the home canvas. */
   bottom: calc(var(--zx-safe-bottom) + 154px + var(--m-companion-clearance, 0px));
 }
+
+html body #mobile-island-hub button.radial-mode-trigger {
+  width: 44px;
+  min-height: 44px;
+  margin: -3px;
+  --radial-surface: var(--m-island-surface);
+  --radial-ink: var(--m-island-ink);
+  --radial-tint: var(--m-island-tint);
+  position: relative;
+  touch-action: manipulation;
+  &[aria-expanded=true] { background: var(--m-island-hover); color: var(--m-island-tint); }
+}
