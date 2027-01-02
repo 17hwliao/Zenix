@@ -1,0 +1,79 @@
+.pf-route-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  grid-template-columns: repeat(16, minmax(0, 1fr));
+  grid-template-rows: repeat(10, minmax(0, 1fr));
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+
+html.pf-route-running {
+  overflow: hidden;
+}
+
+.pf-route-mask.is-active {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.pf-route-mask__cell {
+  min-width: 0;
+  min-height: 0;
+  background: var(--pf-ground, Canvas);
+  box-shadow: inset 0 0 0 0.5px var(--pf-mask-seam, var(--pf-border, transparent));
+  opacity: 0;
+  transform: scale(0.34);
+  transition:
+    opacity 110ms linear,
+    transform 180ms cubic-bezier(0.2, 0.78, 0.2, 1);
+  will-change: opacity, transform;
+}
+
+.pf-route-mask__cell.is-on {
+  opacity: 1;
+  transform: scale(1.015);
+}
+
+.pf-route-mask__cell--in-0 { transition-delay: 0ms; }
+.pf-route-mask__cell--in-1 { transition-delay: 8ms; }
+.pf-route-mask__cell--in-2 { transition-delay: 16ms; }
+.pf-route-mask__cell--in-3 { transition-delay: 24ms; }
+.pf-route-mask__cell--in-4 { transition-delay: 32ms; }
+.pf-route-mask__cell--in-5 { transition-delay: 40ms; }
+.pf-route-mask__cell--in-6 { transition-delay: 48ms; }
+.pf-route-mask__cell--in-7 { transition-delay: 56ms; }
+.pf-route-mask__cell--in-8 { transition-delay: 64ms; }
+
+.pf-route-mask.is-leaving .pf-route-mask__cell--out-0 { transition-delay: 0ms; }
+.pf-route-mask.is-leaving .pf-route-mask__cell--out-1 { transition-delay: 8ms; }
+.pf-route-mask.is-leaving .pf-route-mask__cell--out-2 { transition-delay: 16ms; }
+.pf-route-mask.is-leaving .pf-route-mask__cell--out-3 { transition-delay: 24ms; }
+.pf-route-mask.is-leaving .pf-route-mask__cell--out-4 { transition-delay: 32ms; }
+.pf-route-mask.is-leaving .pf-route-mask__cell--out-5 { transition-delay: 40ms; }
+.pf-route-mask.is-leaving .pf-route-mask__cell--out-6 { transition-delay: 48ms; }
+.pf-route-mask.is-leaving .pf-route-mask__cell--out-7 { transition-delay: 56ms; }
+.pf-route-mask.is-leaving .pf-route-mask__cell--out-8 { transition-delay: 64ms; }
+
+.pf-route-mask::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+  background: var(--pf-mask-sheen, none);
+  opacity: 0;
+  transition: opacity 120ms linear;
+}
+
+.pf-route-mask.is-active::after {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-route-mask {
+    display: none;
+  }
+}

@@ -1,242 +1,215 @@
 <p align="center">
-  <img src="assets/zenix-icon.png" alt="Zenix" width="104" />
+  <img src="https://raw.githubusercontent.com/17hwliao/Zenix/main/docs/assets/readme-mark.svg" width="88" height="88" alt="Zenix Music Player 标志" />
 </p>
 
-<h1 align="center">Zenix Music Player</h1>
+<h1 align="center">Zenix Music Player · Windows &amp; Android 开源个性化音乐空间</h1>
 
 <p align="center"><strong>Your music. Your own universe.</strong></p>
 
-<p align="center">A personal music space for Windows and Android, with custom sources, a local library, and lyrics.</p>
-
 <p align="center">
-  <a href="https://github.com/17hwliao/Zenix/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/17hwliao/Zenix?label=release&amp;style=flat&amp;color=72e5b2&amp;labelColor=555555" /></a>
-  <a href="#development"><img alt="Node.js 22.12 or later" src="https://img.shields.io/badge/Node.js-22.12%2B-72e5b2?style=flat&amp;color=72e5b2&amp;labelColor=555555" /></a>
-  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-72e5b2?style=flat&amp;color=72e5b2&amp;labelColor=555555" /></a>
-  <a href="DISCLAIMER.md"><img alt="Zero Bundled Sources" src="https://img.shields.io/badge/sources-zero%20bundled-72e5b2?style=flat&amp;color=72e5b2&amp;labelColor=555555" /></a>
+  <a href="https://github.com/17hwliao/Zenix/releases/latest"><img alt="Latest Release v1.5.0" src="https://img.shields.io/github/v/release/17hwliao/Zenix?label=release&amp;style=flat&amp;color=18745a&amp;labelColor=232a28" /></a>
+  <a href="#download"><img alt="Platforms Windows x64 and Android" src="https://img.shields.io/badge/platform-Windows%20%7C%20Android-18745a?style=flat&amp;labelColor=232a28" /></a>
+  <a href="DISCLAIMER.md"><img alt="Zero Bundled Sources" src="https://img.shields.io/badge/sources-zero%20bundled-0f766e?style=flat&amp;labelColor=232a28" /></a>
+  <a href="LICENSE"><img alt="License Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-18745a?style=flat&amp;labelColor=232a28" /></a>
+  <a href="https://github.com/17hwliao/Zenix/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/17hwliao/Zenix?style=flat&amp;color=18745a&amp;labelColor=232a28" /></a>
 </p>
 
+**Zenix** 是一款面向 **Windows x64** 与 **Android** 的开源本地音乐播放器与可扩展插件宿主：默认 **0 内置商业音源**，围绕个人本地音频库与用户自备合规音源构建自由贴纸音乐空间、全向 360° 3D 棱镜音乐卡片、灵动岛全屏画布、系统自适应多字体体系、纯净歌词与节奏音游、个人 K 歌练唱及局域网双端协同接力。
+
 <p align="center">
-  <a href="#disclaimer">Disclaimer</a> &nbsp;·&nbsp;
-  <a href="#download">Download</a> &nbsp;·&nbsp;
-  <a href="#features">Features</a> &nbsp;·&nbsp;
-  <a href="#first-listen">First listen</a> &nbsp;·&nbsp;
-  <a href="#development">Development</a> &nbsp;·&nbsp;
-  <a href="#credits">Credits</a>
+  <strong><a href="#download">下载 v1.5.0（Win / Android）</a></strong>
+  &nbsp;·&nbsp; <a href="#disclaimer">合规声明</a>
+  &nbsp;·&nbsp; <a href="#highlights">核心亮点</a>
+  &nbsp;·&nbsp; <a href="docs/index.html">项目展示官网</a>
+  &nbsp;·&nbsp; <a href="#start">快速开发</a>
+  &nbsp;·&nbsp; <a href="#faq">常见问题（FAQ）</a>
+  &nbsp;·&nbsp; <a href="#english">English Overview</a>
 </p>
 
 ---
 
-## Disclaimer
+<a id="disclaimer"></a>
 
-> **重要合规与免责声明 / Important Legal Notice** — Full text in [DISCLAIMER.md](DISCLAIMER.md).
+## 合规与免责声明 / Disclaimer
+
+> **重要合规与免责声明 / Important Legal Notice** — 完整条款见 [DISCLAIMER.md](DISCLAIMER.md)。
 >
-> - **Zero bundled or recommended sources (默认 0 音源)**: Zenix is an open-source local audio player, lyric visualizer, and extensible plugin host. Neither this repository nor official installers bundle, recommend, host, or distribute any third-party music source scripts, commercial music platform endpoints, or copyrighted audio/lyric/artwork assets.
-> - **No circumvention or commercial stream fallbacks**: Zenix does not contain any paid-unlocking, DRM bypass, or direct commercial platform audio-stream fallback code.
-> - **Strictly non-commercial**: Completely free and open source under Apache-2.0, with zero advertisements, paywalls, or monetization.
-> - **User responsibility & Rights-holder takedown**: Users are solely responsible for the legality and copyright compliance of their local files or any custom scripts they choose to import. Rights holders with legitimate concerns may open an Issue for prompt review and removal.
+> - **默认零内置音源（Zero bundled or recommended sources）**：Zenix 是开源本地音频播放器、歌词可视化工具与可扩展插件宿主。本仓库与官方安装包均不内置、不推荐、不托管、不分发任何第三方商业音源脚本、商业音乐平台接口或受版权保护的音频/歌词/封面资源。
+> - **无破解与无商业流回退（No circumvention）**：Zenix 不包含任何付费解锁、DRM 绕过或商业平台直连音频流回退代码。
+> - **纯开源非商业（Strictly non-commercial）**：以 **Apache-2.0** 协议完全免费开源，无广告、无内购、无商业化变现。
+> - **用户合规责任与权利人响应**：用户对其本地音频文件及自行导入的自定义脚本的合法性与版权合规承担全部责任；权利人如有合理诉求，可通过 Issue 联系核实处理。
 
 ---
 
-Zenix brings your music into a personal space. Browse a sticker collage, orbiting tracks, or a minimal list; manage playlists and appearance from your profile; keep listening with lyrics, music roaming, and local caching.
+### 产品与视觉概览
 
-| Make room for music | Bring your own library | Find the next song |
-| :--- | :--- | :--- |
-| Focusable stickers, personal cards, custom backgrounds, and three space layouts. | Custom music sources, local audio, playlists, and cached playback. | Recommendations based on local listening habits, with cross-source deduplication and continuous playback. |
+<p align="center">
+  <img src="https://raw.githubusercontent.com/17hwliao/Zenix/main/docs/assets/social-preview.png" width="840" alt="Zenix Music Player 产品概览：Windows 与 Android 开源本地音乐播放器、零内置音源、3D 棱镜卡片、灵动岛画布与跨端无缝接力" />
+</p>
 
-## Download
+> 仓库内置零依赖静态项目展示官网：[docs/index.html](docs/index.html)（采用抽象漫画折角分镜视觉与像素网格切屏，支持启用 GitHub Pages `/docs` 一键托管，内置 3D 棱镜卡片互动演示、双端下载校验与完整 SEO 元数据）。
+
+---
+
+<a id="download"></a>
+
+## 下载发行版 / Download
 
 ### Version 1.5.0 · build 84
 
-| Platform | Download |
+| 平台 | 下载地址 |
 | :--- | :--- |
 | **Windows x64** | [Installer · r84](https://github.com/17hwliao/Zenix/releases/download/v1.5.0/Zenix-Setup-1.5.0-x64.exe) |
 | **Android** | [APK (release signed) · r84](https://github.com/17hwliao/Zenix/releases/download/v1.5.0/Zenix-Android-1.5.0-r84.apk) |
-| **Checksums** | [SHA256SUMS · r84](https://github.com/17hwliao/Zenix/releases/download/v1.5.0/SHA256SUMS-r84.txt) |
+| **校验文件** | [SHA256SUMS · r84](https://github.com/17hwliao/Zenix/releases/download/v1.5.0/SHA256SUMS-r84.txt) |
 
-**v1.5.0 (r84)** is the clean open-source compliance & UI redesign milestone:
-- **Zero Bundled Sources**: Removes all third-party source presets, commercial platform catalog scrapers, and direct stream fallbacks; ships under **Apache-2.0** with [DISCLAIMER.md](DISCLAIMER.md).
-- **Dynamic Island Canvas (PC & Android)**: Full-bleed custom image/video wallpaper with auto-adaptive tinting, expandable Dynamic Island hub, and onboarding tour.
-- **Pure Lyrics & Auto-Sync Rhythm Game**: 10 pure-lyrics visual effects, borderless mobile side rail, real-time audio beat/chorus sync with pre-cache overlay, 3K/4K/6K difficulty levels, and 50% score auto-saved home medals.
-- **Refined Mobile & Desktop Experience**: Collapsible Zenbot sidebars, single-window floating lyric white-lock, Bluetooth disconnect auto-pause, and offline local text/CSV/M3U playlist import.
+**v1.5.0 (r84)** 及最新双端升级要点：
+- **零内置音源与 Apache-2.0 开源合规**：彻底移除全部商业平台预设与抓取回退，附带双语 [DISCLAIMER.md](DISCLAIMER.md) 与自动化全仓合规扫描。
+- **全向 360° 3D 棱镜音乐卡片**：基于单位四元数 Trackball 旋转、帧率无关阻尼惯性与动态投影边界约束，保留原卡片尺寸并支持工坊正反面联动导出。
+- **双端字体系统与移动端顺滑触控**：默认跟随系统/手机字体，内置 5 款 SIL OFL 1.1 免费商用字体与自定义本地字体导入；修复移动端歌词字号滑块直接手指拖拽与多指隔离。
+- **灵动岛画布、纯净歌词音游与跨端协同**：全屏图片/视频壁纸裁剪取色、10 套纯净歌词视效、3K/4K/6K 自动节拍音游、K 歌练唱、播放快捷面板（A-B 循环/倍速/定时）、桌面托盘浮窗、Android 媒体栏与快捷磁贴、局域网配对同步与无缝播放接力。
 
-Windows x64 and Android are the current distribution targets. The Windows installer is **not Authenticode-signed**; SmartScreen may show an unknown-publisher warning. The iOS project remains in the repository, with distribution paused. Linux and macOS packages are not currently provided.
+> Windows x64 与 Android 为当前正式分发目标。Windows 安装包未购买商业 Authenticode 代码签名，SmartScreen 可能弹出未知发布者提示，可通过上方 `SHA256SUMS` 核验或本地自编译。仓库保留 iOS 工程（暂未分发），暂不提供 Linux/macOS 安装包。
 
-## Features
+---
 
-| Area | Available functionality |
+<a id="highlights"></a>
+
+## 核心亮点
+
+| 使用场景 | 提供的能力与设计 |
 | :--- | :--- |
-| **Music space** | Sticker counts follow the current search or playlist. Browse by dragging, focus a sticker, play or expand through separate controls, and switch to orbit or list layouts. |
-| **Personal profile** | Edit your profile card; open likes, favorites, history, playlists, the local library, and settings through surrounding cards; customize backgrounds and covers. |
-| **Custom sources** | Import Zenix source packages, folders, compatible `.js` scripts, or HTTP/HTTPS URLs. Preview, enable, reorder, update, and remove sources. |
-| **Search and fallback** | A glass search bar appears near the top edge. Mobile results retain the sticker space and focus animation. Playback prefers recently successful sources, then follows the manual order and quality preferences. |
-| **Local music** | Import audio files or folders, read metadata, duration, and artwork, and import or export M3U playlists. |
-| **Playback and cache** | Queues, previous/next, shuffle, repeat, seeking, volume, and system media keys. Complete cached audio is preferred locally; local tracks work offline. |
-| **Collections** | Likes, favorites, deduplicated recent history, and custom playlists stay on the device. Removing a queue entry is separate from deleting a library item. |
-| **Music roaming** | Continuous recommendations based on local listening habits, cross-source fingerprint deduplication, replenished candidates, and failure skipping. The recommendation algorithm does not use an external recommendation API. |
-| **Lyrics** | Embedded or same-name local lyrics, optional online lyrics from source/catalog adapters, timeline browsing, seeking, and automatic return to the current line. |
-| **Desktop lyrics** | A separate transparent five-line window, with two lines before and after the current line, horizontal or vertical layout, adjustable fonts and colors, dragging, and locking. Floating lyric text does not seek playback. |
-| **Appearance and sound** | Image or video backgrounds, Lottie startup animation, and three interaction-sound categories with five choices each; sounds can be adjusted or disabled. |
+| **全向 3D 棱镜音乐卡片** | 基于单位四元数 Trackball 的 360° 自由立体旋转、SLERP 插值、阻尼惯性与动态投影防越界，配金属边厚、立体视差、背面全息光泽与工坊正反面同步导出。 |
+| **双端字体与触控体验** | 默认自动跟随 Windows / 手机系统原生字体，内置 5 款合规 SIL OFL 1.1 字体与实时预览、自定义本地字体导入；移动端歌词字号滑块支持直接手指拖拽与多指 `pointerId` 隔离。 |
+| **自由贴纸与灵动岛空间** | 贴纸拼贴、环绕轨道与极简列表三种音乐空间视图；全屏图片/视频壁纸裁剪与自适应取色，桌面与移动端统一配备可扩展灵动岛控制中心。 |
+| **歌词、桌面悬浮词与音游** | 支持内嵌及 `.lrc/.vtt/.ttml/.qrc/.yrc/.krc` 歌词、10 套纯净歌词视效、五句景深透明桌面悬浮词（锁屏防误触/单窗白锁）、Android 快捷磁贴与 3K/4K/6K 自动节拍音游。 |
+| **播放快捷面板与系统集成** | 内建 A-B 循环（切歌自动重置）、倍速播放、定时关闭、桌面托盘迷你浮窗、Android 通知栏收藏/悬浮词真实回执指令与蓝牙断开自动暂停。 |
+| **跨端局域网协同与完整备份** | 支持 PC/Android 局域网配对、选择性同步（发送前按勾选裁剪隐私字段）、跨端播放接力，以及保留分时听歌统计与撤销快照的本地备份恢复（无云端账号依赖）。 |
+| **本地音频库与插件宿主** | 原生播放 MP3/FLAC/M4A/WAV/OGG/Opus/AAC，管理喜欢/收藏/历史/M3U/`.zenixlist` 歌单，本地智能漫游不调用外部推荐 API，可按需导入用户自备合规自定义源脚本。 |
 
-Additional tools include `.zenixlist` playlists, LAN playlist transfer, listening statistics and memory cards, a sleep timer, and desktop widgets. See [music tools](docs/music-tools.md). Mobile gestures, quick saving, cache state, and source management are covered in the [mobile playback guide](docs/mobile-playback-and-gestures.md); page and sticker transition work is recorded in the [performance notes](docs/review-mobile-performance.md).
+更多专项文档见：[音乐工具指南](docs/music-tools.md) · [移动端播放与手势](docs/mobile-playback-and-gestures.md) · [本地智能漫游](docs/music-roaming.md) · [自定义源协议](docs/zenix-source-protocol.md) · [自动更新与签名](docs/automatic-updates.md)。
 
-Zenix currently has no account or login system.
+---
 
-## First listen
+<a id="start"></a>
 
-1. Choose an image or video background at startup, or skip it and change it later.
-2. Edit the central profile card or open player settings through the surrounding cards.
-3. Import and enable your own source under **Player settings → Music sources**, or import local audio for offline listening.
-4. Move to the top-edge search area, enter a query, and press Enter or the search button. Click a sticker to focus it; use its play button to start the track.
-5. Open likes, favorites, history, or a playlist to browse that collection in the music space. Entering the space directly shows recent listening history.
-6. Start **Music roaming** to keep discovering tracks. With no history, listen to a song first. Pausing retains the roaming session; playing an ordinary track exits it. [Roaming behavior](docs/music-roaming.md)
+## 快速上手与本地开发
 
-The application interface currently uses Chinese labels. The English names above describe their corresponding controls; detailed guides retain the original interface wording.
-
-### Sources and audio quality
-
-Zenix supports its own source protocol and compatible custom `.js` scripts. Import a file, source folder, or HTTP/HTTPS URL, then choose platforms, quality, source order, and update settings.
-
-Playback tries the configured sources and available quality options in sequence, reporting an error if all attempts fail. Updating a script preserves its position. Search, playback, and lyric availability depend on the installed source; finding a song does not guarantee a playable URL.
-
-**Zenix does not bundle, recommend, or distribute source scripts, commercial platform APIs, songs, or developer configurations.** All playback uses your local audio library or custom source plugins independently supplied by you. See [DISCLAIMER.md](DISCLAIMER.md) and [distribution configuration](docs/distribution-config.md).
-
-### Local files, lyrics, and playlists
-
-- Audio formats include MP3, FLAC, M4A, WAV, OGG, Opus, and AAC; playback also depends on the environment's codecs.
-- Lyrics can come from embedded metadata or same-name `.lrc`, `.vtt`, `.ttml`, `.qrc`, `.yrc`, and `.krc` files. Timeline and content support follows the current parser implementation.
-- Online sources and catalog adapters may supply artwork and lyrics. Missing lyrics produce an empty state.
-- Likes, favorites, history, and playlists are local. Queue removal affects the queue; library deletion uses the song-management view. Local M3U playlists can be imported and exported.
-
-### Space and window controls
-
-Browse stickers with the mouse, focus a card, or explicitly expand the player. In the main player, lyrics support browsing and seeking, then return to the current line after inactivity. The playback bar includes seeking, likes, favorites, and playlist actions.
-
-The transparent desktop lyric window supports five lines, horizontal or vertical layout, fonts, colors, preview, a top drag area, and a bottom-right resize handle. Controls collapse when the pointer leaves; locking reduces interference with other applications. The home button recalls the main window. Hover buffers and delayed hiding keep controls available during dragging. The window maintains its topmost order without taking keyboard focus from other apps.
-
-Drag the profile's surrounding cards to rotate them, and use the wheel to scroll the page. The center card supports editing and moving between layers. The upper-right window control or F11 toggles native desktop fullscreen; Esc also exits when no profile panel is open.
-
-### Data, backup, and cache
-
-Settings and the library live in the local application user-data directory. Local songs are primarily file indexes; collections retain track metadata. Audio caching is automatic, without a dedicated manual song-download feature. Clearing the cache does not remove library entries or imported source audio files.
-
-The default cache budget is **1 GiB**, with 512 MiB, 1 GiB, 2 GiB, and 5 GiB options. Older, less recently used entries are evicted when needed; entries unvisited for 30 days may be cleaned. The cache is not a permanent music backup.
-
-Profile details and some appearance preferences use Local Storage. **Data backup** can export selected playlists, collections, profile fields, and supported settings, with a restore preview and undo snapshot. It excludes audio, source credentials, and system permissions. Cloud sync is not available. See [storage and distribution notes](docs/distribution-config.md).
-
-### Updates and earlier versions
-
-Windows and Android verify signed update metadata and package integrity before installation. Internal build numbers distinguish revisions of the same public version. Hiding update reminders does not disable checking or downloading. Android uses installer locations tied to the build and digest; Windows uses the system network/proxy path and shows the installer. [Update and signing guide](docs/automatic-updates.md)
-
-Both platforms can export installed sources as `.zenixsources` packages and import shared files or HTTPS links after confirmation. Private source packages are not bundled. [Source sharing](docs/source-sharing.md) · [Android](docs/android.md) · [iOS](docs/ios.md)
-
-The [original README archive](docs/archive/readme-before-english.zh-CN.md) retains first-release downloads, earlier Android revisions, update incident limits, and their evidence. Some old test-download links were removed in the recorded cleanup; affected clients should refresh metadata before downloading. Older test builds may need one manual same-signature installation. Those limits do not imply that an unverified upgrade path has been repaired. See the [first stable release](docs/releases/v1.0.0.md), [mobile revisions](docs/releases/v1.0.1-mobile-fixes.md), and [baseline review](docs/review-first-stable.md).
-
-## Development
-
-Requires Windows, Node.js 22.12 or later, and npm:
+开发环境需要 **Windows、Node.js 22.12+ 与 npm**（Android 打包另需 JDK 与 Android SDK）。
 
 ```powershell
+git clone https://github.com/17hwliao/Zenix.git
+cd Zenix
 npm ci
 npm run build
 npm start
 ```
 
-For development:
+常用开发、打包与验证命令：
 
 ```powershell
+# 启动 Vite + Electron 联合开发
 npm run dev
-```
 
-Development runs Vite and Electron together. The local production preview uses the result of `npm run build`.
-
-### Windows packages
-
-```powershell
+# 构建 Windows x64 安装包（输出至 release/，不自动发布）
 npm run package:win
+
+# 构建并同步 Android Capacitor 工程
+npm run android:build
+
+# 运行 TypeScript、全仓合规与自动化测试
+npx tsc --noEmit
+npm test
 ```
 
-Output goes to `release/`. The electron-builder NSIS installer targets Windows x64; this command disables automatic publication. `npm run package:dir` produces an unpacked app directory. The allowlist in `electron-builder.yml` excludes user data. Application licenses and notices go under `resources/`; Electron and Chromium notices remain at the installation root.
+---
 
-To create a local desktop shortcut:
+<a id="boundaries"></a>
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\Create-DesktopShortcut.ps1
-```
+## 工程边界与可核验保证
 
-### Architecture and guides
+| 环节 | 可核对的证据 | 异常与安全兜底 |
+| :--- | :--- | :--- |
+| **零内置商业音源** | `scripts/Test-ComplianceClean.cjs` 扫描全仓 1000+ 文本文件，`lxPresets.ts` 恒为空数组 | 仅播放本地音频与用户显式确认导入的合规自定义脚本，拒绝商业抓取 |
+| **凭据与同步隐私隔离** | Windows 系统加密保护 + Android 私有存储原子迁移，选择性同步在发送前按勾选裁剪 payload | 解密失败保留原文件并停止写入，撤销配对立即中止并清理未完成上传缓存 |
+| **发行签名与升级契约** | 固定 Android 正式证书身份与递增构建号，发布清单核验 SHA-256、包名与签名 | 覆盖安装保留本地歌单、喜欢、统计与设置，不以卸载清空代替正常升级 |
+| **缓存与本地数据边界** | 默认 1 GiB 音频缓存（支持 512 MiB – 5 GiB），LRU 自动淘汰，数据备份支持撤销快照 | 清空缓存不删本地曲库索引；备份排除音频文件、源凭据与系统权限 |
+| **发版防密钥泄漏打包** | 提供 `tools/release_guard.py` 扫描 `sk-*` / `ghp_*` / 私钥块并输出双层 `SHA256SUMS.txt` | 检测到疑似凭据或重复版本收据时中止打包 |
 
-React, TypeScript, and Vite provide the interface; Electron provides the desktop host. The main process owns files, the library, windows, source requests, and audio caching, exposed through preload APIs. Source scripts run in a separate host, and the application proxies playback requests.
+---
+
+## 项目结构与技术文档
+
+React 19、TypeScript 与 Vite 构建跨端界面，Electron 承载 Windows 桌面宿主，Capacitor + 原生 Java 服务承载 Android 后台播放、悬浮歌词与通知栏交互。
 
 ```text
-src/              Interface, player state, lyrics, and interactions
-electron/         Desktop main process, preload, library, and sources
-electron/runtime/ Source host, networking, media proxy, and cache
-assets/           Icons, animation resources, and synthesized sounds
-scripts/          Local launch helpers and profiling tools
-docs/             Protocols, configuration, and engineering notes
-licenses/         Original third-party licenses and notices
+src/              跨端界面、播放状态、3D 棱镜卡片、歌词、主题与移动端视图
+electron/         桌面主进程、preload、曲库、托盘浮窗、协作与媒体代理
+android/          Capacitor Android 工程、原生播放/悬浮词/磁贴与统计备份服务
+public/           内置 SIL OFL 1.1 字体、Zenbot 渲染器与音频 Worklet
+docs/             协议设计、发布记录、展示官网（docs/index.html）与视觉资产
+scripts/          自动化测试、合规扫描、签名校验与双端构建脚本
+tools/            防密钥泄漏与可复现 SHA-256 发版守卫（release_guard.py）
+licenses/         第三方开源与字体原始许可文本
 ```
 
-The runtime also uses Framer Motion, lottie-web, Paper Shaders, Lucide, music-metadata, HTMLAudioElement, and the Media Session API. IPC, Fetch, Range requests, JSON, Local Storage, and disk caching connect the layers. Exact dependency versions are recorded in the lockfile and [technical-stack guide](docs/technical-stack.md).
-
-| Read more | Guide |
+| 主题 | 文档入口 |
 | :--- | :--- |
-| Custom source design | [Integration design](docs/custom-source-design.md) · [Zenix source protocol](docs/zenix-source-protocol.md) |
-| Discovery and deduplication | [Local music roaming](docs/music-roaming.md) |
-| UI, performance, and memory | [Technical stack](docs/technical-stack.md) · [Performance architecture](docs/performance-architecture.md) · [Regression and memory record](docs/regression-memory-2026-10-03.md) |
-| Packaging and import | [Distribution configuration](docs/distribution-config.md) · [Source sharing](docs/source-sharing.md) |
-| Attribution | [Third-party notices](THIRD_PARTY_NOTICES.md) · [Original licenses](licenses/) |
+| 自定义源协议与集成 | [集成设计](docs/custom-source-design.md) · [Zenix 源协议](docs/zenix-source-protocol.md) · [源包分享](docs/source-sharing.md) |
+| 架构、性能与测试 | [技术栈说明](docs/technical-stack.md) · [性能架构](docs/performance-architecture.md) · [安全修复记录](docs/security-repair.md) |
+| 平台与发行说明 | [分发与存储配置](docs/distribution-config.md) · [Android 指南](docs/android.md) · [iOS 说明](docs/ios.md) · [历史归档](docs/archive/readme-before-english.zh-CN.md) |
+| 致谢与第三方许可 | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) · [licenses/](licenses/) |
 
-Only user-installed, enabled sources participate in search and playback. Repository import entry points do not embed the external scripts themselves. Supporting guides are currently primarily in Chinese.
+---
 
-## Credits
+<a id="faq"></a>
 
-Zenix uses third-party frameworks and components and was developed with AI assistance. Thanks to the authors and maintainers whose work supports its interface, source compatibility, animation, and audio handling. Detailed provenance and license texts remain in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+## 常见问题（FAQ）
 
-### Design and implementation references
+**Zenix 为什么不内置在线音乐源，打开后如何开始听歌？**
 
-| Project | Reference scope |
-| :--- | :--- |
-| [Folia Major](https://github.com/chthollyphile/folia-major) | Window layout, glass controls, sticker presentation, focus and playback interactions, and motion. |
-| [LX Music Desktop](https://github.com/lyswhut/lx-music-desktop) | Custom-source protocols, script interfaces, and catalog adapter code and implementation ideas. |
+为了严格遵守开源合规与版权边界，Zenix 默认零内置、零推荐任何第三方商业音乐源脚本（详见 [DISCLAIMER.md](DISCLAIMER.md)）。你可以直接导入本地音频文件或文件夹（支持 MP3/FLAC/M4A/WAV/OGG/Opus/AAC）离线播放，或在 **播放器设置 → 音乐源** 中导入自行准备的合规自定义源脚本。
 
-The profile page also integrates card-layout references supplied by the project owner.
+**Zenix 支持哪些平台，Windows 和 Android 数据可以互通吗？**
 
-### Runtime components
+当前正式发布目标为 **Windows x64** 与 **Android**（无云端账号体系）。双端可通过同一局域网配对实现选择性数据同步、壁纸同步与跨端播放接力，也支持导出/恢复包含歌单、收藏、配置与分时听歌统计的本地备份文件。
 
-| Project | Role | License |
-| :--- | :--- | :--- |
-| [Electron](https://github.com/electron/electron) | Desktop windows, processes, IPC, and system APIs. | MIT, with independent notices for bundled components. |
-| [React](https://github.com/react/react) | React / React DOM rendering and components. | MIT |
-| [Motion](https://github.com/motiondivision/motion) | Page and control animation through Framer Motion. | MIT |
-| [lottie-web](https://github.com/airbnb/lottie-web) | Startup animation playback. | MIT |
-| [Lucide](https://github.com/lucide-icons/lucide) | Window, playback, lyric, and management icons. | ISC |
-| [music-metadata](https://github.com/Borewit/music-metadata) | Audio metadata, embedded artwork, and lyrics. | MIT |
+**如何在 PC 和手机上切换字体，3D 棱镜卡片支持哪些交互？**
 
-Development and build tools include [Vite](https://github.com/vitejs/vite), [vite-plugin-react](https://github.com/vitejs/vite-plugin-react), [TypeScript](https://github.com/microsoft/TypeScript), [DefinitelyTyped](https://github.com/DefinitelyTyped/DefinitelyTyped), [concurrently](https://github.com/open-cli-tools/concurrently), [cross-env](https://github.com/kentcdodds/cross-env), and [wait-on](https://github.com/jeffbski/wait-on). Development dependencies are recorded separately from shipped runtime components.
+应用默认自动跟随 Windows 与手机系统原生字体风格，并可在外观设置中实时预览切换 5 款内置 SIL OFL 1.1 免费商用字体或导入本地自定义字体。首页与工坊中的 3D 棱镜卡片支持在卡片边界内全向 360° 拖拽旋转、惯性回弹、点击翻转与正反面导出。
 
-### Sources, services, and assets
+**Android 悬浮歌词、通知栏控制和覆盖升级需要注意什么？**
 
-External source scripts remain the work of their respective authors, with their own licenses and service terms. Zenix does not include, recommend, or host any third-party source scripts or commercial platform catalog scrapers. See [DISCLAIMER.md](DISCLAIMER.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+开启悬浮歌词需授予系统悬浮窗权限，并支持通过系统下拉快捷磁贴或媒体通知栏一键切换。从正式版（v1.0.0 及以后）覆盖安装新正式版时会自动验证签名与 SHA-256，保留全部本地歌单、喜欢记录与配置，无需卸载旧版。
 
-Startup uses Lottie animation data. The icon was drawn with [Pillow](https://github.com/python-pillow/Pillow); interaction sounds were synthesized with Python's standard library. User photos, videos, songs, and covers remain the property of their providers or rights holders.
+**Windows 安装包出现 SmartScreen 提示安全吗，如何核验文件完整性？**
 
-## Contributing and verification
+由于 Windows 安装包未购买商业 Authenticode 签名证书，SmartScreen 可能显示未知发布者警告。你可以从 [GitHub Releases](https://github.com/17hwliao/Zenix/releases/latest) 获取对应版本的 `SHA256SUMS` 文件核对哈希，或克隆源码执行 `npm ci && npm run package:win` 自行构建。
 
-`npm test` covers playback, stickers, lyrics, cache, network permissions, encrypted migration, and player-bar interactions. It requires Node.js, Electron, and JDK. Windows checks include system encryption and isolated full-page Electron tests without reading personal configuration. Push, PR, and release workflows include test gates. See the [security and regression record](docs/security-repair.md) for results and environment limits.
+---
 
-New compatible scripts allow HTTPS by default. HTTP and public-domain restrictions can be configured per source. Windows source configuration and Android private state use system encryption with atomic migration; decryption failures retain the original file and stop writes. Runtime script content is outside this at-rest protection, and encrypted files cannot simply be copied between devices for recovery.
+<a id="english"></a>
 
-Bug reports should include the app and OS versions, reproduction steps, and observed behavior. For source problems, include the script version and failure stage. Remove credentials, contact information, and personal paths from shared logs or screenshots. Contributions should explain their scope and verification, retain applicable upstream notices, identify new third-party material, and follow the project's license for original code.
+## English Overview
 
-## Content and services
+**Zenix Music Player** is an open-source (**Apache-2.0**), local-first music space and extensible plugin host for **Windows x64** and **Android**, built with Electron, React, TypeScript, Vite, and Capacitor.
 
-Zenix provides local playback and an open plugin-host architecture, without an account system or built-in commercial platform integrations. External services and media are completely independent of the project. Use only content you are authorized to access and comply with applicable laws and copyright terms. See [DISCLAIMER.md](DISCLAIMER.md).
+- **Zero Bundled Sources**: Neither this repository nor official installers bundle, recommend, or host third-party commercial music source scripts or copyrighted assets (see [DISCLAIMER.md](DISCLAIMER.md)).
+- **3D Prism Music Cards & Dynamic Island Canvas**: Full 360-degree quaternion trackball rotation with strict card-box projection bounds, custom image/video wallpaper framing, and adaptive tinting across desktop and mobile.
+- **Dual-Platform Typography & Touch Polish**: System-default font adaptation with 5 bundled SIL OFL 1.1 fonts, live preview, custom font import, and multi-touch-isolated mobile lyric sliders.
+- **Lyrics, Rhythm Game, Karaoke & System Controls**: Embedded and external multi-format lyrics, transparent five-line desktop lyrics, 3K/4K/6K auto-sync rhythm game, karaoke practice, A-B loop quick panel, desktop tray popover, and Android Quick Settings tile & media shade controls.
+- **Local-First LAN Sync & Full Backup**: Account-free LAN pairing, pre-filtered selective sync, cross-device playback handoff, and backup/restore preserving hourly listening stats.
+
+Download signed releases at [GitHub Releases](https://github.com/17hwliao/Zenix/releases/latest) or build locally with `npm ci && npm run build && npm start`.
+
+---
+
+## Credits & Attribution
+
+Zenix builds on open-source frameworks and references including [Electron](https://github.com/electron/electron), [React](https://github.com/react/react), [Motion](https://github.com/motiondivision/motion), [lottie-web](https://github.com/airbnb/lottie-web), [Lucide](https://github.com/lucide-icons/lucide), [music-metadata](https://github.com/Borewit/music-metadata), [Capacitor](https://github.com/ionic-team/capacitor), design/layout references from [Folia Major](https://github.com/chthollyphile/folia-major), and plugin protocol references from [LX Music Desktop](https://github.com/lyswhut/lx-music-desktop). Full third-party and bundled font attributions are maintained in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [licenses/](licenses/).
 
 ## License
 
 Copyright (C) 2026 17hwliao.
 
-**Original Zenix code that the developer is entitled to license uses the Apache License 2.0 (`Apache-2.0`).** See [LICENSE](LICENSE) for complete terms.
-
-Third-party components, references, and assets retain their own copyrights and licenses. Their scope is recorded in [Credits](#credits), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and [licenses/](licenses/).
+Original Zenix code that the developer is entitled to license is released under the **Apache License 2.0 (`Apache-2.0`)**. See [LICENSE](LICENSE) for complete terms.

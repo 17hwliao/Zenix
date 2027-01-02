@@ -1,0 +1,779 @@
+/* Zenix Official Showcase — Abstract Manga / Dynamic Zine Styling
+ * Zero glassmorphism, zero neon glow, zero transition: all.
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-height: 100svh;
+  font: 15px/1.6 var(--pf-font);
+  color: var(--pf-text);
+  background:
+    radial-gradient(var(--pf-dot) 1.1px, transparent 1.5px) 0 0 / 10px 10px,
+    var(--pf-ground);
+  overflow-x: clip;
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  background: var(--pf-surface);
+  opacity: 0.48;
+  clip-path: polygon(0 68%, 62% 14%, 48% 39%, 100% 20%, 100% 48%, 28% 94%, 45% 64%, 0 98%);
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+pre {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+a {
+  color: inherit;
+}
+
+.skip-link {
+  position: fixed;
+  top: -120px;
+  left: 16px;
+  z-index: 250;
+  padding: 10px 16px;
+  background: var(--pf-border);
+  color: var(--pf-surface);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.skip-link:focus-visible {
+  top: 12px;
+}
+
+.site-shell {
+  width: min(1140px, 100%);
+  margin: 0 auto;
+  padding: 18px var(--pf-page-pad) 48px;
+}
+
+/* Header & Primary Navigation */
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 3px solid var(--pf-border);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-right: auto;
+  text-decoration: none;
+  min-height: 44px;
+}
+
+.brand-mark {
+  width: 40px;
+  height: 40px;
+  display: block;
+  flex: none;
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.brand-name {
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+}
+
+.brand-sub {
+  font-size: 12px;
+  color: var(--pf-muted);
+  font-family: var(--pf-mono);
+}
+
+.primary-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.topbar-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Five Semantic Button Variants (primary, secondary, ghost, danger, icon) */
+.pf-button,
+.pf-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 9px 18px;
+  border: 0;
+  background: transparent;
+  color: var(--pf-text);
+  font: 700 14px/1.3 var(--pf-font);
+  text-decoration: none;
+  cursor: pointer;
+  position: relative;
+  isolation: isolate;
+  overflow-wrap: anywhere;
+  transition: transform var(--pf-duration-feedback) ease;
+}
+
+.pf-button::before,
+.pf-button::after,
+.pf-icon-button::before,
+.pf-icon-button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--pf-border);
+  clip-path: var(--btn-shape, polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%));
+}
+
+.pf-button::after,
+.pf-icon-button::after {
+  inset: 2px;
+  background: var(--btn-fill, var(--pf-surface));
+}
+
+.pf-button--primary {
+  --btn-fill: var(--pf-primary);
+  --btn-shape: polygon(7px 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%);
+  color: var(--pf-on-primary);
+  padding-inline: 22px 26px;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.pf-button--secondary {
+  --btn-fill: var(--pf-raised);
+  color: var(--pf-text);
+}
+
+.pf-button--ghost {
+  --btn-fill: transparent;
+}
+
+.pf-button--ghost:not([aria-current="page"]):not([aria-pressed="true"])::before,
+.pf-button--ghost:not([aria-current="page"]):not([aria-pressed="true"])::after {
+  background: transparent;
+}
+
+.pf-button--ghost:hover:not(:disabled):not([aria-disabled="true"])::before {
+  background: var(--pf-border);
+}
+
+.pf-button--ghost:hover:not(:disabled):not([aria-disabled="true"])::after {
+  background: var(--pf-active);
+}
+
+.pf-button--danger {
+  --btn-fill: var(--pf-negative);
+  color: #ffffff;
+}
+
+.pf-icon-button {
+  padding: 8px;
+  width: 44px;
+  height: 44px;
+  --btn-fill: var(--pf-raised);
+}
+
+.pf-icon-button svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pf-button[aria-current="page"],
+.pf-button[aria-pressed="true"] {
+  --btn-fill: var(--pf-border);
+  color: var(--pf-surface);
+}
+
+.pf-button:hover:not(:disabled):not([aria-disabled="true"]),
+.pf-icon-button:hover:not(:disabled):not([aria-disabled="true"]) {
+  transform: translateY(-2px);
+  filter: drop-shadow(2px 3px 0 var(--pf-border));
+}
+
+.pf-button:active:not(:disabled):not([aria-disabled="true"]),
+.pf-icon-button:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: translate(2px, 2px);
+  filter: none;
+}
+
+.pf-button:disabled,
+.pf-button[aria-disabled="true"],
+.pf-icon-button:disabled,
+.pf-icon-button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+  filter: none;
+}
+
+.pf-button[aria-busy="true"] {
+  cursor: progress;
+}
+
+#sound-toggle[aria-pressed="true"] .sound-off,
+#sound-toggle[aria-pressed="false"] .sound-on {
+  display: none;
+}
+
+/* Folded Manga Zine Safe-Box Containers */
+[data-pf-fold] {
+  position: relative;
+  isolation: isolate;
+}
+
+.pf-fold {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.pf-fold path {
+  fill: var(--pf-border);
+}
+
+.pf-fold path + path {
+  fill: var(--fill, var(--pf-surface));
+  stroke: var(--pf-border);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+
+[data-pf-fold="panel"] {
+  padding: var(--pf-panel-pad);
+}
+
+[data-pf-fold="ribbon"] {
+  display: inline-block;
+  padding: 10px 22px;
+  --fill: var(--pf-border);
+  color: var(--pf-surface);
+}
+
+[data-pf-fold="bubble-left"] {
+  padding: 18px 22px 18px 40px;
+}
+
+[data-pf-fold="bubble-right"] {
+  padding: 18px 40px 18px 22px;
+  --fill: var(--pf-accent-soft);
+}
+
+/* Scene Bar & Status Region */
+.scene-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.scene-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.scene-label {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--pf-muted);
+}
+
+.status-banner {
+  min-height: 24px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--pf-primary);
+}
+
+/* Main View Container */
+main {
+  margin-top: 20px;
+  scroll-margin-top: 84px;
+}
+
+.view-section {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  scroll-margin-top: 84px;
+}
+
+/* Hero Bento Layout */
+.hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 22px;
+  align-items: stretch;
+}
+
+.hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.eyebrow-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  padding: 4px 12px;
+  background: var(--pf-active);
+  border: 2px solid var(--pf-border);
+  font-family: var(--pf-mono);
+  font-size: 12px;
+  font-weight: 800;
+  transform: rotate(-1.5deg);
+}
+
+.hero-title {
+  font-size: clamp(26px, 4vw, 42px);
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  font-weight: 900;
+}
+
+.hero-lead {
+  font-size: 16px;
+  color: var(--pf-muted);
+  max-width: 60ch;
+}
+
+.cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.stats-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 2px dashed var(--pf-rule);
+}
+
+.stat-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stat-val {
+  font-size: 24px;
+  font-weight: 900;
+  line-height: 1.1;
+  color: var(--pf-primary);
+}
+
+.stat-key {
+  font-size: 12px;
+  color: var(--pf-muted);
+}
+
+.hero-visual {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cover-frame {
+  border: 2.5px solid var(--pf-border);
+  background: var(--pf-raised);
+  box-shadow: var(--pf-shadow);
+  overflow: hidden;
+}
+
+.cover-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2 / 1;
+  object-fit: cover;
+}
+
+.cover-caption {
+  padding: 10px 14px;
+  border-top: 2px solid var(--pf-border);
+  font-size: 13px;
+  color: var(--pf-muted);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Bento Cards & Grids */
+.bento-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.bento-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bento-card h3 {
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.bento-card p {
+  color: var(--pf-muted);
+  font-size: 14px;
+}
+
+.card-tag {
+  width: fit-content;
+  font-family: var(--pf-mono);
+  font-size: 12px;
+  font-weight: 800;
+  padding: 2px 8px;
+  background: var(--pf-accent-soft);
+  border: 1.5px solid var(--pf-border);
+}
+
+/* Interactive 3D Prism Card Playground (Features View) */
+.prism-lab {
+  display: grid;
+  grid-template-columns: minmax(0, 290px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: center;
+}
+
+.prism-stage {
+  width: min(260px, 100%);
+  aspect-ratio: 260 / 350;
+  margin: 0 auto;
+  perspective: 960px;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  position: relative;
+}
+
+.prism-stage:active {
+  cursor: grabbing;
+}
+
+.prism-rotor {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.prism-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  border: 3px solid var(--pf-border);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: linear-gradient(145deg, var(--pf-surface) 0%, var(--pf-active) 100%);
+  box-shadow: inset 0 0 0 2px rgb(255 255 255 / 24%);
+}
+
+.prism-face--back {
+  transform: rotateY(180deg);
+  background: linear-gradient(145deg, var(--pf-border) 0%, #1c4a3e 100%);
+  color: #f4faf7;
+}
+
+.prism-face__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--pf-mono);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.prism-face__disc {
+  width: 104px;
+  height: 104px;
+  margin: 12px auto;
+  border-radius: 50%;
+  border: 3px solid currentColor;
+  background: repeating-radial-gradient(circle at center, transparent 0 8px, rgb(24 116 90 / 18%) 8px 10px);
+  display: grid;
+  place-items: center;
+  font-family: var(--pf-mono);
+  font-size: 14px;
+  font-weight: 900;
+}
+
+.prism-face__meta h3 {
+  font-size: 20px;
+  font-weight: 900;
+}
+
+.prism-face__meta p {
+  font-size: 13px;
+  opacity: 0.86;
+}
+
+.prism-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+/* Downloads & Verification Table */
+.table-wrap {
+  overflow-x: auto;
+  border: 2px solid var(--pf-border);
+  background: var(--pf-surface);
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 520px;
+}
+
+.data-table th,
+.data-table td {
+  padding: 12px 14px;
+  text-align: left;
+  border-bottom: 1.5px solid var(--pf-rule);
+}
+
+.data-table th {
+  background: var(--pf-active);
+  font-weight: 900;
+  border-bottom: 2px solid var(--pf-border);
+}
+
+.code-block {
+  font-family: var(--pf-mono);
+  font-size: 13px;
+  padding: 14px 16px;
+  background: var(--pf-ground);
+  border: 2px solid var(--pf-border);
+  overflow-x: auto;
+  white-space: pre;
+}
+
+/* Bubble Dialogues (FAQ & Compliance) */
+.bubble-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.bubble-q {
+  max-width: min(760px, 100%);
+  align-self: flex-start;
+}
+
+.bubble-a {
+  max-width: min(760px, 100%);
+  align-self: flex-end;
+}
+
+.bubble-role {
+  display: block;
+  font-family: var(--pf-mono);
+  font-size: 12px;
+  font-weight: 800;
+  margin-bottom: 4px;
+  color: var(--pf-primary);
+}
+
+/* Dialog */
+dialog.pf-dialog {
+  width: min(92vw, 580px);
+  max-height: 85svh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 22px;
+  color: var(--pf-text);
+  background: var(--pf-surface);
+  border: 3px solid var(--pf-border);
+  box-shadow: 6px 6px 0 var(--pf-border);
+}
+
+dialog.pf-dialog::backdrop {
+  background: rgb(0 0 0 / 62%);
+}
+
+.dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid var(--pf-rule);
+}
+
+.dialog-list {
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 18px;
+}
+
+/* Footer */
+.site-footer {
+  margin-top: 36px;
+  padding-top: 18px;
+  border-top: 3px solid var(--pf-border);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--pf-muted);
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+/* Responsive Breakpoints (Desktop -> 430 / 390 / 360 / 320px) */
+@media (max-width: 900px) {
+  .hero-grid,
+  .prism-lab {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bento-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .bento-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stats-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar {
+    gap: 8px;
+  }
+
+  .primary-nav {
+    order: 3;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .primary-nav .pf-button {
+    width: 100%;
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+
+  .eyebrow-tag {
+    transform: none;
+  }
+
+  .hero-title {
+    font-size: 24px;
+  }
+
+  .pf-button {
+    padding-inline: 14px;
+  }
+
+  .pf-button--primary {
+    padding-inline: 16px 20px;
+  }
+
+  [data-pf-fold="bubble-left"] {
+    padding: 16px 16px 16px 36px;
+  }
+
+  [data-pf-fold="bubble-right"] {
+    padding: 16px 36px 16px 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .pf-button,
+  .pf-icon-button,
+  .prism-rotor {
+    transition: none !important;
+    transform: none;
+  }
+}

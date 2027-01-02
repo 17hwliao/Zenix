@@ -1,0 +1,61 @@
+name: 问题反馈（Bug Report）
+description: 反馈运行异常、边界缺陷或文档不一致（提交前请先脱敏）
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请先查阅 [使用说明与常见问题](https://github.com/17hwliao/Zenix#faq)。
+        **严禁公开 API Key、Token、Cookie、账号密码或未脱敏的个人隐私日志。**
+
+  - type: input
+    id: version
+    attributes:
+      label: 版本号 / Commit
+      placeholder: "例如：v1.5.0 或最新 main 分支 commit"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: 涉及平台与模块
+      options:
+        - Windows 桌面端（Electron）
+        - Android 移动端（Capacitor / 原生服务）
+        - 3D 卡片 / 视觉外观 / 字体与壁纸
+        - 本地音频 / 歌词 / 悬浮窗 / 音游与 K 歌
+        - 跨端配对 / 局域网同步 / 数据备份恢复
+        - 安装与自动更新 / 构建文档
+    validations:
+      required: true
+
+  - type: input
+    id: env
+    attributes:
+      label: 运行环境
+      placeholder: "例如：Windows 11 24H2 / Android 14 (MIUI / ColorOS / Pixel) · Zenix v1.5.0 (r84)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: 问题描述与最小复现步骤
+      placeholder: |
+        1. 执行操作 / 命令 ...
+        2. 预期结果 ...
+        3. 实际现象与脱敏报错信息 ...
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 隐私与安全确认（必选）
+      options:
+        - label: 我已确认提交内容及附件已脱敏，不包含任何 API Key、Token、Cookie、密码或个人敏感路径
+          required: true
+        - label: 我已确认在最新稳定版或最新 main 分支复现该问题
+          required: true

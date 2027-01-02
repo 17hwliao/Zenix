@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 文档与常见问题（FAQ）
+    url: https://github.com/17hwliao/Zenix#faq
+    about: 查看下载说明、零内置音源合规边界与常见问题排查
+  - name: 获取最新稳定版本
+    url: https://github.com/17hwliao/Zenix/releases/latest
+    about: 查看版本变更说明与 SHA-256 校验文件
