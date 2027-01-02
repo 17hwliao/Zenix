@@ -82,7 +82,7 @@ app.whenReady().then(async()=>{
   await wait('document.querySelectorAll(".zenix-local-track").length===32');
   await input('[aria-label="搜索本地曲库"]','First Light');
   await wait('document.querySelectorAll(".zenix-local-track").length===1');
-  await click('.zenix-local-track');
+  await click('.zenix-local-track-main');
   assert.equal(await js('window.navigationFixture.plays.at(-1)'),'local-0');
   await click('.zenix-library-import-actions>button:first-child');
   await wait('window.navigationFixture.calls.some(call=>call.operation==="importFolder")');

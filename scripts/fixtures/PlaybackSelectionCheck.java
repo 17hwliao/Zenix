@@ -15,8 +15,11 @@ public final class PlaybackSelectionCheck {
     private Set<String> attempted;
     private final Set<String> skippedReplacements=new HashSet<>();private String repeat="all";
     private final Decoder player=new Decoder();private final Runtime runtime=new Runtime();private Roaming roaming;
+    private static final class QueuePlayer{void publishMetadata(){}}
+    private final QueuePlayer queuePlayer=new QueuePlayer();
     private int localStarts,resolutions,persists;
     private void accountListening(){}private void flushListening(boolean count){}private void cancelResolution(){}
+    private void prepareArtwork(){}private void refreshOverlayAction(){}
     private void rememberShuffle(String id){}private void persist(){persists++;}
     private void start(JSONObject result,long token){check(!result.optString("url").isEmpty(),"local start requires a real address");localStarts++;}
     private void resolveNext(long token){check(token==generation&&wanted,"resolution owns the active selection");resolutions++;}

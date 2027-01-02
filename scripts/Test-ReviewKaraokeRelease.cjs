@@ -6,7 +6,7 @@ test('late pointer cancellation cannot cancel speech already released for recogn
     const attribute=node.attributes.properties.find(attr=>ts.isJsxAttribute(attr)&&attr.name.getText(file)==='onPointerCancel');expression=attribute.initializer.expression.getText(file);
   }ts.forEachChild(node,visit);};visit(file);assert(expression);
   const active={current:{source:'pointer',held:false}},exports={};let cancelled=0;
-  vm.runInNewContext(ts.transpileModule('exports.handler=('+expression+');',{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,active,cancel:()=>cancelled++});
+  vm.runInNewContext(ts.transpileModule('exports.handler=('+expression+');',{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,active,cancel:()=>cancelled++,setBottomDockOpen:()=>{}});
   exports.handler({});assert.equal(cancelled,0,'finger release has committed recognition; late pointercancel does not own it');
   active.current.held=true;exports.handler({});assert.equal(cancelled,1,'an interrupted active hold must still cancel');
 });

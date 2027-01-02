@@ -102,7 +102,7 @@ test('real React mobile UI: queue management, poster search and animated focus/e
   const folder=await temporary(t);const {createServer}=await import('vite'),httpServer=require('node:http').createServer();
   // Acceptance drives one fixed page. Development reloads (including dependency
   // rediscovery or unrelated generated HTML) must not reset its fixture data.
-  const server=await createServer({cacheDir:path.join(folder,'vite-cache'),optimizeDeps:{entries:['scripts/fixtures/mobile-playback-ui.html']},plugins:[{name:'mobile-native-fixture',enforce:'pre',resolveId(source,importer){if(importer?.includes('/src/mobile/')&&source==='./native')return path.resolve(__dirname,'fixtures/MobileNative.ts');if(source.endsWith('/ZenixIntro'))return path.resolve(__dirname,'fixtures/MobileIntro.tsx');}}],server:{middlewareMode:true,hmr:false},logLevel:'error'});
+  const server=await createServer({cacheDir:path.join(folder,'vite-cache'),optimizeDeps:{entries:['scripts/fixtures/mobile-playback-ui.html']},plugins:[{name:'mobile-native-fixture',enforce:'pre',resolveId(source,importer){if((importer?.includes('/src/mobile/')&&source==='./native')||source.endsWith('/mobile/native'))return path.resolve(__dirname,'fixtures/MobileNative.ts');if(source.endsWith('/ZenixIntro'))return path.resolve(__dirname,'fixtures/MobileIntro.tsx');}}],server:{middlewareMode:true,hmr:false},logLevel:'error'});
   // Serve one plain fixture document so Vite never injects its development HMR
   // client. This acceptance test owns all DOM state and must not reset itself
   // when a detached WebSocket retries.

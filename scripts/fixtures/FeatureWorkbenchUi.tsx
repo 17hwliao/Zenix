@@ -86,4 +86,5 @@ function DesktopFixture() {
     onDeletePersonalPlaylist={async id=>{setData(value=>({...value,playlists:value.playlists.filter(list=>list.id!==id)}));return true;}}
     onRemoveSaved={(kind,id)=>setData(value=>({...value,[kind]:value[kind].filter(row=>row.id!==id)}))}/><FeatureHost/></>;
 }
+if(new URLSearchParams(location.search).has('shell'))localStorage.setItem('zenix.desktopLayout.v1','classic');
 createRoot(document.getElementById('root')!).render(<React.Suspense fallback={null}>{new URLSearchParams(location.search).has('shell')?<DesktopFixture/>:<Fixture/>}</React.Suspense>);

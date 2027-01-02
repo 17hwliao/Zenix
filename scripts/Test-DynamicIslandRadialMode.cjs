@@ -123,6 +123,14 @@ if (!process.versions.electron) {
       }
       await win.loadURL('about:blank');
       web.debugger.attach('1.3');
+      const setViewport = async (w, h) => {
+        win.setContentSize(w, h);
+        const [aw, ah] = win.getContentSize();
+        if (aw !== w || ah !== h) {
+          await web.debugger.sendCommand('Emulation.setDeviceMetricsOverride', {width: w, height: h, deviceScaleFactor: 1, mobile});
+        }
+      };
+      await setViewport(width, height);
       const motion = value=>web.debugger.sendCommand('Emulation.setEmulatedMedia',
         {features:[{name:'prefers-reduced-motion',value}]});
       await motion('no-preference');
@@ -196,8 +204,8 @@ if (!process.versions.electron) {
       await key('Escape');await closed();
       await open();await click(hub+' [role=tab]');await closed();
       await open();await js("window.dispatchEvent(new Event('scroll'));true");await closed();
-      await open();win.setContentSize(width,height+10);await closed();
-      win.setContentSize(width,height);await sleep(220);
+      await open();await setViewport(width,height+10);await closed();
+      await setViewport(width,height);await sleep(220);
 
       // Navigate through every change, checking the actual host calls and displayed snapshot.
       const log=[];

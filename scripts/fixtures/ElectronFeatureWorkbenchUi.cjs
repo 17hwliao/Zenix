@@ -122,10 +122,20 @@ app.whenReady().then(async()=>{
   await evaluate('[...document.querySelectorAll(".zenix-assistant-panel button")].find(button=>button.textContent==="打开对话与语音").click()');
   await wait('document.querySelector(".assistant-chat canvas")?.dataset.scheme==="crimson"&&document.querySelector(".assistant-chat canvas")?.dataset.renderer==="rig"');
   await wait('getComputedStyle(document.querySelector(".assistant-chat")).opacity==="1"');
+  if(mode==='mobile'){
+    await evaluate('document.querySelector(".assistant-chat [data-edge-toggle=bottom]")?.click()');
+    await wait('document.querySelector(".assistant-chat")?.dataset.bottomDock==="open"');
+    await sleep(280);
+  }
   assert.equal(await evaluate('getComputedStyle(document.querySelector(".assistant-chat input[type=file]")).display'),'none','native file control stays hidden behind the attachment button');
   await page.capturePage().then(image=>require('node:fs/promises').writeFile(require('node:path').resolve(`release/zenbot-conversation-${mode}-320.png`),image.toPNG()));
   const reach=await evaluate(`(()=>{const send=document.querySelector('.assistant-chat .zenix-chat-send');const r=send.getBoundingClientRect();return {visible:r.width>0&&r.bottom<innerHeight&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button')===send,rect:r.toJSON(),hit:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.outerHTML?.slice(0,200)};})()`);
   assert(reach.visible,'send stays visible and reachable in the narrow in-app chat '+JSON.stringify(reach));
+  if(mode==='mobile'){
+    await evaluate('document.querySelector(".assistant-chat [data-edge-toggle=top]")?.click()');
+    await wait('document.querySelector(".assistant-chat")?.dataset.topDock==="open"');
+    await sleep(280);
+  }
   await evaluate('document.querySelector("[aria-label=关闭语音助手]").click()');
   if(mode==='mobile'){
    const tab=async label=>{await evaluate(`(()=>{[...document.querySelectorAll('.zenix-feature-workbench>nav button')].find(value=>value.textContent===${JSON.stringify(label)}).click();})()`);await sleep(100);};

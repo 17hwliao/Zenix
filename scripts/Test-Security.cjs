@@ -13,7 +13,7 @@ const root = path.resolve(__dirname, '..');
 function isolated(relative, overrides = {}, globals = {}) {
   const file = path.join(root, relative), localRequire = createRequire(file), module = { exports: {} };
   const context = { module, exports: module.exports, require: id => Object.hasOwn(overrides, id) ? overrides[id] : localRequire(id), __dirname: path.dirname(file), __filename: file,
-    Buffer, URL, Headers, AbortController, setTimeout, clearTimeout, console, fetch, ...globals };
+    process, Buffer, URL, Headers, AbortController, setTimeout, clearTimeout, console, fetch, ...globals };
   vm.runInNewContext(fs.readFileSync(file, 'utf8'), context, { filename: file });
   return module.exports;
 }

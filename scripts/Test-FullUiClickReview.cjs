@@ -42,6 +42,10 @@ if (!process.versions.electron) {
       });
       await command('Runtime.enable');
       await command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:width===1280?'no-preference':'reduce'}]});
+      const [aw,ah]=win.getContentSize();
+      if(aw!==width||ah!==height){
+        await command('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile});
+      }
     };
     const js=s=>web.executeJavaScript(s,true);
     const q=s=>'document.querySelector('+JSON.stringify(s)+')';

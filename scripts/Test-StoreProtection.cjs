@@ -200,6 +200,8 @@ test('production player survives damaged preferences and restores a usable pause
   const audioExports={};vm.runInNewContext(audioSource,{exports:audioExports});
   const coverSource=ts.transpileModule(await fs.readFile(path.resolve(__dirname,'../src/core/trackCover.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
   const coverExports={};vm.runInNewContext(coverSource,{exports:coverExports,URL});
+  const guardSource=ts.transpileModule(await fs.readFile(path.resolve(__dirname,'../src/core/audioOutputGuard.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  const guardExports={};vm.runInNewContext(guardSource,{exports:guardExports});
   class Audio {
     set volume(value) { if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) throw Error('Invalid Audio.volume'); this.value = value; }
     get volume() { return this.value; }
@@ -207,7 +209,7 @@ test('production player survives damaged preferences and restores a usable pause
   }
   for (const volume of ['wrong', {}, null, -1, 5, .4]) {
     const saved = { 'yzqxy.volume': JSON.stringify(volume), 'yzqxy.muted': '"false"', 'yzqxy.shuffle': '{}', 'yzqxy.queue': JSON.stringify({ ids: ['fixture'], index: .5 }) }, exports = {};
-    vm.runInNewContext(source, { exports, require: name=>{if(name==='./audioSettings')return audioExports;if(name==='./trackCover')return coverExports;if(name==='./desktopReplacement')return {markReplacementPlayed:()=>{throw Error('Paused queue restoration must not mark replacement as played');}};throw Error('Unexpected player dependency: '+name);}, Audio, navigator: {}, window: {}, localStorage: { getItem: key => saved[key] ?? null, setItem: () => {} }, clearTimeout, setTimeout, AbortController });
+    vm.runInNewContext(source, { exports, require: name=>{if(name==='./audioSettings')return audioExports;if(name==='./trackCover')return coverExports;if(name==='./audioOutputGuard')return guardExports;if(name==='./desktopReplacement')return {markReplacementPlayed:()=>{throw Error('Paused queue restoration must not mark replacement as played');}};throw Error('Unexpected player dependency: '+name);}, Audio, navigator: {}, window: {}, localStorage: { getItem: key => saved[key] ?? null, setItem: () => {} }, clearTimeout, setTimeout, AbortController });
     const player = exports.player; player.restoreQueue([song]);
     assert.equal(player.snapshot.track.id, song.id); assert.equal(player.snapshot.queueIndex, 0); assert.equal(player.snapshot.playing, false);
     assert.equal(player.snapshot.muted, false); assert.equal(player.snapshot.shuffle, false); assert.equal(player.snapshot.volume, typeof volume === 'number' ? Math.max(0, Math.min(1, volume)) : .75); player.dispose();

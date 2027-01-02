@@ -113,6 +113,21 @@ app.whenReady().then(async () => {
   });
   win.webContents.on('page-title-updated', e => e.preventDefault());
 
+  const setViewport = async (w, h) => {
+    win.setContentSize(w, h);
+    const [aw, ah] = win.getContentSize();
+    if (aw !== w || ah !== h) {
+      if (!win.webContents.debugger.isAttached()) win.webContents.debugger.attach('1.3');
+      await win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', {
+        width: w, height: h, deviceScaleFactor: 1, mobile: w < 600,
+      });
+    } else if (win.webContents.debugger.isAttached()) {
+      await win.webContents.debugger.sendCommand('Emulation.clearDeviceMetricsOverride').catch(() => {});
+    }
+  };
+
+  await win.loadURL('about:blank');
+  await setViewport(1280, 720);
   await win.loadURL(process.env.CROP_URL);
   await waitFor(win, () => typeof window.show === 'function' && typeof window.chat === 'function', 15000, 'fixture ready');
 
@@ -321,7 +336,7 @@ app.whenReady().then(async () => {
   await checkApplied(win,'video');
   await shot(win,'video-applied.png');
   // 4. Mobile viewport pinch gesture + overflow check + Esc close
-  win.setContentSize(390, 844);
+  await setViewport(390, 844);
   await new Promise(r => setTimeout(r, 150));
   await win.webContents.executeJavaScript(`window.show({kind: 'image', url: window.__imgUrl, name: 'portrait.png'})`);
   await waitFor(win, () => {
@@ -341,7 +356,7 @@ app.whenReady().then(async () => {
   assert.equal(mobileLayout.panelOverflowX, false, 'Mobile crop panel must not overflow horizontally');
 
   // Simulate two-finger pinch-out (expand distance => zoom in) on .bg-crop-surface
-  win.webContents.debugger.attach('1.3');
+  if (!win.webContents.debugger.isAttached()) win.webContents.debugger.attach('1.3');
   const touch = async (type,points) => {
     await win.webContents.debugger.sendCommand('Input.dispatchTouchEvent',{
       type,touchPoints:points.map(([x,y],id)=>({x,y,id:id+1}))
@@ -365,13 +380,12 @@ app.whenReady().then(async () => {
   await checkCrop(win,'mobile-390');
   await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
   for(const [width,height] of [[430,900],[360,760],[320,640]]) {
-    win.setContentSize(width,height);
+    await setViewport(width,height);
     await new Promise(resolve=>setTimeout(resolve,220));
     await checkCrop(win,'mobile-'+width);
     assert.equal(geometry['mobile-'+width].width,width);
     await shot(win,'mobile-'+width+'.png');
   }
-  win.webContents.debugger.detach();
 
   // Press Escape to close crop modal
   win.webContents.sendInputEvent({type: 'keyDown', keyCode: 'Escape'});
@@ -379,7 +393,7 @@ app.whenReady().then(async () => {
   await waitFor(win, () => !document.querySelector('.bg-crop-modal[open]'), 5000, 'crop modal closed via Escape');
 
   // 5. Zenbot UX: dynamic suggestions, glass confirm (0 window.confirm), click-outside auto-close
-  win.setContentSize(1280, 720);
+  await setViewport(1280, 720);
   await new Promise(r => setTimeout(r, 150));
   await win.webContents.executeJavaScript(`window.chat()`);
 

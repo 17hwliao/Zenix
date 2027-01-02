@@ -1,6 +1,9 @@
 const {app,BrowserWindow}=require('electron'),assert=require('node:assert/strict'),path=require('node:path'),fs=require('node:fs/promises');app.setPath('userData',process.env.ZENIX_TEST_USER_DATA);app.disableHardwareAcceleration();
 app.whenReady().then(async()=>{
  const win=new BrowserWindow({show:false,width:1000,height:800,webPreferences:{offscreen:true,contextIsolation:true,sandbox:true,backgroundThrottling:false}}),page=win.webContents,run=code=>page.executeJavaScript(code,true),wait=async code=>{for(let i=0;i<200;i++){if(await run(code))return;await new Promise(resolve=>setTimeout(resolve,20));}throw Error('Pure lyrics wait '+code);};
+ await win.loadURL('about:blank');
+ page.debugger.attach('1.3');
+ await page.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
  await win.loadURL(process.env.ZENIX_TEST_UI_URL);await wait('!!window.fixture');
  await run('window.fixture.assistantUi("pure-lyrics")');await wait('!!document.querySelector(".yz-lattice.is-pure-lyrics")');assert.equal(await run('window.fixture.plays.length'),0);assert.equal(await run('window.fixture.toggles'),0);
  await run('window.fixture.assistantUi("space")');await wait('!!document.querySelector(".yz-lattice:not(.is-immersive)")');
@@ -35,10 +38,9 @@ app.whenReady().then(async()=>{
  })()`);
  assert(geometry.height>geometry.total*.65 && geometry.left>=0 && geometry.right<=geometry.width,JSON.stringify(geometry));
  assert(geometry.hit && geometry.count===18 && geometry.scroll>0,JSON.stringify(geometry));
- await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');await new Promise(resolve=>setTimeout(resolve,180));page.debugger.attach('1.3');const capture=await page.debugger.sendCommand('Page.captureScreenshot',{format:'png'});page.debugger.detach();await fs.writeFile(path.join(app.getPath('userData'),'pure-lyrics.png'),Buffer.from(capture.data,'base64'));
+ await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');await new Promise(resolve=>setTimeout(resolve,180));const capture=await page.debugger.sendCommand('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(app.getPath('userData'),'pure-lyrics.png'),Buffer.from(capture.data,'base64'));
  const point={x:Math.round(geometry.button.centerX),y:Math.round(geometry.button.centerY)};page.sendInputEvent({type:'mouseMove',...point});page.sendInputEvent({type:'mouseDown',...point,button:'left',clickCount:1});page.sendInputEvent({type:'mouseUp',...point,button:'left',clickCount:1});await wait('!!document.querySelector(".yz-lattice.is-immersive:not(.is-pure-lyrics)") && !document.querySelector(".yz-page-grid-mask")');
  assert.deepEqual(await run('[fixture.plays.length,fixture.toggles,fixture.lyricSeeks.length]'),[0,0,0]);await run('document.getAnimations().forEach(animation=>{if(Number.isFinite(animation.effect.getTiming().iterations))animation.finish();})');assert.equal(await run('getComputedStyle(document.querySelector(".yz-sticker.is-expanded>.yz-cover")).opacity'),'1');// Reload under the OS accessibility setting so the motion hook starts reduced.
- page.debugger.attach('1.3');
  await page.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
  await win.loadURL(process.env.ZENIX_TEST_UI_URL);
  await wait('!!window.fixture');
